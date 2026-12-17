@@ -10,13 +10,26 @@ export function isLocalPrivateHost(): boolean {
   return host === 'localhost' || host === '127.0.0.1';
 }
 
+function isLocalBackendUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return lower.includes('localhost') || lower.includes('127.0.0.1');
+}
+
 export function resolveWebApiUrl(): string {
+  const envUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
   if (typeof window !== 'undefined' && window.location?.origin) {
     const port = window.location.port || '';
-    if (!isLocalPrivateHost() || port === '8090' || port === '8091') {
-      // Public HTTPS tunnel & local student proxy route strictly through same-origin /api/v1
+    if (port === '8090' || port === '8091') {
+      // Local restricted student reverse proxy routes strictly through same-origin /api/v1
+      return `${window.location.origin}/api/v1`;
+    }
+    if (!isLocalPrivateHost()) {
+      if (envUrl && !isLocalBackendUrl(envUrl)) {
+        return envUrl;
+      }
+      // Public HTTPS tunnel / reverse proxy fallback routes through same-origin /api/v1
       return `${window.location.origin}/api/v1`;
     }
   }
-  return process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1';
+  return envUrl || 'http://localhost:8000/api/v1';
 }

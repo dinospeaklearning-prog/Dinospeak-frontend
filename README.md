@@ -33,6 +33,17 @@ npm run typecheck
 npm run export:web
 ```
 
+## Vercel Deployment (`vercel.json` included)
+
+Import this repository into **Vercel** with **Root Directory** left as `.` (repo root):
+- `vercel.json` automatically configures:
+  - **Install Command:** `npm install`
+  - **Build Command:** `npm run export:web`
+  - **Output Directory:** `frontend/web/dist`
+  - **SPA Rewrites:** Routes client paths cleanly to `/index.html`
+- **Environment variable in Vercel Project Settings:**
+  - `EXPO_PUBLIC_API_URL=https://<your-deployed-backend-domain>/api/v1`
+
 ## Cloudflare Pages Deployment (`frontend/web`)
 
 - **Framework preset:** None
