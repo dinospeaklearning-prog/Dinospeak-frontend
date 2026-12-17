@@ -1,0 +1,398 @@
+import { Platform } from 'react-native';
+
+export interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+  confidence: number;
+}
+
+export interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+export interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+export interface SpeechRecognitionErrorEventLike {
+  error: string;
+  message?: string;
+}
+
+export interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+export type MicStartStatus = 'started' | 'denied' | 'unsupported' | 'error';
+
+export interface MicStartResult {
+  status: MicStartStatus;
+  message?: string;
+  recognition?: SpeechRecognitionInstance;
+}
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return null;
+  }
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
+export function isSpeechSynthesisSupported(): boolean {
+  return (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance === 'function'
+  );
+}
+
+export function isSpeechRecognitionSupported(): boolean {
+  return getSpeechRecognitionCtor() !== null;
+}
+
+const MUTE_STORAGE_KEY = 'dinospeak_voice_muted_v1';
+let voiceMutedState = false;
+if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+  try {
+    voiceMutedState = window.localStorage.getItem(MUTE_STORAGE_KEY) === 'true';
+  } catch {
+    voiceMutedState = false;
+  }
+}
+
+const muteListeners = new Set<(muted: boolean) => void>();
+const speechListeners = new Set<(speaking: boolean, text: string) => void>();
+
+export function isVoiceMuted(): boolean {
+  return voiceMutedState;
+}
+
+export function setVoiceMuted(muted: boolean): void {
+  voiceMutedState = muted;
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    try {
+      window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? 'true' : 'false');
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  if (muted) {
+    stopSpeaking();
+  }
+  muteListeners.forEach((cb) => cb(voiceMutedState));
+}
+
+export function subscribeMuteState(cb: (muted: boolean) => void): () => void {
+  muteListeners.add(cb);
+  return () => muteListeners.delete(cb);
+}
+
+export function subscribeSpeechState(cb: (speaking: boolean, text: string) => void): () => void {
+  speechListeners.add(cb);
+  return () => speechListeners.delete(cb);
+}
+
+function notifySpeechState(speaking: boolean, text = ''): void {
+  speechListeners.forEach((cb) => cb(speaking, text));
+}
+
+export function stopSpeaking(): void {
+  notifySpeechState(false, '');
+  if (!isSpeechSynthesisSupported()) {
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore browser speech synthesis cancellation quirks
+  }
+}
+
+export function speakText(
+  text: string,
+  options?: {
+    rate?: number;
+    pitch?: number;
+    ignoreMute?: boolean;
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: () => void;
+  }
+): boolean {
+  if (!text.trim()) return false;
+  if (voiceMutedState && !options?.ignoreMute) {
+    return false;
+  }
+  if (!isSpeechSynthesisSupported()) {
+    return false;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new window.SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.rate = options?.rate ?? 0.96;
+    utterance.pitch = options?.pitch ?? 1.24;
+
+    const voices = window.speechSynthesis.getVoices?.() ?? [];
+    const englishVoice =
+      voices.find((v) => /zira|samantha|aria|google us english|natural/i.test(v.name) && v.lang.toLowerCase().startsWith('en')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+    if (englishVoice) {
+      utterance.voice = englishVoice;
+    }
+
+    utterance.onstart = () => {
+      notifySpeechState(true, text);
+      options?.onStart?.();
+    };
+    utterance.onend = () => {
+      notifySpeechState(false, '');
+      options?.onEnd?.();
+    };
+    utterance.onerror = () => {
+      notifySpeechState(false, '');
+      options?.onError?.();
+    };
+
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    notifySpeechState(false, '');
+    options?.onError?.();
+    return false;
+  }
+}
+
+export interface AudioInputDeviceInfo {
+  deviceId: string;
+  label: string;
+}
+
+export async function detectAvailableMicrophones(): Promise<AudioInputDeviceInfo[]> {
+  if (
+    Platform.OS !== 'web' ||
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.enumerateDevices !== 'function'
+  ) {
+    return [];
+  }
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    return devs
+      .filter((d) => d.kind === 'audioinput')
+      .map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: d.label?.trim() || `Microphone ${idx + 1}`,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function openSafeMicrophoneStream(deviceId?: string): Promise<
+  | { ok: true; stream: MediaStream }
+  | {
+      ok: false;
+      reason: 'insecure' | 'denied' | 'not_found' | 'busy' | 'unsupported';
+      message: string;
+    }
+> {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return {
+      ok: false,
+      reason: 'unsupported',
+      message: 'Microphone recording is supported on modern web browsers. Use the text box below anytime!',
+    };
+  }
+  if (!window.isSecureContext) {
+    return {
+      ok: false,
+      reason: 'insecure',
+      message:
+        'Microphone access requires HTTPS or http://localhost. Open DinoSpeak on localhost or HTTPS, or type your response below.',
+    };
+  }
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    return {
+      ok: false,
+      reason: 'unsupported',
+      message:
+        'Browser media capture (MediaDevices) is unavailable. Update your browser or use the text input below.',
+    };
+  }
+
+  const preferredConstraints: MediaStreamConstraints = deviceId
+    ? { audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true } }
+    : { audio: { echoCancellation: true, noiseSuppression: true } };
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(preferredConstraints);
+    return { ok: true, stream };
+  } catch (err) {
+    // Retry with simplest { audio: true } in case specific constraints/deviceId failed
+    if (deviceId || err instanceof OverconstrainedError) {
+      try {
+        const fallbackStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        return { ok: true, stream: fallbackStream };
+      } catch (fallbackErr) {
+        err = fallbackErr;
+      }
+    }
+
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+      return {
+        ok: false,
+        reason: 'denied',
+        message:
+          'Microphone permission was denied. Click the lock/camera icon in your browser address bar, set Microphone to Allow, and retry — or type below!',
+      };
+    }
+    if (errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError') {
+      return {
+        ok: false,
+        reason: 'busy',
+        message:
+          'Your microphone appears busy in another tab/app or blocked by OS privacy settings. Close other mic apps and retry, or type your response below.',
+      };
+    }
+    return {
+      ok: false,
+      reason: 'not_found',
+      message:
+        'No microphone input device detected ("No input devices found" in OS sound settings). Troubleshooting: (1) Plug in a headset/USB microphone, (2) Enable it under Windows Settings → System → Sound → Input & Privacy → Microphone, (3) Click Refresh Mics — or type your response in the text fallback below!',
+    };
+  }
+}
+
+export async function requestMicAndStartRecognition(callbacks: {
+  onTranscript: (text: string, isFinal: boolean) => void;
+  onError: (status: MicStartStatus, message: string) => void;
+  onEnd: () => void;
+  skipMicPrecheck?: boolean;
+}): Promise<MicStartResult> {
+  // Ensure AI speech never interrupts or overlaps user microphone input
+  stopSpeaking();
+
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) {
+    return {
+      status: 'unsupported',
+      message:
+        'Voice recognition is not supported in this browser. Your audio still records cleanly, or type in the box below!',
+    };
+  }
+
+  if (
+    !callbacks.skipMicPrecheck &&
+    typeof navigator !== 'undefined' &&
+    navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getUserMedia === 'function'
+  ) {
+    const probe = await openSafeMicrophoneStream();
+    if (!probe.ok) {
+      return {
+        status: probe.reason === 'denied' ? 'denied' : 'error',
+        message: probe.message,
+      };
+    }
+    probe.stream.getTracks().forEach((track) => track.stop());
+  }
+
+  try {
+    const recognition = new Ctor();
+    recognition.lang = 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      let combined = '';
+      let hasFinal = false;
+      for (let i = 0; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        combined += res[0]?.transcript ?? '';
+        if (res.isFinal) {
+          hasFinal = true;
+        }
+      }
+      callbacks.onTranscript(combined.trim(), hasFinal);
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        callbacks.onError(
+          'denied',
+          'Microphone permission was denied. Use the text box below anytime!'
+        );
+      } else if (event.error === 'no-speech') {
+        callbacks.onError(
+          'error',
+          'I did not hear anything. Tap the microphone again or type your sentence below.'
+        );
+      } else {
+        callbacks.onError(
+          'error',
+          'Voice capture stopped. You can retry the mic or type your answer below.'
+        );
+      }
+    };
+
+    recognition.onend = () => callbacks.onEnd();
+    recognition.start();
+    return { status: 'started', recognition };
+  } catch {
+    return {
+      status: 'error',
+      message:
+        'Could not start voice recognition. Use the text fallback input below to continue!',
+    };
+  }
+}
+
+export function getPreferredAudioRecorderMimeType(): string | undefined {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
+  const RecorderCtor = (window as any).MediaRecorder;
+  if (typeof RecorderCtor !== 'function' || typeof RecorderCtor.isTypeSupported !== 'function') {
+    return undefined;
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
+  for (const mime of candidates) {
+    try {
+      if (RecorderCtor.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch {
+      // Ignore MIME check errors
+    }
+  }
+  return undefined;
+}

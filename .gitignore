@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Expo & React Native
+.expo/
+.expo-shared/
+frontend/*/.expo/
+frontend/*/.expo-shared/
+frontend/*/dist/
+frontend/*/web-build/
+dist/
+web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+metro-cache/
+
+# Native builds
+ios/
+android/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!frontend/*/.env.example
+
+# Logs & OS
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+
+# IDE & TypeScript caches
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tsbuildinfo

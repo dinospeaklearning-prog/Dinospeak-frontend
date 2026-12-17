@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "DinoSpeak",
+    "slug": "dinospeak",
+    "version": "0.1.0",
+    "scheme": "dinospeak",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#2E9E5B",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dinospeak.app"
+    },
+    "android": {
+      "package": "com.dinospeak.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#2E9E5B"
+      }
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

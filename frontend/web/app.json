@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "DinoSpeak Web",
+    "slug": "dinospeak-web",
+    "version": "0.1.0",
+    "scheme": "dinospeak",
+    "userInterfaceStyle": "light",
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "DinoSpeak",
+      "description": "DinoSpeak Educational Platform"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

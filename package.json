@@ -1,0 +1,19 @@
+{
+  "name": "dinospeak-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DinoSpeak educational platform monorepo (Web, Android, iOS, FastAPI, PostgreSQL)",
+  "workspaces": [
+    "frontend/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace=frontend/web run web",
+    "dev:mobile": "npm --workspace=frontend/mobile run start",
+    "dev:android": "npm --workspace=frontend/mobile run android",
+    "dev:ios": "npm --workspace=frontend/mobile run ios",
+    "typecheck": "npm --workspaces --if-present run typecheck",
+    "export:web": "npm --workspace=frontend/web run export:web",
+    "build:web": "npm --workspace=frontend/web run export:web"
+  }
+}
