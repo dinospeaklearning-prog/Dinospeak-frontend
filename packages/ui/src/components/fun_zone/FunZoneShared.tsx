@@ -2,6 +2,10 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import dinoStandingBase from '../../assets/dino-standing-base.webp';
+import dinoFunPainting from '../../assets/dino-fun-painting.webp';
+import dinoFunTracing from '../../assets/dino-fun-tracing.webp';
+import dinoFunStorytelling from '../../assets/dino-fun-storytelling.webp';
+import dinoFunMusic from '../../assets/dino-fun-music.webp';
 
 export function svgToDataUri(svg: string): string {
   if (typeof globalThis.btoa === 'function') {
@@ -82,69 +86,6 @@ export function WoodenTitleBoard({
   );
 }
 
-const CAP_OVERLAY_URI = svgToDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="200" height="230" viewBox="0 0 200 230">
-  <defs>
-    <linearGradient id="capG" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
-    </linearGradient>
-  </defs>
-  <path d="M51 54 C54 27, 118 25, 123 55 Z" fill="url(#capG)" stroke="#1E3A8A" stroke-width="2.2"/>
-  <path d="M36 57 C55 48, 98 48, 121 56 C98 63, 52 63, 36 57 Z" fill="#0284C7" stroke="#1E3A8A" stroke-width="1.8"/>
-  <polygon points="84,33 87,40 94,40 88,45 90,52 84,48 78,52 80,45 74,40 81,40" fill="#FACC15"/>
-</svg>
-`);
-
-const PAINTING_PROP_URI = svgToDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="200" height="230" viewBox="0 0 200 230">
-  <!-- Paint palette in paw -->
-  <ellipse cx="145" cy="146" rx="30" ry="22" transform="rotate(-14 145 146)" fill="#FDE68A" stroke="#92400E" stroke-width="2.5"/>
-  <circle cx="132" cy="142" r="5" fill="#EF4444"/>
-  <circle cx="144" cy="134" r="5" fill="#FACC15"/>
-  <circle cx="158" cy="138" r="5" fill="#3B82F6"/>
-  <circle cx="156" cy="153" r="5" fill="#22C55E"/>
-  <circle cx="140" cy="155" r="4" fill="#A855F7"/>
-  <!-- Paintbrush held upward -->
-  <line x1="156" y1="142" x2="178" y2="90" stroke="#92400E" stroke-width="6" stroke-linecap="round"/>
-  <path d="M174 92 L182 95 L188 78 C184 74, 178 76, 174 92 Z" fill="#F97316"/>
-</svg>
-`);
-
-const TRACING_PENCIL_URI = svgToDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="200" height="230" viewBox="0 0 200 230">
-  <!-- Giant yellow pencil held by Leo -->
-  <g transform="rotate(24 148 136)">
-    <rect x="136" y="76" width="18" height="84" rx="4" fill="#FACC15" stroke="#B45309" stroke-width="2.5"/>
-    <rect x="136" y="70" width="18" height="12" rx="3" fill="#F472B6" stroke="#9D174D" stroke-width="2"/>
-    <polygon points="136,160 154,160 145,178" fill="#FDE68A" stroke="#B45309" stroke-width="2"/>
-    <polygon points="142,172 148,172 145,179" fill="#1E293B"/>
-  </g>
-</svg>
-`);
-
-const READING_BOOK_URI = svgToDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="200" height="230" viewBox="0 0 200 230">
-  <path d="M98 136 L146 122 L152 164 L104 176 Z" fill="#7C3AED" stroke="#4C1D95" stroke-width="2.5"/>
-  <path d="M100 138 L142 126 L146 160 L104 172 Z" fill="#FFFBEB"/>
-  <line x1="110" y1="144" x2="136" y2="137" stroke="#A855F7" stroke-width="2.5"/>
-  <line x1="111" y1="152" x2="137" y2="145" stroke="#C084FC" stroke-width="2.5"/>
-  <polygon points="154,104 157,111 164,111 158,116 160,123 154,119 148,123 150,116 144,111 151,111" fill="#FACC15"/>
-</svg>
-`);
-
-const MUSIC_HEADPHONES_URI = svgToDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="200" height="230" viewBox="0 0 200 230">
-  <path d="M40 76 C44 26, 128 24, 132 76" fill="none" stroke="#6D28D9" stroke-width="9" stroke-linecap="round"/>
-  <ellipse cx="42" cy="84" rx="12" ry="18" fill="#F43F5E" stroke="#881337" stroke-width="2.5"/>
-  <ellipse cx="130" cy="84" rx="12" ry="18" fill="#3B82F6" stroke="#1E3A8A" stroke-width="2.5"/>
-  <circle cx="42" cy="84" r="5" fill="#FDE047"/>
-  <circle cx="130" cy="84" r="5" fill="#FDE047"/>
-  <text x="152" y="54" font-size="22" font-weight="bold" fill="#FACC15">♫</text>
-  <text x="14" y="50" font-size="20" font-weight="bold" fill="#F472B6">♪</text>
-</svg>
-`);
-
 export function FunZoneMascot({
   activity,
   size = 116,
@@ -152,49 +93,24 @@ export function FunZoneMascot({
   activity: 'painting' | 'tracing' | 'reading' | 'music' | 'landing';
   size?: number;
 }) {
-  const height = Math.round(size * 1.15);
+  const source =
+    activity === 'painting'
+      ? dinoFunPainting
+      : activity === 'tracing'
+        ? dinoFunTracing
+        : activity === 'reading'
+          ? dinoFunStorytelling
+          : activity === 'music'
+            ? dinoFunMusic
+            : dinoStandingBase;
+  const height = activity === 'landing' ? Math.round(size * 1.15) : size;
   return (
-    <View style={{ width: size, height, position: 'relative' }}>
+    <View style={{ width: size, height, position: 'relative', alignItems: 'center', justifyContent: 'center' }}>
       <Image
-        source={dinoStandingBase}
+        source={source}
         style={{ width: size, height }}
         resizeMode="contain"
       />
-      {activity === 'painting' || activity === 'tracing' || activity === 'reading' ? (
-        <Image
-          source={{ uri: CAP_OVERLAY_URI }}
-          style={{ position: 'absolute', top: 0, left: 0, width: size, height }}
-          resizeMode="contain"
-        />
-      ) : null}
-      {activity === 'painting' ? (
-        <Image
-          source={{ uri: PAINTING_PROP_URI }}
-          style={{ position: 'absolute', top: 0, left: 0, width: size, height }}
-          resizeMode="contain"
-        />
-      ) : null}
-      {activity === 'tracing' ? (
-        <Image
-          source={{ uri: TRACING_PENCIL_URI }}
-          style={{ position: 'absolute', top: 0, left: 0, width: size, height }}
-          resizeMode="contain"
-        />
-      ) : null}
-      {activity === 'reading' ? (
-        <Image
-          source={{ uri: READING_BOOK_URI }}
-          style={{ position: 'absolute', top: 0, left: 0, width: size, height }}
-          resizeMode="contain"
-        />
-      ) : null}
-      {activity === 'music' ? (
-        <Image
-          source={{ uri: MUSIC_HEADPHONES_URI }}
-          style={{ position: 'absolute', top: 0, left: 0, width: size, height }}
-          resizeMode="contain"
-        />
-      ) : null}
     </View>
   );
 }

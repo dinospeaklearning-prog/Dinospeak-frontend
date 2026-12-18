@@ -1405,7 +1405,9 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: 999,
     paddingHorizontal: 12,
-    minWidth: 200,
+    minWidth: 140,
+    maxWidth: 260,
+    flexShrink: 1,
     height: 36,
   },
   searchIcon: {

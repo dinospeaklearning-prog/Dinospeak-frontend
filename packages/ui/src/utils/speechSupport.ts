@@ -117,8 +117,42 @@ function notifySpeechState(speaking: boolean, text = ''): void {
   speechListeners.forEach((cb) => cb(speaking, text));
 }
 
+let speechApiUrl = '';
+let speechTokenGetter: (() => string | null) | null = null;
+let activeHtmlAudio: HTMLAudioElement | null = null;
+let activeSpeechEpoch = 0;
+const ttsBlobCache = new Map<string, string>();
+
+export function configureSpeechApi(apiUrl: string, getToken: () => string | null): void {
+  speechApiUrl = (apiUrl || '').replace(/\/+$/, '');
+  speechTokenGetter = getToken;
+}
+
+function hasTamilScript(text: string): boolean {
+  return /[\u0B80-\u0BFF]/.test(text);
+}
+
+function resolveSpeedParam(options?: { rate?: number; speedMode?: 'normal' | 'slow' | 'fast' }): 'normal' | 'slow' | 'fast' {
+  if (options?.speedMode) return options.speedMode;
+  if (typeof options?.rate === 'number') {
+    if (options.rate <= 0.84) return 'slow';
+    if (options.rate >= 1.12) return 'fast';
+  }
+  return 'normal';
+}
+
 export function stopSpeaking(): void {
+  activeSpeechEpoch += 1;
   notifySpeechState(false, '');
+  if (activeHtmlAudio) {
+    try {
+      activeHtmlAudio.pause();
+      activeHtmlAudio.src = '';
+    } catch {
+      // Ignore audio cleanup quirks
+    }
+    activeHtmlAudio = null;
+  }
   if (!isSpeechSynthesisSupported()) {
     return;
   }
@@ -129,49 +163,54 @@ export function stopSpeaking(): void {
   }
 }
 
-export function speakText(
+function speakViaBrowserSynthesis(
   text: string,
   options?: {
+    lang?: 'en' | 'ta' | 'auto';
     rate?: number;
     pitch?: number;
-    ignoreMute?: boolean;
     onStart?: () => void;
     onEnd?: () => void;
     onError?: () => void;
-  }
+  },
+  epoch = activeSpeechEpoch
 ): boolean {
-  if (!text.trim()) return false;
-  if (voiceMutedState && !options?.ignoreMute) {
-    return false;
-  }
   if (!isSpeechSynthesisSupported()) {
+    options?.onError?.();
     return false;
   }
   try {
     window.speechSynthesis.cancel();
+    const isTamil = options?.lang === 'ta' || (options?.lang !== 'en' && hasTamilScript(text)) || hasTamilScript(text);
     const utterance = new window.SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    utterance.rate = options?.rate ?? 0.96;
-    utterance.pitch = options?.pitch ?? 1.24;
+    utterance.lang = isTamil ? 'ta-IN' : 'en-IN';
+    utterance.rate = options?.rate ?? 0.94;
+    utterance.pitch = options?.pitch ?? 1.06;
 
     const voices = window.speechSynthesis.getVoices?.() ?? [];
-    const englishVoice =
-      voices.find((v) => /zira|samantha|aria|google us english|natural/i.test(v.name) && v.lang.toLowerCase().startsWith('en')) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-    if (englishVoice) {
-      utterance.voice = englishVoice;
+    const chosenVoice = isTamil
+      ? voices.find((v) => v.lang.toLowerCase().startsWith('ta') && /natural|pallavi|valluvar|google/i.test(v.name)) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('ta'))
+      : voices.find((v) => /neerja|aria|ana|jenny|samantha|natural|google us english/i.test(v.name) && v.lang.toLowerCase().startsWith('en')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('en-in')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('en-us')) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+    if (chosenVoice) {
+      utterance.voice = chosenVoice;
     }
 
     utterance.onstart = () => {
+      if (epoch !== activeSpeechEpoch) return;
       notifySpeechState(true, text);
       options?.onStart?.();
     };
     utterance.onend = () => {
+      if (epoch !== activeSpeechEpoch) return;
       notifySpeechState(false, '');
       options?.onEnd?.();
     };
     utterance.onerror = () => {
+      if (epoch !== activeSpeechEpoch) return;
       notifySpeechState(false, '');
       options?.onError?.();
     };
@@ -183,6 +222,103 @@ export function speakText(
     options?.onError?.();
     return false;
   }
+}
+
+export async function fetchNaturalTtsUrl(
+  text: string,
+  lang: 'en' | 'ta' | 'auto' = 'auto',
+  speedMode: 'normal' | 'slow' | 'fast' = 'normal'
+): Promise<string | null> {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  const token = speechTokenGetter?.();
+  if (!speechApiUrl || !token) return null;
+  const clean = text.trim().slice(0, 1500);
+  if (!clean) return null;
+  const resolvedLang = lang === 'ta' || hasTamilScript(clean) ? 'ta' : 'en';
+  const cacheKey = `${resolvedLang}|${speedMode}|${clean}`;
+  const cached = ttsBlobCache.get(cacheKey);
+  if (cached) return cached;
+
+  const qs = `text=${encodeURIComponent(clean)}&lang=${encodeURIComponent(resolvedLang)}&speed=${encodeURIComponent(speedMode)}`;
+  const res = await fetch(`${speechApiUrl}/student/tts?${qs}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  if (!blob || blob.size < 128) return null;
+  const url = URL.createObjectURL(blob);
+  if (ttsBlobCache.size >= 64) {
+    const firstKey = ttsBlobCache.keys().next().value;
+    if (firstKey) {
+      const oldUrl = ttsBlobCache.get(firstKey);
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      ttsBlobCache.delete(firstKey);
+    }
+  }
+  ttsBlobCache.set(cacheKey, url);
+  return url;
+}
+
+export function speakText(
+  text: string,
+  options?: {
+    lang?: 'en' | 'ta' | 'auto';
+    rate?: number;
+    pitch?: number;
+    speedMode?: 'normal' | 'slow' | 'fast';
+    ignoreMute?: boolean;
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: () => void;
+  }
+): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (voiceMutedState && !options?.ignoreMute) {
+    return false;
+  }
+
+  stopSpeaking();
+  const epoch = activeSpeechEpoch;
+  const speedMode = resolveSpeedParam(options);
+  const langChoice = options?.lang ?? 'auto';
+  const token = speechTokenGetter?.();
+
+  if (Platform.OS === 'web' && typeof Audio !== 'undefined' && speechApiUrl && token) {
+    notifySpeechState(true, trimmed);
+    options?.onStart?.();
+    void (async () => {
+      try {
+        const blobUrl = await fetchNaturalTtsUrl(trimmed, langChoice, speedMode);
+        if (epoch !== activeSpeechEpoch) return;
+        if (!blobUrl) {
+          speakViaBrowserSynthesis(trimmed, options, epoch);
+          return;
+        }
+        const audio = new Audio(blobUrl);
+        activeHtmlAudio = audio;
+        audio.onended = () => {
+          if (epoch !== activeSpeechEpoch) return;
+          activeHtmlAudio = null;
+          notifySpeechState(false, '');
+          options?.onEnd?.();
+        };
+        audio.onerror = () => {
+          if (epoch !== activeSpeechEpoch) return;
+          activeHtmlAudio = null;
+          speakViaBrowserSynthesis(trimmed, options, epoch);
+        };
+        await audio.play();
+      } catch {
+        if (epoch !== activeSpeechEpoch) return;
+        activeHtmlAudio = null;
+        speakViaBrowserSynthesis(trimmed, options, epoch);
+      }
+    })();
+    return true;
+  }
+
+  return speakViaBrowserSynthesis(trimmed, options, epoch);
 }
 
 export interface AudioInputDeviceInfo {

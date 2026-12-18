@@ -48,7 +48,7 @@ export function AcademyWoodHeader({
     <View style={[styles.headerRow, !isWide && styles.headerRowStack]}>
       <View style={styles.headerLeftGroup}>
         <Image source={{ uri: leoUri }} style={[styles.leoAvatar, !isWide && styles.leoAvatarSm]} resizeMode="contain" />
-        <View style={{ flex: 1, minWidth: 220, maxWidth: 480 }}>
+        <View style={{ flex: 1, minWidth: 150, maxWidth: 480 }}>
           <WoodenTitleBoard title={title} subtitle={subtitle} compact={compact} />
           <Text style={styles.bannerTagline}>{tagline}</Text>
         </View>
@@ -59,7 +59,7 @@ export function AcademyWoodHeader({
       ) : availableXp !== undefined ? (
         <View style={[styles.xpBannerCard, !isWide && { width: '100%', justifyContent: 'space-between' }]}>
           <View style={styles.xpStatBox}>
-            <Text style={styles.xpLabel}>⭐ {lang === 'ta' ? 'கிடைக்கும் XP (Available)' : 'My XP (Available)'}</Text>
+            <Text style={styles.xpLabel}>⭐ {lang === 'ta' ? 'கிடைக்கும் XP' : 'My XP (Available)'}</Text>
             <View style={styles.xpPurplePill}>
               <Text style={styles.xpPurpleTxt}>{availableXp.toLocaleString()} XP</Text>
             </View>
@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flex: 1,
-    minWidth: 260,
+    minWidth: 0,
   },
   leoAvatar: {
     width: 82,
@@ -395,7 +395,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
   },
   headerRightWrap: {
-    minWidth: 240,
+    minWidth: 0,
   },
   xpBannerCard: {
     flexDirection: 'row',

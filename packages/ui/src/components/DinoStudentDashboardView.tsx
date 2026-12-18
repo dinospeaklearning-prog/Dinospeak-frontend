@@ -18,6 +18,8 @@ import { useLanguage } from '../theme/LanguageContext';
 import { StudentSessionUser, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, colors, radii } from '../theme/tokens';
 import { getChevronSvgUri } from '../utils/dinoGarmentArtwork';
+import { configureSpeechApi } from '../utils/speechSupport';
+import { DINO_CARD_ART } from './DinoCardIllustrations';
 import {
   AdventureBadgeItem,
   AdventureMilestoneItem,
@@ -149,6 +151,7 @@ export function DinoStudentDashboardView({
   const [tutorMode, setTutorMode] = useState<'chat' | 'rounds'>('rounds');
 
   const [refreshing, setRefreshing] = useState(false);
+  const [canvasScrollLock, setCanvasScrollLock] = useState(false);
   const [legacyEmailInput, setLegacyEmailInput] = useState('');
   const [legacyStatus, setLegacyStatus] = useState<string | null>(null);
   const [savingEmail, setSavingEmail] = useState(false);
@@ -252,6 +255,14 @@ export function DinoStudentDashboardView({
     void loadModulesOverview();
   }, [loadModulesOverview]);
 
+  useEffect(() => {
+    configureSpeechApi(apiUrl, () => sessionToken);
+  }, [apiUrl, sessionToken]);
+
+  useEffect(() => {
+    setCanvasScrollLock(false);
+  }, [activeView]);
+
   const practiceTarget = Math.max(1, student.practiceTarget || 10);
   const practicePercent = Math.min(
     100,
@@ -261,10 +272,23 @@ export function DinoStudentDashboardView({
     student.lessonsTotal > 0
       ? Math.min(100, Math.round((student.lessonsCompleted / student.lessonsTotal) * 100))
       : 0;
-  const overallProgressPercent =
+  const fallbackProgressPercent =
     student.lessonsTotal > 0
       ? Math.round((practicePercent + lessonsPercent) / 2)
       : practicePercent;
+  const overallProgressPercent =
+    modulesOverview && modulesOverview.total_published_rounds > 0
+      ? modulesOverview.total_completed_rounds > 0
+        ? Math.max(
+            1,
+            Math.round(
+              (modulesOverview.total_completed_rounds / modulesOverview.total_published_rounds) * 100
+            )
+          )
+        : 0
+      : fallbackProgressPercent;
+  const unifiedBadgesCount =
+    student.unlockedBadgesCount ?? badgesPayload.unlocked_count ?? 0;
 
   const firstName = student.fullName.trim().split(/\s+/)[0] || student.fullName;
 
@@ -343,6 +367,7 @@ export function DinoStudentDashboardView({
     {
       id: 'ai_tutor',
       icon: '🤖',
+      art: DINO_CARD_ART.aiTutor,
       title: t('AI English Tutor', 'AI ஆங்கில ஆசிரியர்'),
       sub: t('Chat & Learn', 'உரையாடல் & கற்றல்'),
       bg: '#EDE9FE',
@@ -359,6 +384,7 @@ export function DinoStudentDashboardView({
     {
       id: 'speaking',
       icon: '🎙️',
+      art: DINO_CARD_ART.speaking,
       title: t('Speaking Practice', 'பேச்சுப் பயிற்சி'),
       sub: t('Practice conversation', 'உரையாடல் பயிற்சி'),
       bg: '#FCE7F3',
@@ -375,6 +401,7 @@ export function DinoStudentDashboardView({
     {
       id: 'pronunciation',
       icon: '🗣️',
+      art: DINO_CARD_ART.pronunciation,
       title: t('Pronunciation Practice', 'உச்சரிப்புப் பயிற்சி'),
       sub: t('Clear speech mastery', 'தெளிவான உச்சரிப்பு'),
       bg: '#FFF7ED',
@@ -391,6 +418,7 @@ export function DinoStudentDashboardView({
     {
       id: 'listening',
       icon: '🎧',
+      art: DINO_CARD_ART.listening,
       title: t('Listening Exercises', 'கேட்டல் பயிற்சிகள்'),
       sub: t('Listen & Answer', 'கேட்டு பதிலளிக்கவும்'),
       bg: '#E0F2FE',
@@ -407,6 +435,7 @@ export function DinoStudentDashboardView({
     {
       id: 'grammar',
       icon: '📗',
+      art: DINO_CARD_ART.grammar,
       title: t('Grammar Practice', 'இலக்கணப் பயிற்சி'),
       sub: t('Learn & practice grammar', 'இலக்கணம் கற்கவும்'),
       bg: '#DCFCE7',
@@ -423,6 +452,7 @@ export function DinoStudentDashboardView({
     {
       id: 'vocabulary',
       icon: '🔤',
+      art: DINO_CARD_ART.vocabulary,
       title: t('Vocabulary Practice', 'சொல்லகராதி பயிற்சி'),
       sub: t('Build new words', 'புதிய சொற்கள் கற்கவும்'),
       bg: '#E0E7FF',
@@ -439,6 +469,7 @@ export function DinoStudentDashboardView({
     {
       id: 'reading',
       icon: '📖',
+      art: DINO_CARD_ART.reading,
       title: t('Reading Practice', 'வாசிப்புப் பயிற்சி'),
       sub: t('Read, learn & answer', 'படித்து பதிலளிக்கவும்'),
       bg: '#F3E8FF',
@@ -455,6 +486,7 @@ export function DinoStudentDashboardView({
     {
       id: 'smart_notes',
       icon: '📒',
+      art: DINO_CARD_ART.smartNotes,
       title: t('Smart Notes', 'ஸ்மார்ட் குறிப்புகள்'),
       sub: t('Visual class notes', 'வண்ணக் குறிப்புகள்'),
       bg: '#FEF9C3',
@@ -1248,9 +1280,11 @@ export function DinoStudentDashboardView({
               ) : null}
 
               {activeView === 'dashboard' ? (
-                width >= 380 ? (
-                  <DinoBadge label={`🏠 ${t('Dashboard', 'டாஷ்போர்டு')}`} tone="green" />
-                ) : null
+                <View style={styles.headerPageTitlePill}>
+                  <Text numberOfLines={1} style={styles.headerPageTitleTxt}>
+                    🏠 {t('Dashboard', 'டாஷ்போர்டு')}
+                  </Text>
+                </View>
               ) : (
                 <View style={styles.subpageHeaderGroup}>
                   <Pressable
@@ -1377,6 +1411,7 @@ export function DinoStudentDashboardView({
           >
             <ScrollView
               style={styles.bodyScroll}
+              scrollEnabled={!canvasScrollLock}
               contentContainerStyle={[
                 styles.bodyScrollContent,
                 width < 480 && styles.bodyScrollContentCompact,
@@ -1417,94 +1452,112 @@ export function DinoStudentDashboardView({
               {/* VIEW 1: REFERENCE-MATCHED STUDENT DASHBOARD */}
               {activeView === 'dashboard' ? (
                 <View style={styles.viewStack}>
-                  {/* Top Wooden Welcome Banner + Stats Pills + Static Equipped Leo Mascot */}
+                  {/* Top Wooden Welcome Banner + Right-Corner Leo Mascot + Stats Pills */}
                   <View
                     style={[
-                      styles.welcomeInnerRow,
-                      width < 560 && styles.welcomeInnerCol,
+                      styles.welcomeCardBox,
                       width < 520 && styles.welcomeInnerCompact,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.welcomeTextCol,
-                        width < 560 && styles.welcomeTextColCentered,
-                      ]}
-                    >
-                      <View style={styles.woodenWelcomeTag}>
-                        <Text style={styles.woodenWelcomeTxt} numberOfLines={1}>
-                          🪵 {t('DinoSpeak • Your AI Learning Buddy', 'DinoSpeak • உங்கள் AI கற்றல் நண்பன்')}
+                    <View style={styles.welcomeCornerRow}>
+                      <View style={styles.welcomeTextCol}>
+                        <View style={styles.woodenWelcomeTag}>
+                          <Text style={styles.woodenWelcomeTxt} numberOfLines={1}>
+                            🪵 {t('DinoSpeak • AI Learning Buddy', 'DinoSpeak • AI கற்றல் நண்பன்')}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            styles.welcomeHeading,
+                            width < 520 && styles.welcomeHeadingCompact,
+                          ]}
+                        >
+                          {t(
+                            `Hello, ${student.fullName}! 👋`,
+                            `வணக்கம், ${student.fullName}! 👋`
+                          )}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.welcomeSub,
+                            width < 520 && { fontSize: 12.5, lineHeight: 17 },
+                          ]}
+                        >
+                          {t(
+                            "Let's learn, explore skills, and earn rewards today!",
+                            'இன்று கற்று, திறன்களை வளர்த்து வெகுமதிகளைப் பெறுவோம்!'
+                          )}
                         </Text>
                       </View>
-                      <Text
-                        style={[
-                          styles.welcomeHeading,
-                          width < 520 && styles.welcomeHeadingCompact,
-                          width < 560 && { textAlign: 'center' },
-                        ]}
-                      >
-                        {t(
-                          `Hello, ${student.fullName}! 👋`,
-                          `வணக்கம், ${student.fullName}! 👋`
-                        )}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.welcomeSub,
-                          width < 520 && { fontSize: 13.5 },
-                          width < 560 && { textAlign: 'center' },
-                        ]}
-                      >
-                        {t(
-                          "Let's learn, explore skills, and earn rewards today!",
-                          'இன்று கற்று, திறன்களை வளர்த்து வெகுமதிகளைப் பெறுவோம்!'
-                        )}
-                      </Text>
 
-                      <View
-                        style={[
-                          styles.statsChipsRow,
-                          width < 560 && styles.statsChipsRowCentered,
-                        ]}
-                      >
-                        <View style={styles.statPillWhite}>
-                          <Text style={styles.statPillText}>
-                            🎓 {t(`Class ${student.classLevel}`, `வகுப்பு ${student.classLevel}`)}
-                          </Text>
-                        </View>
-                        <View style={styles.statPillWhite}>
-                          <Text style={styles.statPillText}>
-                            🪙 {isStatsHydrating ? '...' : student.coinsBalance} {t('Dino Coins', 'டைனோ நாணயங்கள்')}
-                          </Text>
-                        </View>
-                        <View style={styles.statPillWhite}>
-                          <Text style={styles.statPillText}>
-                            ⭐ {isStatsHydrating ? '...' : student.totalXp} XP
-                          </Text>
-                        </View>
-                        <View style={styles.statPillWhite}>
-                          <Text style={styles.statPillText}>
-                            📊 {isStatsHydrating ? '...' : `${overallProgressPercent}%`} {t('Progress', 'முன்னேற்றம்')}
-                          </Text>
-                        </View>
-                        <View style={styles.statPillWhite}>
-                          <Text style={styles.statPillText}>
-                            🔥 {isStatsHydrating ? '...' : student.streakDays} {t('Streak', 'தொடர்ச்சி')}
-                          </Text>
-                        </View>
+                      <View style={styles.welcomeCornerMascot}>
+                        <TalkingDinoAvatar
+                          size={width < 420 ? 'xs' : width < 640 ? 'sm' : width < 880 ? 'md' : 'lg'}
+                          apiUrl={apiUrl}
+                          accessories={student.equippedAccessories ?? []}
+                          showControls={false}
+                          showSpeechBubble={false}
+                        />
                       </View>
                     </View>
 
-                    <View style={width < 560 ? styles.welcomeMascotWrapMobile : undefined}>
-                      <TalkingDinoAvatar
-                        size={width < 520 ? 'sm' : width < 760 ? 'md' : 'lg'}
-                        apiUrl={apiUrl}
-                        accessories={student.equippedAccessories ?? []}
-                        showControls={false}
-                        showSpeechBubble={false}
-                      />
+                    <View style={styles.statsChipsRow}>
+                      <View style={styles.statPillWhite}>
+                        <Text style={styles.statPillText}>
+                          🎓 {t(`Class ${student.classLevel}`, `வகுப்பு ${student.classLevel}`)}
+                        </Text>
+                      </View>
+                      <View style={styles.statPillWhite}>
+                        <Text style={styles.statPillText}>
+                          🪙 {isStatsHydrating ? '...' : student.coinsBalance} {t('Dino Coins', 'டைனோ நாணயங்கள்')}
+                        </Text>
+                      </View>
+                      <View style={styles.statPillWhite}>
+                        <Text style={styles.statPillText}>
+                          ⭐ {isStatsHydrating ? '...' : student.totalXp} XP
+                        </Text>
+                      </View>
+                      <View style={styles.statPillWhite}>
+                        <Text style={styles.statPillText}>
+                          📊 {isStatsHydrating ? '...' : `${overallProgressPercent}%`} {t('Progress', 'முன்னேற்றம்')}
+                        </Text>
+                      </View>
+                      <View style={styles.statPillWhite}>
+                        <Text style={styles.statPillText}>
+                          🔥 {isStatsHydrating ? '...' : student.streakDays} {t('Streak', 'தொடர்ச்சி')}
+                        </Text>
+                      </View>
                     </View>
                   </View>
+
+                  {/* Prominent Top Continue Learning Strip */}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={handleContinueLearning}
+                    style={({ pressed }) => [
+                      styles.topContinueStrip,
+                      pressed && { opacity: 0.92 },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.topContinueLabel} numberOfLines={1}>
+                        🎯 {t('Recommended Next Step', 'அடுத்த பரிந்துரைக்கப்பட்ட பாடம்')}
+                      </Text>
+                      <Text style={styles.topContinueSub} numberOfLines={1}>
+                        {modulesOverview
+                          ? t(
+                              `Round ${modulesOverview.recommended_round_number} • ${overallProgressPercent}% overall complete`,
+                              `சுற்று ${modulesOverview.recommended_round_number} • ${overallProgressPercent}% முடிந்தது`
+                            )
+                          : t('Jump straight into your next active round!', 'உங்கள் அடுத்த சுற்றைத் தொடங்குங்கள்!')}
+                      </Text>
+                    </View>
+                    <View style={styles.topContinuePill}>
+                      <Text style={styles.topContinuePillTxt}>
+                        ▶ {t('Continue Learning', 'தொடர்ந்து கற்க')}
+                      </Text>
+                    </View>
+                  </Pressable>
 
                   {/* 8 Pastel Feature Cards (4x2 Desktop / 2x4 Tablet & Mobile) */}
                   <View style={[styles.cardsGrid, isCompactHeader && styles.cardsGridCompact]}>
@@ -1520,8 +1573,8 @@ export function DinoStudentDashboardView({
                           {
                             backgroundColor: card.bg,
                             borderColor: card.border,
-                            flexBasis: isFourColGrid ? '23.6%' : isTinyMobile ? '100%' : '47.5%',
-                            maxWidth: isFourColGrid ? '24.5%' : isTinyMobile ? '100%' : '49%',
+                            flexBasis: isFourColGrid ? '23.6%' : '48%',
+                            maxWidth: isFourColGrid ? '24.5%' : '49%',
                             flexGrow: isFourColGrid ? 0 : 1,
                           },
                           pressed && styles.cardPressed,
@@ -1533,9 +1586,13 @@ export function DinoStudentDashboardView({
                             { backgroundColor: card.iconBg },
                           ]}
                         >
-                          <Text style={styles.featureEmoji}>{card.icon}</Text>
+                          <Image
+                            source={{ uri: card.art }}
+                            style={styles.featureArtImg}
+                            resizeMode="contain"
+                          />
                         </View>
-                        <Text style={styles.featureTitle}>{card.title}</Text>
+                        <Text style={[styles.featureTitle, isTinyMobile && { fontSize: 13.5 }]}>{card.title}</Text>
                         <Text style={styles.featureSub}>{card.sub}</Text>
                       </Pressable>
                     ))}
@@ -1546,8 +1603,13 @@ export function DinoStudentDashboardView({
                     {/* Dino Fun Zone Banner */}
                     <View style={[styles.promoBannerCard, styles.funZonePromoBg]}>
                       <View style={styles.promoHeaderRow}>
+                        <Image
+                          source={{ uri: DINO_CARD_ART.funZone }}
+                          style={styles.promoArtImg}
+                          resizeMode="contain"
+                        />
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={styles.promoTitle}>🎨 {t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')}</Text>
+                          <Text style={styles.promoTitle}>{t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')}</Text>
                           <Text style={styles.promoSub}>
                             {t('Creative Drawing, Tracing, Stories & Rhymes', 'வரைதல், எழுத்துப் பயிற்சி, கதைகள் & பாடல்கள்')}
                           </Text>
@@ -1588,8 +1650,13 @@ export function DinoStudentDashboardView({
                     {/* Dino Academy Section */}
                     <View style={[styles.promoBannerCard, styles.academyPromoBg]}>
                       <View style={styles.promoHeaderRow}>
+                        <Image
+                          source={{ uri: DINO_CARD_ART.academy }}
+                          style={styles.promoArtImg}
+                          resizeMode="contain"
+                        />
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                          <Text style={styles.promoTitle}>🎓 {t('Dino Academy', 'டைனோ அகாடமி')}</Text>
+                          <Text style={styles.promoTitle}>{t('Dino Academy', 'டைனோ அகாடமி')}</Text>
                           <Text style={styles.promoSub}>
                             {t('Live Classes, Recorded Videos & Homework', 'நேரலை, பதிவு வகுப்புகள் & வீட்டுப்பாடம்')}
                           </Text>
@@ -1609,6 +1676,7 @@ export function DinoStudentDashboardView({
                         {[
                           { v: 'academy_live' as const, icon: '📡', en: 'Live Classes', ta: 'நேரலை' },
                           { v: 'academy_recorded' as const, icon: '🎬', en: 'Recorded', ta: 'பதிவுகள்' },
+                          { v: 'academy_schedule' as const, icon: '📅', en: 'Schedule', ta: 'அட்டவணை' },
                           { v: 'academy_my_classes' as const, icon: '📖', en: 'My Classes', ta: 'என் வகுப்பு' },
                           { v: 'academy_homework' as const, icon: '✅', en: 'Homework & Quiz', ta: 'வீட்டுப்பாடம்' },
                         ].map((sec) => (
@@ -1638,7 +1706,7 @@ export function DinoStudentDashboardView({
                       }}
                       style={({ pressed }) => [styles.exploreCard, { backgroundColor: '#FDF2F8', borderColor: '#F9A8D4' }, pressed && styles.cardPressed]}
                     >
-                      <Text style={styles.exploreEmoji}>🛍️</Text>
+                      <Image source={{ uri: DINO_CARD_ART.dinoShop }} style={styles.exploreArtImg} resizeMode="contain" />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.exploreTitle}>{t('Dino Shop', 'டைனோ கடை')}</Text>
                         <Text style={styles.exploreSub}>{t('Dress Leo with hats & outfits', 'உடைகள் & அணிகலன்கள்')}</Text>
@@ -1653,13 +1721,13 @@ export function DinoStudentDashboardView({
                       }}
                       style={({ pressed }) => [styles.exploreCard, { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' }, pressed && styles.cardPressed]}
                     >
-                      <Text style={styles.exploreEmoji}>🏆</Text>
+                      <Image source={{ uri: DINO_CARD_ART.badges }} style={styles.exploreArtImg} resizeMode="contain" />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.exploreTitle}>{t('My Badges', 'என் பதக்கங்கள்')}</Text>
                         <Text style={styles.exploreSub}>
                           {t(
-                            `${badgesPayload.unlocked_count || student.unlockedBadgesCount || 0} unlocked trophies`,
-                            `${badgesPayload.unlocked_count || student.unlockedBadgesCount || 0} பதக்கங்கள்`
+                            `${isStatsHydrating ? '...' : unifiedBadgesCount} unlocked trophies`,
+                            `${isStatsHydrating ? '...' : unifiedBadgesCount} பதக்கங்கள்`
                           )}
                         </Text>
                       </View>
@@ -1670,7 +1738,7 @@ export function DinoStudentDashboardView({
                       onPress={() => onNavigateGames?.()}
                       style={({ pressed }) => [styles.exploreCard, { backgroundColor: '#ECFEFF', borderColor: '#67E8F9' }, pressed && styles.cardPressed]}
                     >
-                      <Text style={styles.exploreEmoji}>🗺️</Text>
+                      <Image source={{ uri: DINO_CARD_ART.adventureBanner }} style={styles.exploreArtImg} resizeMode="contain" />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.exploreTitle}>{t('Adventure World', 'சாகச உலகம்')}</Text>
                         <Text style={styles.exploreSub}>{t('100 rounds & treasure islands', 'சாகச சுற்றுகள் & தீவுகள்')}</Text>
@@ -1678,11 +1746,11 @@ export function DinoStudentDashboardView({
                     </Pressable>
                   </View>
 
-                  {/* Bottom Row: Today's Progress + My Rewards + Continue Learning CTA */}
+                  {/* Bottom Row: Today's Progress + My Rewards (2 Balanced Cards) */}
                   <View
                     style={[
                       styles.bottomSummaryRow,
-                      width < 860 && styles.bottomSummaryCol,
+                      width < 780 && styles.bottomSummaryCol,
                     ]}
                   >
                     {/* Card 1: Today's Progress */}
@@ -1767,7 +1835,7 @@ export function DinoStudentDashboardView({
                         <View style={styles.miniRewardTile}>
                           <Text style={styles.miniTileIcon}>🏆</Text>
                           <Text style={styles.miniTileVal}>
-                            {isStatsHydrating ? '...' : student.unlockedBadgesCount ?? 0}
+                            {isStatsHydrating ? '...' : unifiedBadgesCount}
                           </Text>
                           <Text style={styles.miniTileLbl}>{t('Badges', 'பதக்கங்கள்')}</Text>
                         </View>
@@ -1779,22 +1847,6 @@ export function DinoStudentDashboardView({
                           <Text style={styles.miniTileLbl}>{t('Streak', 'தொடர்ச்சி')}</Text>
                         </View>
                       </View>
-                    </View>
-
-                    {/* Button 3: Continue Learning CTA */}
-                    <View style={styles.continueCtaWrap}>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={handleContinueLearning}
-                        style={({ pressed }) => [
-                          styles.continueGreenBtn,
-                          pressed && { opacity: 0.9 },
-                        ]}
-                      >
-                        <Text style={styles.continueGreenBtnText}>
-                          ▶ {t('Continue Learning', 'தொடர்ந்து கற்க')}
-                        </Text>
-                      </Pressable>
                     </View>
                   </View>
                 </View>
@@ -2297,6 +2349,7 @@ export function DinoStudentDashboardView({
                 <DinoDrawingStudio
                   apiUrl={apiUrl}
                   onCoinsChanged={() => void refreshProfile(apiUrl)}
+                  onInteractionLockChange={setCanvasScrollLock}
                 />
               ) : null}
 
@@ -2304,6 +2357,7 @@ export function DinoStudentDashboardView({
                 <DinoTraceModule
                   apiUrl={apiUrl}
                   onCoinsChanged={() => void refreshProfile(apiUrl)}
+                  onInteractionLockChange={setCanvasScrollLock}
                 />
               ) : null}
 
@@ -2321,7 +2375,66 @@ export function DinoStudentDashboardView({
                 />
               ) : null}
 
-              {/* VIEW 7: DINO ACADEMY (LANDING + 5 SECTIONS) */}
+              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV + LANDING + 5 SECTIONS) */}
+              {activeView === 'academy' ||
+              activeView === 'academy_live' ||
+              activeView === 'academy_recorded' ||
+              activeView === 'academy_schedule' ||
+              activeView === 'academy_my_classes' ||
+              activeView === 'academy_homework' ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+                  style={{ width: '100%' }}
+                >
+                  {(
+                    [
+                      { k: 'academy', icon: '🎓', en: 'Academy Home', ta: 'முகப்பு' },
+                      { k: 'academy_live', icon: '📡', en: 'Live Classes', ta: 'நேரலை' },
+                      { k: 'academy_recorded', icon: '🎬', en: 'Recorded', ta: 'பதிவுகள்' },
+                      { k: 'academy_schedule', icon: '📅', en: 'Class Schedule', ta: 'வகுப்பு அட்டவணை' },
+                      { k: 'academy_my_classes', icon: '📖', en: 'My Classes', ta: 'என் வகுப்புகள்' },
+                      { k: 'academy_homework', icon: '✅', en: 'Homework & Quizzes', ta: 'வீட்டுப்பாடம்' },
+                    ] as const
+                  ).map((item) => {
+                    const isAct = activeView === item.k;
+                    return (
+                      <Pressable
+                        key={item.k}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setAcademyDropdownOpen(true);
+                          setActiveView(item.k);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          backgroundColor: isAct ? '#15803D' : '#FFFFFF',
+                          borderColor: isAct ? '#166534' : '#BBF7D0',
+                          borderWidth: 1.5,
+                          borderRadius: 999,
+                          paddingHorizontal: 13,
+                          paddingVertical: 7,
+                        }}
+                      >
+                        <Text style={{ fontSize: 13 }}>{item.icon}</Text>
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: isAct ? '#FFFFFF' : '#14532D',
+                          }}
+                        >
+                          {t(item.en, item.ta)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+
               {activeView === 'academy' ? (
                 <DinoAcademyLanding
                   apiUrl={apiUrl}
@@ -2839,40 +2952,70 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 200,
   },
-  welcomeInnerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  welcomeCardBox: {
+    gap: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.80)',
     borderRadius: 22,
     borderWidth: 1.5,
     borderColor: '#BBF7D0',
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     paddingVertical: 14,
   },
-  welcomeInnerCol: {
-    flexDirection: 'column',
+  welcomeCornerRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  welcomeCornerMascot: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   welcomeInnerCompact: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     gap: 8,
   },
   welcomeTextCol: {
     flex: 1,
     minWidth: 0,
-    gap: 6,
+    gap: 4,
   },
-  welcomeTextColCentered: {
-    width: '100%',
+  topContinueStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#4ADE80',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    ...cardShadow,
   },
-  welcomeMascotWrapMobile: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
+  topContinueLabel: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#065F46',
+  },
+  topContinueSub: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  topContinuePill: {
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 999,
+  },
+  topContinuePillTxt: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
   },
   welcomeHeading: {
     fontSize: 28,
@@ -2943,11 +3086,25 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
   featureIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  featureArtImg: {
+    width: 44,
+    height: 44,
+  },
+  promoArtImg: {
+    width: 42,
+    height: 42,
+    flexShrink: 0,
+  },
+  exploreArtImg: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
   },
   featureEmoji: {
     fontSize: 24,

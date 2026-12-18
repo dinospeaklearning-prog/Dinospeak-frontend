@@ -32,7 +32,7 @@ export interface TalkingDinoAvatarProps {
   autoSpeak?: boolean;
   mood?: DinoMood;
   motion?: DinoMotion;
-  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   accessories?: EquippedAccessory[];
   apiUrl?: string;
   celebrateKey?: number;
@@ -104,15 +104,17 @@ export function TalkingDinoAvatar({
   const displayBubbleText = isTamil && tamilMessage ? tamilMessage : message;
 
   const avatarW =
-    size === 'sm'
-      ? 70
-      : size === 'lg'
-        ? 128
-        : size === 'xl'
-          ? 244
-          : size === '2xl'
-            ? 278
-            : 96;
+    size === 'xs'
+      ? 62
+      : size === 'sm'
+        ? 70
+        : size === 'lg'
+          ? 128
+          : size === 'xl'
+            ? 244
+            : size === '2xl'
+              ? 278
+              : 96;
   const avatarH = Math.round(avatarW * 1.15);
 
   const breathVal = useRef(new Animated.Value(0)).current;

@@ -19,6 +19,7 @@ import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 export interface DinoTraceModuleProps {
   apiUrl: string;
   onCoinsChanged?: () => void;
+  onInteractionLockChange?: (locked: boolean) => void;
 }
 
 interface StrokeSpec {
@@ -87,7 +88,11 @@ function sampleCheckpoints(strokes: StrokeSpec[]): [number, number][] {
   return pts;
 }
 
-export function DinoTraceModule({ apiUrl, onCoinsChanged }: DinoTraceModuleProps) {
+export function DinoTraceModule({
+  apiUrl,
+  onCoinsChanged,
+  onInteractionLockChange,
+}: DinoTraceModuleProps) {
   const { width } = useResponsive();
   const { t } = useLanguage();
   const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
@@ -367,6 +372,8 @@ export function DinoTraceModule({ apiUrl, onCoinsChanged }: DinoTraceModuleProps
 
   const handleDown = (ev: any) => {
     ev.preventDefault?.();
+    ev.stopPropagation?.();
+    onInteractionLockChange?.(true);
     const cvs = canvasRef.current;
     if (!cvs) return;
     cvs.setPointerCapture?.(ev.pointerId);
@@ -412,6 +419,7 @@ export function DinoTraceModule({ apiUrl, onCoinsChanged }: DinoTraceModuleProps
   };
 
   const handleUp = (ev: any) => {
+    onInteractionLockChange?.(false);
     if (!isDrawingRef.current) return;
     ev.preventDefault?.();
     isDrawingRef.current = false;
@@ -572,7 +580,7 @@ export function DinoTraceModule({ apiUrl, onCoinsChanged }: DinoTraceModuleProps
                   ) : null}
 
                   {Platform.OS === 'web' ? (
-                    <View style={{ position: 'relative', width: '100%', backgroundColor: '#FFFFFF', borderRadius: 14, overflow: 'hidden' }}>
+                    <View style={{ position: 'relative', width: '100%', backgroundColor: '#FFFFFF', borderRadius: 14, overflow: 'hidden', overscrollBehavior: 'none', touchAction: 'none' } as any}>
                       <canvas
                         ref={guideCanvasRef}
                         width={T_W}
@@ -596,6 +604,7 @@ export function DinoTraceModule({ apiUrl, onCoinsChanged }: DinoTraceModuleProps
                         onPointerMove={handleMove}
                         onPointerUp={handleUp}
                         onPointerCancel={handleUp}
+                        onPointerLeave={handleUp}
                         style={{
                           position: 'relative',
                           zIndex: 2,

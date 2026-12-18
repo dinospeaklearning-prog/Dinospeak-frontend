@@ -20,6 +20,7 @@ import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 export interface DinoDrawingStudioProps {
   apiUrl: string;
   onCoinsChanged?: () => void;
+  onInteractionLockChange?: (locked: boolean) => void;
 }
 
 type StudioMode = 'free' | 'colouring' | 'lesson';
@@ -86,7 +87,11 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-export function DinoDrawingStudio({ apiUrl, onCoinsChanged }: DinoDrawingStudioProps) {
+export function DinoDrawingStudio({
+  apiUrl,
+  onCoinsChanged,
+  onInteractionLockChange,
+}: DinoDrawingStudioProps) {
   const { width } = useResponsive();
   const { t } = useLanguage();
   const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
@@ -326,6 +331,8 @@ export function DinoDrawingStudio({ apiUrl, onCoinsChanged }: DinoDrawingStudioP
 
   const onCanvasPointerDown = (ev: any) => {
     ev.preventDefault?.();
+    ev.stopPropagation?.();
+    onInteractionLockChange?.(true);
     const cvs = canvasRef.current;
     if (!cvs) return;
     cvs.setPointerCapture?.(ev.pointerId);
@@ -383,6 +390,7 @@ export function DinoDrawingStudio({ apiUrl, onCoinsChanged }: DinoDrawingStudioP
   };
 
   const onCanvasPointerUp = (ev: any) => {
+    onInteractionLockChange?.(false);
     if (!isDrawingRef.current) return;
     ev.preventDefault?.();
     isDrawingRef.current = false;
@@ -772,7 +780,7 @@ export function DinoDrawingStudio({ apiUrl, onCoinsChanged }: DinoDrawingStudioP
                   resizeMode="contain"
                 />
               ) : null}
-              <View style={{ position: 'relative', width: '100%', backgroundColor: '#FFFFFF', borderRadius: 14, overflow: 'hidden' }}>
+              <View style={{ position: 'relative', width: '100%', backgroundColor: '#FFFFFF', borderRadius: 14, overflow: 'hidden', ...(Platform.OS === 'web' ? ({ overscrollBehavior: 'none', touchAction: 'none' } as any) : {}) }}>
                 <canvas
                   ref={canvasRef}
                   width={CANVAS_W}
@@ -782,6 +790,7 @@ export function DinoDrawingStudio({ apiUrl, onCoinsChanged }: DinoDrawingStudioP
                   onPointerMove={onCanvasPointerMove}
                   onPointerUp={onCanvasPointerUp}
                   onPointerCancel={onCanvasPointerUp}
+                  onPointerLeave={onCanvasPointerUp}
                   style={{
                     width: '100%',
                     height: 'auto',

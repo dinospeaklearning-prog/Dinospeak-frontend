@@ -87,9 +87,11 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const [durationSec, setDurationSec] = useState(28);
   const [rewardMsg, setRewardMsg] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
+  const [videoFailed, setVideoFailed] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const stageHostRef = useRef<any>(null);
   const bounceAnim = useRef(new Animated.Value(0)).current;
   const recordedFinishRef = useRef<Set<number>>(new Set());
 
@@ -446,25 +448,40 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              onPress={() => setRhymeLang('ta')}
+              onPress={() => {
+                setVideoFailed(false);
+                setRhymeLang('ta');
+              }}
               style={[styles.langBtn, rhymeLang === 'ta' && styles.langBtnActive]}
             >
               <Text style={[styles.langTxt, rhymeLang === 'ta' && styles.langTxtActive]}>
-                தமிழ் Rhymes
+                {t('Tamil', 'தமிழ்')}
               </Text>
             </Pressable>
           </View>
 
           {loading ? <ActivityIndicator size="small" color="#16A34A" /> : null}
-          <ScrollView style={isDesktop ? { maxHeight: 330 } : { maxHeight: 190 }} contentContainerStyle={{ gap: 6 }}>
+          <ScrollView
+            horizontal={!isDesktop}
+            showsHorizontalScrollIndicator={false}
+            style={isDesktop ? { maxHeight: 330 } : undefined}
+            contentContainerStyle={{ gap: 8 }}
+          >
             {rhymes.map((rh, idx) => {
               const active = idx === activeIdx;
               return (
                 <Pressable
                   key={rh.id}
                   accessibilityRole="button"
-                  onPress={() => setActiveIdx(idx)}
-                  style={[styles.rhymeRow, active && styles.rhymeRowActive]}
+                  onPress={() => {
+                    setVideoFailed(false);
+                    setActiveIdx(idx);
+                  }}
+                  style={[
+                    styles.rhymeRow,
+                    !isDesktop && { width: 176, flexShrink: 0 },
+                    active && styles.rhymeRowActive,
+                  ]}
                 >
                   <Image
                     source={{
@@ -486,9 +503,9 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         </View>
 
         {/* CENTER LARGE EDUCATIONAL MUSICAL VIDEO OR ILLUSTRATION STAGE */}
-        <View style={[styles.centerStageCard, !isDesktop && styles.fullWidth]}>
+        <View ref={stageHostRef} style={[styles.centerStageCard, !isDesktop && styles.fullWidth]}>
           {activeRhyme ? (
-            activeRhyme.video_url && Platform.OS === 'web' ? (
+            activeRhyme.video_url && !videoFailed && Platform.OS === 'web' ? (
               <View style={{ width: '100%', height: '100%', minHeight: 260, backgroundColor: '#020617', justifyContent: 'center' }}>
                 <video
                   ref={videoElRef}
@@ -496,6 +513,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
                   muted={useSeparateVocalTrack}
                   preload="auto"
                   playsInline
+                  onError={() => setVideoFailed(true)}
                   onLoadedMetadata={() => {
                     const v = videoElRef.current;
                     if (v) {
@@ -682,6 +700,25 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             >
               <Text style={styles.miniIconTxt}>🔁</Text>
             </Pressable>
+            {Platform.OS === 'web' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Fullscreen Stage', 'முழுத்திரை')}
+                onPress={() => {
+                  if (typeof document === 'undefined') return;
+                  const el = stageHostRef.current as HTMLElement | null;
+                  if (!el) return;
+                  if (document.fullscreenElement) {
+                    void document.exitFullscreen?.();
+                  } else if (typeof el.requestFullscreen === 'function') {
+                    void el.requestFullscreen().catch(() => {});
+                  }
+                }}
+                style={styles.miniIconBtn}
+              >
+                <Text style={styles.miniIconTxt}>⛶</Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
       ) : null}

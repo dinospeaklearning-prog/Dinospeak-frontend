@@ -14,6 +14,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
+import { fetchNaturalTtsUrl, stopSpeaking } from '../../utils/speechSupport';
 import { getStorySceneUri } from './FunZoneArtAssets';
 import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 
@@ -133,7 +134,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 
   const [category, setCategory] = useState('all');
   const [storyLang, setStoryLang] = useState<'en' | 'ta'>(isTamil ? 'ta' : 'en');
-  const [listenMode, setListenMode] = useState<'read' | 'listen'>('read');
+  const [speedMode, setSpeedMode] = useState<'normal' | 'slow'>('normal');
 
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [selectedStoryId, setSelectedStoryId] = useState<number | null>(null);
@@ -142,20 +143,29 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   const [pageIdx, setPageIdx] = useState(0);
   const [loading, setLoading] = useState(false);
 
-  // Narration audio state (uploaded MP3/WAV or free Web SpeechSynthesis)
+  // Continuous Cartoon Cinema playback state
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
-  const [speechRate, setSpeechRate] = useState(0.95);
+  const [sceneProgressPct, setSceneProgressPct] = useState(0);
+  const [sceneElapsedSec, setSceneElapsedSec] = useState(0);
+  const [sceneDurSec, setSceneDurSec] = useState(6);
+  const [watchCompleted, setWatchCompleted] = useState(false);
   const [volume, setVolume] = useState(1.0);
-  const [activeSentenceIdx, setActiveSentenceIdx] = useState<number>(-1);
-  const [autoAdvanceStory, setAutoAdvanceStory] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [customVideoFailed, setCustomVideoFailed] = useState(false);
   const [videoTimeSec, setVideoTimeSec] = useState(0);
   const [videoDurSec, setVideoDurSec] = useState(0);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [voiceWarning, setVoiceWarning] = useState<string | null>(null);
+
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const theaterHostRef = useRef<any>(null);
+  const sceneTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const playEpochRef = useRef(0);
   const sceneAnim = useRef(new Animated.Value(0)).current;
+  const cartoonBob = useRef(new Animated.Value(0)).current;
+  const cloudDrift = useRef(new Animated.Value(0)).current;
 
   // Story Quiz state
   const [quizOpen, setQuizOpen] = useState(false);
@@ -170,7 +180,17 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     message: string;
   } | null>(null);
 
+  const clearSceneTimer = useCallback(() => {
+    if (sceneTimerRef.current) {
+      clearInterval(sceneTimerRef.current);
+      sceneTimerRef.current = null;
+    }
+  }, []);
+
   const stopNarration = useCallback(() => {
+    playEpochRef.current += 1;
+    clearSceneTimer();
+    stopSpeaking();
     if (audioElRef.current) {
       audioElRef.current.pause();
       audioElRef.current.currentTime = 0;
@@ -185,10 +205,32 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     }
     setVideoPlaying(false);
     setVideoTimeSec(0);
+    setSceneProgressPct(0);
+    setSceneElapsedSec(0);
     setIsPlaying(false);
     setIsPaused(false);
-    setActiveSentenceIdx(-1);
-  }, []);
+  }, [clearSceneTimer]);
+
+  useEffect(() => {
+    const bobLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(cartoonBob, { toValue: 1, duration: 900, useNativeDriver: false }),
+        Animated.timing(cartoonBob, { toValue: 0, duration: 900, useNativeDriver: false }),
+      ])
+    );
+    const cloudLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(cloudDrift, { toValue: 1, duration: 5200, useNativeDriver: false }),
+        Animated.timing(cloudDrift, { toValue: 0, duration: 5200, useNativeDriver: false }),
+      ])
+    );
+    bobLoop.start();
+    cloudLoop.start();
+    return () => {
+      bobLoop.stop();
+      cloudLoop.stop();
+    };
+  }, [cartoonBob, cloudDrift]);
 
   // Always stop narration on unmount or navigation away
   useEffect(() => () => stopNarration(), [stopNarration]);
@@ -244,8 +286,9 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         }
         setPages(pgs);
         setQuizQuestions(body.quiz_questions || []);
-        const resumePage = Math.max(0, Math.min(pgs.length - 1, (body.story?.last_page_number || 1) - 1));
-        setPageIdx(resumePage);
+        setPageIdx(0);
+        setWatchCompleted(Boolean(body.story?.read_completed));
+        setCustomVideoFailed(false);
       }
     },
     [apiUrl, sessionToken, stopNarration]
@@ -309,118 +352,205 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     [apiUrl, currentStory, sessionToken, refreshProfile, onCoinsChanged]
   );
 
-  const handlePlayNarration = () => {
-    if (!currentPage) return;
-    setVoiceWarning(null);
-
-    if (isPaused) {
+  const handlePlaySceneAt = useCallback(
+    async (targetIdx: number, speedOverride?: 'normal' | 'slow') => {
+      if (!pages.length || !currentStory) return;
+      const clampedIdx = Math.max(0, Math.min(pages.length - 1, targetIdx));
+      const spd = speedOverride ?? speedMode;
+      clearSceneTimer();
+      stopSpeaking();
       if (audioElRef.current) {
-        void audioElRef.current.play();
-        setIsPaused(false);
-        setIsPlaying(true);
-        return;
+        audioElRef.current.pause();
+        audioElRef.current = null;
       }
-      if (Platform.OS === 'web' && 'speechSynthesis' in window) {
-        window.speechSynthesis.resume();
-        setIsPaused(false);
-        setIsPlaying(true);
-        return;
-      }
-    }
 
-    stopNarration();
-    setListenMode('listen');
+      playEpochRef.current += 1;
+      const myEpoch = playEpochRef.current;
 
-    const audioUrl = storyLang === 'ta' ? currentPage.audio_ta_url : currentPage.audio_en_url;
-    if (audioUrl && Platform.OS === 'web') {
-      const audio = new window.Audio(audioUrl.startsWith('http') ? audioUrl : `${apiUrl}${audioUrl}`);
-      audio.volume = volume;
-      audio.playbackRate = speechRate;
-      audio.onended = () => stopNarration();
-      audioElRef.current = audio;
+      setPageIdx(clampedIdx);
       setIsPlaying(true);
-      void audio.play();
-      return;
-    }
+      setIsPaused(false);
+      setVoiceWarning(null);
+      setSceneElapsedSec(0);
+      setSceneProgressPct(0);
 
-    if (Platform.OS !== 'web' || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      setVoiceWarning(
-        t(
-          'Audio speech synthesis is unavailable on this browser. Please enjoy Read Along mode!',
-          'உங்கள் உலாவியில் குரல் வாசிப்பு வசதி இல்லை. தயவுசெய்து வாசிப்பு முறையில் படியுங்கள்!'
-        )
-      );
-      return;
-    }
+      const pageObj = pages[clampedIdx];
+      const textToSpeak = storyLang === 'ta' ? pageObj.text_ta : pageObj.text_en;
+      const customUrl = storyLang === 'ta' ? pageObj.audio_ta_url : pageObj.audio_en_url;
 
-    const voices = window.speechSynthesis.getVoices();
-    const targetPrefix = storyLang === 'ta' ? 'ta' : 'en';
-    const matchedVoice = voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix));
-    if (storyLang === 'ta' && !matchedVoice) {
-      setVoiceWarning(
-        t(
-          'Tamil speech voice is not installed on this device. Enjoy bilingual Read Along mode or ask Admin to upload Tamil audio!',
-          'இந்தச் சாதனத்தில் தமிழ் குரல் இல்லை. வாசிப்பு முறையில் படியுங்கள்!'
-        )
-      );
-      return;
-    }
+      // Prefetch next scene audio in parallel so scene advance is instant
+      if (clampedIdx + 1 < pages.length) {
+        const nextPageObj = pages[clampedIdx + 1];
+        const nextText = storyLang === 'ta' ? nextPageObj.text_ta : nextPageObj.text_en;
+        void fetchNaturalTtsUrl(nextText, storyLang, spd).catch(() => null);
+      }
 
-    // Play sentence-by-sentence with real synchronized highlighting & optional auto-scene advance!
-    let idx = 0;
-    setIsPlaying(true);
-    const speakNext = () => {
-      if (idx >= sentences.length) {
-        if (autoAdvanceStory && pageIdx < pages.length - 1) {
-          setPageIdx((p) => p + 1);
-          void persistProgress(pageIdx + 2, pageIdx + 1 === pages.length - 1);
-          setActiveSentenceIdx(-1);
+      const advanceAfterScene = () => {
+        if (myEpoch !== playEpochRef.current) return;
+        if (clampedIdx + 1 < pages.length) {
+          void persistProgress(clampedIdx + 2, clampedIdx + 1 === pages.length - 1);
+          void handlePlaySceneAt(clampedIdx + 1, spd);
+        } else {
           setIsPlaying(false);
           setIsPaused(false);
-        } else {
-          stopNarration();
-          void persistProgress(pageIdx + 1, true);
+          setSceneProgressPct(100);
+          setWatchCompleted(true);
+          void persistProgress(pages.length, true);
         }
-        return;
-      }
-      setActiveSentenceIdx(idx);
-      const utt = new SpeechSynthesisUtterance(sentences[idx]);
-      if (matchedVoice) utt.voice = matchedVoice;
-      utt.lang = storyLang === 'ta' ? 'ta-IN' : 'en-US';
-      utt.rate = speechRate;
-      utt.volume = volume;
-      utt.onend = () => {
-        idx += 1;
-        speakNext();
       };
-      utt.onerror = () => stopNarration();
-      window.speechSynthesis.speak(utt);
-    };
-    speakNext();
+
+      let resolvedUrl: string | null = customUrl
+        ? customUrl.startsWith('http')
+          ? customUrl
+          : `${apiUrl}${customUrl}`
+        : null;
+      if (!resolvedUrl && Platform.OS === 'web') {
+        resolvedUrl = await fetchNaturalTtsUrl(textToSpeak, storyLang, spd).catch(() => null);
+      }
+      if (myEpoch !== playEpochRef.current) return;
+
+      if (resolvedUrl && Platform.OS === 'web' && typeof Audio !== 'undefined') {
+        const audio = new window.Audio(resolvedUrl);
+        audio.volume = volume;
+        audioElRef.current = audio;
+        audio.onloadedmetadata = () => {
+          if (audio.duration && !Number.isNaN(audio.duration)) {
+            setSceneDurSec(audio.duration);
+          }
+        };
+        audio.ontimeupdate = () => {
+          if (myEpoch !== playEpochRef.current) return;
+          const d = audio.duration && !Number.isNaN(audio.duration) ? audio.duration : 6;
+          setSceneDurSec(d);
+          setSceneElapsedSec(audio.currentTime);
+          setSceneProgressPct(Math.min(100, Math.round((audio.currentTime / Math.max(0.5, d)) * 100)));
+        };
+        audio.onended = advanceAfterScene;
+        audio.onerror = () => {
+          if (myEpoch !== playEpochRef.current) return;
+          // Seamless silent/timed fallback if audio stream errors
+          let ticks = 0;
+          const totalMs = Math.max(4200, Math.min(9000, textToSpeak.length * 65));
+          setSceneDurSec(totalMs / 1000);
+          sceneTimerRef.current = setInterval(() => {
+            if (myEpoch !== playEpochRef.current) {
+              clearSceneTimer();
+              return;
+            }
+            ticks += 250;
+            setSceneElapsedSec(ticks / 1000);
+            setSceneProgressPct(Math.min(100, Math.round((ticks / totalMs) * 100)));
+            if (ticks >= totalMs) {
+              clearSceneTimer();
+              advanceAfterScene();
+            }
+          }, 250);
+        };
+        try {
+          await audio.play();
+          return;
+        } catch {
+          // Continue to browser TTS/timer fallback
+        }
+      }
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        const voices = window.speechSynthesis.getVoices?.() ?? [];
+        const prefix = storyLang === 'ta' ? 'ta' : 'en';
+        const matched = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
+        if (matched || storyLang === 'en') {
+          window.speechSynthesis.cancel();
+          const utt = new SpeechSynthesisUtterance(textToSpeak);
+          if (matched) utt.voice = matched;
+          utt.lang = storyLang === 'ta' ? 'ta-IN' : 'en-IN';
+          utt.rate = spd === 'slow' ? 0.78 : 0.96;
+          utt.volume = volume;
+          const estSec = Math.max(4.5, Math.min(10, textToSpeak.length * 0.065));
+          setSceneDurSec(estSec);
+          const startedAt = Date.now();
+          sceneTimerRef.current = setInterval(() => {
+            const elapsed = (Date.now() - startedAt) / 1000;
+            setSceneElapsedSec(elapsed);
+            setSceneProgressPct(Math.min(96, Math.round((elapsed / estSec) * 100)));
+          }, 250);
+          utt.onend = () => {
+            clearSceneTimer();
+            advanceAfterScene();
+          };
+          utt.onerror = () => {
+            clearSceneTimer();
+            advanceAfterScene();
+          };
+          window.speechSynthesis.speak(utt);
+          return;
+        }
+      }
+
+      // Timed animated cartoon storyboard fallback (never freezes!)
+      let ticks = 0;
+      const totalMs = Math.max(4200, Math.min(8500, textToSpeak.length * 60));
+      setSceneDurSec(totalMs / 1000);
+      sceneTimerRef.current = setInterval(() => {
+        if (myEpoch !== playEpochRef.current) {
+          clearSceneTimer();
+          return;
+        }
+        ticks += 250;
+        setSceneElapsedSec(ticks / 1000);
+        setSceneProgressPct(Math.min(100, Math.round((ticks / totalMs) * 100)));
+        if (ticks >= totalMs) {
+          clearSceneTimer();
+          advanceAfterScene();
+        }
+      }, 250);
+    },
+    [pages, currentStory, speedMode, storyLang, apiUrl, volume, clearSceneTimer, persistProgress]
+  );
+
+  const handlePlayCartoon = () => {
+    if (isPaused && audioElRef.current) {
+      void audioElRef.current.play().catch(() => {});
+      setIsPaused(false);
+      setIsPlaying(true);
+      return;
+    }
+    void handlePlaySceneAt(pageIdx);
   };
 
-  const handlePauseNarration = () => {
+  const handlePauseCartoon = () => {
     if (audioElRef.current) {
       audioElRef.current.pause();
-      setIsPaused(true);
-      setIsPlaying(false);
-    } else if (Platform.OS === 'web' && 'speechSynthesis' in window) {
-      window.speechSynthesis.pause();
-      setIsPaused(true);
-      setIsPlaying(false);
+    }
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    clearSceneTimer();
+    setIsPaused(true);
+    setIsPlaying(false);
+  };
+
+  const handleReplayCartoon = () => {
+    setWatchCompleted(false);
+    void handlePlaySceneAt(0);
+  };
+
+  const handleToggleFullscreen = () => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const el = theaterHostRef.current as HTMLElement | null;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+      setIsFullscreen(false);
+    } else if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
     }
   };
 
-  const goToPage = useCallback(
-    (nextIdx: number) => {
-      stopNarration();
-      const clamped = Math.max(0, Math.min(pages.length - 1, nextIdx));
-      setPageIdx(clamped);
-      const isLast = clamped === pages.length - 1;
-      void persistProgress(clamped + 1, isLast);
-    },
-    [stopNarration, pages.length, persistProgress]
-  );
+  useEffect(() => {
+    if (audioElRef.current) {
+      audioElRef.current.volume = volume;
+    }
+  }, [volume]);
 
   useEffect(() => {
     sceneAnim.setValue(0);
@@ -460,37 +590,10 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         <View style={styles.heroMid}>
           <WoodenTitleBoard
             title={t('Dino Storytelling', 'டைனோ கதை நேரம்')}
-            subtitle={t('Read • Listen • Learn • Grow', 'படி • கேள் • கற்றுக்கொள் • வளர்')}
+            subtitle={t('Watch Cartoon • Learn Moral • Take 5-Q Quiz', 'கார்ட்டூன் பார் • நீதி கற்று • 5 கேள்வி வினாடி வினா')}
             compact={isCompact}
           />
           <View style={styles.topActionStrip}>
-            <View style={styles.modeSeg}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  stopNarration();
-                  setListenMode('read');
-                }}
-                style={[styles.segBtn, listenMode === 'read' && styles.segBtnActive]}
-              >
-                <Text style={[styles.segTxt, listenMode === 'read' && styles.segTxtActive]}>
-                  📖 {t('Read Along', 'சேர்ந்து படி')}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setListenMode('listen');
-                  handlePlayNarration();
-                }}
-                style={[styles.segBtn, listenMode === 'listen' && styles.segBtnPurple]}
-              >
-                <Text style={[styles.segTxt, listenMode === 'listen' && styles.segTxtActive]}>
-                  🎧 {t('Listen to Story', 'கதையைக் கேள்')}
-                </Text>
-              </Pressable>
-            </View>
-
             <View style={styles.langPick}>
               <Pressable
                 accessibilityRole="button"
@@ -543,13 +646,18 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 
       {/* MAIN COLLECTION + OPEN BOOK WORKSPACE */}
       <View style={[styles.mainRow, !isDesktop && styles.mainCol]}>
-        {/* LEFT ILLUSTRATED STORY COLLECTION */}
+        {/* LEFT ILLUSTRATED STORY COLLECTION (Desktop sidebar / Mobile horizontal cards) */}
         <View style={[styles.storyListPanel, !isDesktop && styles.fullWidth]}>
           <Text style={styles.listHeader}>
-            📚 {t(`Story Collection (${stories.length})`, `கதைகள் (${stories.length})`)}
+            🎬 {t(`Story Collection (${stories.length})`, `கதைத் தொகுப்பு (${stories.length})`)}
           </Text>
           {loading ? <ActivityIndicator size="small" color="#16A34A" /> : null}
-          <ScrollView style={isDesktop ? { maxHeight: 440 } : { maxHeight: 220 }} contentContainerStyle={{ gap: 6 }}>
+          <ScrollView
+            horizontal={!isDesktop}
+            showsHorizontalScrollIndicator={false}
+            style={isDesktop ? { maxHeight: 460 } : undefined}
+            contentContainerStyle={{ gap: 8 }}
+          >
             {stories.map((st) => {
               const active = st.id === selectedStoryId;
               const thumbUri = st.cover_image_url ? `${apiUrl}${st.cover_image_url}` : getStorySceneUri(st.cover_key);
@@ -557,8 +665,16 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
                 <Pressable
                   key={st.id}
                   accessibilityRole="button"
-                  onPress={() => setSelectedStoryId(st.id)}
-                  style={[styles.storyRowCard, active && styles.storyRowActive]}
+                  onPress={() => {
+                    stopNarration();
+                    setQuizOpen(false);
+                    setSelectedStoryId(st.id);
+                  }}
+                  style={[
+                    styles.storyRowCard,
+                    !isDesktop && { width: 176, flexShrink: 0 },
+                    active && styles.storyRowActive,
+                  ]}
                 >
                   <Image source={{ uri: thumbUri }} style={styles.storyThumb} resizeMode="cover" />
                   <View style={styles.storyRowTextCol}>
@@ -569,8 +685,8 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
                       {st.quiz_completed
                         ? `✓ ${st.quiz_score_percent}%`
                         : st.read_completed
-                          ? `✓ ${t('Read', 'படித்தது')}`
-                          : `${st.page_count} ${t('pages', 'பக்கங்கள்')}`}
+                          ? `✓ ${t('Watched', 'பார்த்தது')}`
+                          : `${st.page_count} ${t('scenes', 'காட்சிகள்')}`}
                     </Text>
                   </View>
                 </Pressable>
@@ -579,7 +695,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
           </ScrollView>
         </View>
 
-        {/* CENTER-RIGHT OPEN BOOK OR STORY QUIZ */}
+        {/* CENTER-RIGHT CONTINUOUS CARTOON VIDEO PLAYER OR 5-QUESTION QUIZ */}
         <View style={[styles.bookOuterWrap, !isDesktop && styles.fullWidth]}>
           {quizOpen && currentStory ? (
             <View style={styles.quizCard}>
@@ -588,7 +704,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
                   📝 {t('Story Quiz:', 'கதை வினாடி வினா:')} {storyLang === 'ta' ? currentStory.title_ta : currentStory.title_en}
                 </Text>
                 <Pressable accessibilityRole="button" onPress={() => setQuizOpen(false)} style={styles.backToBookBtn}>
-                  <Text style={styles.backToBookTxt}>📖 {t('Back to Book', 'புத்தகத்திற்குத் திரும்பு')}</Text>
+                  <Text style={styles.backToBookTxt}>🎬 {t('Back to Cartoon', 'கதைக்குத் திரும்பு')}</Text>
                 </Pressable>
               </View>
 
@@ -606,18 +722,43 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
+                        setQuizOpen(false);
+                        setQuizResult(null);
+                        handleReplayCartoon();
+                      }}
+                      style={styles.retryQuizBtn}
+                    >
+                      <Text style={styles.retryQuizTxt}>↻ {t('Replay Story', 'மீண்டும் பார்')}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
                         setQuizResult(null);
                         setSelectedAns([]);
                         setQIdx(0);
                         setQuizFeedback(null);
                       }}
-                      style={styles.retryQuizBtn}
+                      style={styles.backToBookBtn}
                     >
-                      <Text style={styles.retryQuizTxt}>↻ {t('Retry Quiz', 'மீண்டும் செய்')}</Text>
+                      <Text style={styles.backToBookTxt}>📝 {t('Retry Quiz', 'மீண்டும் செய்')}</Text>
                     </Pressable>
-                    <Pressable accessibilityRole="button" onPress={() => setQuizOpen(false)} style={styles.nextQBtn}>
-                      <Text style={styles.nextQTxt}>📖 {t('Back to Story', 'கதைக்குச் செல்')}</Text>
-                    </Pressable>
+                    {stories.length > 1 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          const curIdx = stories.findIndex((s) => s.id === currentStory.id);
+                          const nextSt = stories[(curIdx + 1) % stories.length];
+                          if (nextSt) {
+                            setQuizOpen(false);
+                            setQuizResult(null);
+                            setSelectedStoryId(nextSt.id);
+                          }
+                        }}
+                        style={styles.nextQBtn}
+                      >
+                        <Text style={styles.nextQTxt}>{t('Next Story', 'அடுத்த கதை')} ▶</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
               ) : quizQuestions[qIdx] ? (
@@ -686,261 +827,381 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
               ) : null}
             </View>
           ) : currentStory && currentPage ? (
-            <>
-              {/* STORY CARTOON STATUS BANNER */}
-              <View style={{ backgroundColor: currentStory.video_url ? '#ECFDF5' : '#FFFBEB', borderRadius: 12, borderWidth: 1, borderColor: currentStory.video_url ? '#86EFAC' : '#FCD34D', paddingHorizontal: 12, paddingVertical: 8 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: currentStory.video_url ? '#166534' : '#92400E' }}>
-                  {storyLang === 'ta' && currentStory.video_url && !currentPage.audio_ta_url
-                    ? t('🎬 Animated Cartoon Video playing with synchronized Tamil subtitles (Voice track uses English narration unless custom Tamil audio is uploaded).', '🎬 அனிமேஷன் கதை வீடியோ + தமிழ்த் துணைத் தலைப்புகளுடன் இயங்குகிறது (தனித் தமிழ் குரல் பதிவேற்றும் வரை ஆங்கிலக் குரல் ஒலிக்கும்).')
-                    : currentStory.video_url
-                    ? t('🎬 Animated Cartoon Story Video with Continuous Scene Playback & Synced Subtitles', '🎬 தொடர் காட்சி மாற்றம் மற்றும் துணைத் தலைப்புகளுடன் அனிமேஷன் கதை வீடியோ!')
-                    : t('📖 Animated Scene-Transition Storyboard & Auto-Advance Playback.', '📖 தானியங்கி காட்சி மாற்றம் + குரல் வாசிப்பு.')}
-                </Text>
-              </View>
+            (() => {
+              const useCustomVideo =
+                Boolean(currentStory.video_url) &&
+                !String(currentStory.video_url).includes('/media/cartoon/') &&
+                !customVideoFailed &&
+                storyLang === 'en' &&
+                Platform.OS === 'web';
+              const totalTimelineSteps = Math.max(1, pages.length);
+              const overallProgressPct = Math.min(
+                100,
+                Math.round(((pageIdx + sceneProgressPct / 100) / totalTimelineSteps) * 100)
+              );
+              const sceneImgUri = currentPage.illustration_image_url
+                ? `${apiUrl}${currentPage.illustration_image_url}`
+                : getStorySceneUri(currentPage.illustration_key);
 
-              {/* ANIMATED CARTOON MP4/WEBM WITH PLAY, PAUSE, REPLAY, SEEK & SYNCHRONIZED BILINGUAL SUBTITLES */}
-              {currentStory.video_url && Platform.OS === 'web' ? (
-                <View style={{ backgroundColor: '#0F172A', borderRadius: 18, overflow: 'hidden', borderWidth: 2, borderColor: '#22C55E', padding: 10, gap: 8 }}>
-                  <video
-                    ref={videoElRef}
-                    src={currentStory.video_url.startsWith('http') ? currentStory.video_url : `${apiUrl}${currentStory.video_url}`}
-                    controls
-                    preload="auto"
-                    playsInline
-                    onLoadedMetadata={() => {
-                      const v = videoElRef.current;
-                      if (v) {
-                        v.volume = volume;
-                        v.playbackRate = speechRate;
-                        if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
-                      }
-                    }}
-                    onPlay={() => setVideoPlaying(true)}
-                    onPause={() => setVideoPlaying(false)}
-                    onTimeUpdate={() => {
-                      const v = videoElRef.current;
-                      if (v) {
-                        const tNow = v.currentTime;
-                        setVideoTimeSec(tNow);
-                        if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
-                        const cueMatch = vttCues.find((c) => tNow >= c.startSec && tNow <= c.endSec);
-                        if (cueMatch && pages.length > 0) {
-                          const targetIdx = Math.max(0, Math.min(pages.length - 1, cueMatch.scene - 1));
-                          if (targetIdx !== pageIdx) setPageIdx(targetIdx);
+              return (
+                <View
+                  ref={theaterHostRef}
+                  style={{
+                    backgroundColor: '#0F172A',
+                    borderRadius: 20,
+                    overflow: 'hidden',
+                    borderWidth: 2,
+                    borderColor: '#22C55E',
+                    padding: isCompact ? 10 : 14,
+                    gap: 10,
+                  }}
+                >
+                  {/* TITLE + SCENE COUNTER HEADER */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: isCompact ? 15 : 17 }}>
+                      🎬 {storyLang === 'ta' ? currentStory.title_ta : currentStory.title_en}
+                    </Text>
+                    <View style={{ backgroundColor: '#1E293B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: '#334155' }}>
+                      <Text style={{ color: '#86EFAC', fontSize: 11.5, fontWeight: '900' }}>
+                        {t(`Scene ${pageIdx + 1} / ${pages.length}`, `காட்சி ${pageIdx + 1} / ${pages.length}`)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {useCustomVideo ? (
+                    <video
+                      ref={videoElRef}
+                      src={currentStory.video_url!.startsWith('http') ? currentStory.video_url! : `${apiUrl}${currentStory.video_url}`}
+                      controls
+                      preload="auto"
+                      playsInline
+                      onError={() => setCustomVideoFailed(true)}
+                      onLoadedMetadata={() => {
+                        const v = videoElRef.current;
+                        if (v) {
+                          v.volume = volume;
+                          if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
                         }
-                      }
+                      }}
+                      onPlay={() => setVideoPlaying(true)}
+                      onPause={() => setVideoPlaying(false)}
+                      onTimeUpdate={() => {
+                        const v = videoElRef.current;
+                        if (v) {
+                          setVideoTimeSec(v.currentTime);
+                          if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
+                        }
+                      }}
+                      onEnded={() => {
+                        setVideoPlaying(false);
+                        setWatchCompleted(true);
+                        void persistProgress(pages.length, true);
+                      }}
+                      style={{ width: '100%', maxHeight: 340, borderRadius: 12, backgroundColor: '#020617' }}
+                    />
+                  ) : (
+                    /* CONTINUOUS ANIMATED CARTOON STAGE (Mobile + Desktop + Vercel Safe!) */
+                    <View
+                      style={{
+                        width: '100%',
+                        minHeight: isCompact ? 220 : 290,
+                        borderRadius: 16,
+                        overflow: 'hidden',
+                        backgroundColor: '#BAE6FD',
+                        borderWidth: 2,
+                        borderColor: '#38BDF8',
+                        position: 'relative',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        padding: 12,
+                      }}
+                    >
+                      {/* Animated sky clouds & golden sun */}
+                      <Animated.View
+                        style={{
+                          position: 'absolute',
+                          top: 12,
+                          left: 24,
+                          transform: [
+                            { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, 42] }) },
+                          ],
+                          opacity: 0.9,
+                        }}
+                      >
+                        <Text style={{ fontSize: 28 }}>☁️</Text>
+                      </Animated.View>
+                      <Animated.View
+                        style={{
+                          position: 'absolute',
+                          top: 16,
+                          right: 26,
+                          transform: [
+                            { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -34] }) },
+                          ],
+                        }}
+                      >
+                        <Text style={{ fontSize: 24 }}>☀️</Text>
+                      </Animated.View>
+
+                      {/* Lush green ground horizon */}
+                      <View
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: '28%',
+                          backgroundColor: '#4ADE80',
+                          borderTopWidth: 3,
+                          borderTopColor: '#16A34A',
+                        }}
+                      />
+
+                      {/* Scene illustration + live bobbing Leo mascot */}
+                      <Animated.View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 10,
+                          width: '100%',
+                          opacity: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
+                          transform: [
+                            {
+                              scale: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }),
+                            },
+                            {
+                              translateY: cartoonBob.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0, isPlaying ? -6 : -2],
+                              }),
+                            },
+                          ],
+                        }}
+                      >
+                        <Image
+                          source={{ uri: sceneImgUri }}
+                          style={{
+                            width: isCompact ? 180 : 250,
+                            height: isCompact ? 150 : 200,
+                            borderRadius: 14,
+                          }}
+                          resizeMode="contain"
+                        />
+                        <Animated.View
+                          style={{
+                            transform: [
+                              {
+                                translateY: cartoonBob.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [0, isPlaying ? 5 : 1],
+                                }),
+                              },
+                            ],
+                          }}
+                        >
+                          <FunZoneMascot activity="reading" size={isCompact ? 76 : 104} />
+                        </Animated.View>
+                      </Animated.View>
+
+                      {/* Overlay Play CTA when paused/idle at start */}
+                      {!isPlaying && !watchCompleted ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={handlePlayCartoon}
+                          style={{
+                            position: 'absolute',
+                            backgroundColor: 'rgba(22, 163, 74, 0.92)',
+                            paddingHorizontal: 20,
+                            paddingVertical: 11,
+                            borderRadius: 999,
+                            borderWidth: 2,
+                            borderColor: '#FFFFFF',
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>
+                            ▶ {isPaused ? t('Resume Cartoon', 'தொடரவும்') : t('Play Cartoon', 'கதை இயக்கு')}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  )}
+
+                  {/* SYNCHRONIZED SUBTITLE CAPTIONS (STRICT EN / TA SEPARATION) */}
+                  <View
+                    style={{
+                      backgroundColor: 'rgba(30, 41, 59, 0.95)',
+                      borderRadius: 12,
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
+                      borderWidth: 1,
+                      borderColor: '#334155',
                     }}
-                    onEnded={() => {
-                      setVideoPlaying(false);
-                      void persistProgress(pages.length, true);
-                    }}
-                    style={{ width: '100%', maxHeight: 340, borderRadius: 12, backgroundColor: '#020617' }}
-                  />
-                  {/* SYNCHRONIZED SUBTITLE CAPTIONS */}
-                  <View style={{ backgroundColor: 'rgba(15,23,42,0.88)', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: '#334155' }}>
-                    <Text style={{ color: '#FEF08A', textAlign: 'center', fontWeight: '800', fontSize: 13.5, lineHeight: 20 }}>
-                      {activeVttCue
-                        ? (storyLang === 'ta' ? activeVttCue.ta : activeVttCue.en)
-                        : (sentences[Math.max(0, activeSentenceIdx)] || pageText)}
+                  >
+                    <Text style={{ color: '#FEF08A', textAlign: 'center', fontWeight: '800', fontSize: isCompact ? 13.5 : 15, lineHeight: 22 }}>
+                      {activeVttCue && useCustomVideo
+                        ? activeVttCue.en
+                        : pageText}
                     </Text>
                   </View>
-                  {/* UNIFIED PLAY, PAUSE, REPLAY & TIMELINE SEEK CONTROLS */}
+
+                  {/* CONTINUOUS TIMELINE & CARTOON CONTROLS (Play/Pause, Replay, Speed, Seek, Volume, Fullscreen) */}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    {useCustomVideo ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          const v = videoElRef.current;
+                          if (!v) return;
+                          if (v.paused) void v.play().catch(() => {});
+                          else v.pause();
+                        }}
+                        style={{ backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 12.5 }}>
+                          {videoPlaying ? `⏸ ${t('Pause', 'நிறுத்து')}` : `▶ ${t('Play', 'இயக்கு')}`}
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => (isPlaying ? handlePauseCartoon() : handlePlayCartoon())}
+                        style={{ backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 12.5 }}>
+                          {isPlaying ? `⏸ ${t('Pause', 'நிறுத்து')}` : `▶ ${t('Play', 'இயக்கு')}`}
+                        </Text>
+                      </Pressable>
+                    )}
+
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => {
-                        const v = videoElRef.current;
-                        if (!v) return;
-                        if (v.paused) {
-                          void v.play().catch(() => {});
+                        if (useCustomVideo && videoElRef.current) {
+                          videoElRef.current.currentTime = 0;
+                          setVideoTimeSec(0);
+                          void videoElRef.current.play().catch(() => {});
                         } else {
-                          v.pause();
+                          handleReplayCartoon();
                         }
                       }}
-                      style={{ backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 }}
-                    >
-                      <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 12.5 }}>
-                        {videoPlaying ? `⏸ ${t('Pause Cartoon', 'இடைநிறுத்து')}` : `▶ ${t('Play Cartoon', 'கதை இயக்கு')}`}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        const v = videoElRef.current;
-                        if (!v) return;
-                        v.currentTime = 0;
-                        setVideoTimeSec(0);
-                        void v.play().catch(() => {});
-                      }}
-                      style={{ backgroundColor: '#334155', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 }}
+                      style={{ backgroundColor: '#334155', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 }}
                     >
                       <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
-                        ↻ {t('Replay Cartoon', 'மீண்டும் இயக்கு')}
+                        ↻ {t('Replay', 'மீண்டும்')}
                       </Text>
                     </Pressable>
-                    <input
-                      type="range"
-                      aria-label="Seek story cartoon"
-                      min={0}
-                      max={Math.max(1, Math.round(videoDurSec || 24))}
-                      value={Math.min(Math.round(videoDurSec || 24), Math.round(videoTimeSec))}
-                      onChange={(e: any) => {
-                        const nxt = Number(e.target.value);
-                        setVideoTimeSec(nxt);
-                        if (videoElRef.current) videoElRef.current.currentTime = nxt;
-                      }}
-                      style={{ flex: 1, minWidth: 110, accentColor: '#22C55E', cursor: 'pointer' }}
-                    />
-                    <Text style={{ color: '#E2E8F0', fontWeight: '800', fontSize: 12 }}>
-                      {Math.floor(videoTimeSec)}s / {Math.floor(videoDurSec || 24)}s
-                    </Text>
-                  </View>
-                </View>
-              ) : null}
 
-              {/* OPEN DOUBLE-PAGE DIGITAL STORYBOOK WITH ANIMATED SCENE TRANSITIONS */}
-              <View style={[styles.openBookFrame, !isDesktop && styles.openBookCol]}>
-                {/* LEFT ILLUSTRATED ANIMATED SCENE */}
-                <Animated.View
-                  style={[
-                    styles.bookLeftPage,
-                    {
-                      opacity: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
-                      transform: [{ scale: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }],
-                    },
-                  ]}
-                >
-                  <Image
-                    source={{
-                      uri: currentPage.illustration_image_url
-                        ? `${apiUrl}${currentPage.illustration_image_url}`
-                        : getStorySceneUri(currentPage.illustration_key),
-                    }}
-                    style={styles.bookSceneImg}
-                    resizeMode="contain"
-                  />
-                  {!currentPage.illustration_image_url &&
-                  (currentStory.cover_key === 'kind_dino' || currentPage.illustration_key.includes('dino')) ? (
-                    <View style={styles.storyBookDinoOverlay}>
-                      <FunZoneMascot activity="reading" size={114} />
-                    </View>
-                  ) : null}
-                </Animated.View>
-
-                {/* CENTER BOOK SPINE CREASE ON DESKTOP */}
-                {isDesktop ? <View style={styles.bookSpineLine} /> : null}
-
-                {/* RIGHT STORY TEXT PAGE */}
-                <View style={styles.bookRightPage}>
-                  <View style={styles.chapterWoodRibbon}>
-                    <Text style={styles.chapterWoodTxt}>
-                      {storyLang === 'ta' ? currentStory.title_ta : currentStory.title_en}
-                    </Text>
-                  </View>
-
-                  <View style={styles.storySentencesBox}>
-                    {sentences.map((sent, sIdx) => {
-                      const active = isPlaying && activeSentenceIdx === sIdx;
-                      return (
-                        <Text key={sIdx} style={[styles.storyBodyTxt, active && styles.storySentenceActive]}>
-                          {sent}{' '}
+                    {!useCustomVideo ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          const nxt = speedMode === 'normal' ? 'slow' : 'normal';
+                          setSpeedMode(nxt);
+                          if (isPlaying) void handlePlaySceneAt(pageIdx, nxt);
+                        }}
+                        style={{ backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#475569', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7 }}
+                      >
+                        <Text style={{ color: '#E2E8F0', fontWeight: '800', fontSize: 12 }}>
+                          {speedMode === 'slow' ? `🐢 ${t('Slow', 'மெதுவாக')}` : `🎚️ ${t('Normal', 'இயல்பு')}`}
                         </Text>
-                      );
-                    })}
-                  </View>
+                      </Pressable>
+                    ) : null}
 
-                  <View style={styles.moralCard}>
-                    <Text style={styles.moralTxt}>
-                      ⭐ {t('Moral:', 'நீதி:')} {storyLang === 'ta' ? currentStory.moral_ta : currentStory.moral_en}
-                    </Text>
-                  </View>
+                    {Platform.OS === 'web' ? (
+                      <input
+                        type="range"
+                        aria-label="Seek story cartoon"
+                        min={0}
+                        max={useCustomVideo ? Math.max(1, Math.round(videoDurSec || 24)) : Math.max(1, pages.length - 1)}
+                        value={
+                          useCustomVideo
+                            ? Math.min(Math.round(videoDurSec || 24), Math.round(videoTimeSec))
+                            : pageIdx
+                        }
+                        onChange={(e: any) => {
+                          const nxt = Number(e.target.value);
+                          if (useCustomVideo && videoElRef.current) {
+                            setVideoTimeSec(nxt);
+                            videoElRef.current.currentTime = nxt;
+                          } else {
+                            void handlePlaySceneAt(nxt);
+                          }
+                        }}
+                        style={{ flex: 1, minWidth: 90, accentColor: '#22C55E', cursor: 'pointer' }}
+                      />
+                    ) : null}
 
-                  {/* BOOK AUDIO NARRATION CONTROLS */}
-                  <View style={styles.audioBar}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => (isPlaying ? handlePauseNarration() : handlePlayNarration())}
-                      style={styles.audioPlayBtn}
-                    >
-                      <Text style={styles.audioPlayTxt}>{isPlaying ? '⏸' : '▶'}</Text>
-                    </Pressable>
-                    <Pressable accessibilityRole="button" onPress={handlePlayNarration} style={styles.audioSubBtn}>
-                      <Text style={styles.audioSubTxt}>↻ {t('Replay', 'மீண்டும்')}</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setSpeechRate((r) => (r >= 1.1 ? 0.8 : Number((r + 0.15).toFixed(2))))}
-                      style={styles.audioSubBtn}
-                    >
-                      <Text style={styles.audioSubTxt}>{speechRate}x</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setAutoAdvanceStory((a) => !a)}
-                      style={[styles.audioSubBtn, autoAdvanceStory && { backgroundColor: '#DCFCE7', borderColor: '#16A34A' }]}
-                    >
-                      <Text style={styles.audioSubTxt}>
-                        🎞️ {autoAdvanceStory ? t('Auto-Scene ON', 'தானியங்கி காட்சி ON') : t('Auto-Scene OFF', 'தானியங்கி OFF')}
-                      </Text>
-                    </Pressable>
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => setVolume((v) => (v > 0.2 ? 0.0 : 1.0))}
-                      style={styles.audioSubBtn}
+                      style={{ backgroundColor: '#1E293B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 }}
                     >
-                      <Text style={styles.audioSubTxt}>{volume > 0 ? '🔊' : '🔇'}</Text>
+                      <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
+                        {volume > 0 ? '🔊' : '🔇'}
+                      </Text>
                     </Pressable>
+
+                    {Platform.OS === 'web' ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={handleToggleFullscreen}
+                        style={{ backgroundColor: '#1E293B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
+                          {isFullscreen ? '🗗' : '⛶'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {/* PROGRESS BAR */}
+                  <View style={{ height: 6, borderRadius: 999, backgroundColor: '#1E293B', overflow: 'hidden' }}>
+                    <View style={{ width: `${useCustomVideo && videoDurSec > 0 ? Math.round((videoTimeSec / videoDurSec) * 100) : overallProgressPct}%`, height: '100%', backgroundColor: '#22C55E' }} />
+                  </View>
+
+                  {/* MORAL OF THE STORY & 5-QUESTION QUIZ LAUNCH */}
+                  <View
+                    style={{
+                      backgroundColor: watchCompleted ? '#FEF9C3' : '#1E293B',
+                      borderRadius: 14,
+                      borderWidth: 1.5,
+                      borderColor: watchCompleted ? '#FACC15' : '#334155',
+                      padding: 12,
+                      gap: 10,
+                    }}
+                  >
+                    <Text style={{ color: watchCompleted ? '#78350F' : '#FDE047', fontWeight: '900', fontSize: 13.5 }}>
+                      ⭐ {t('Moral of the Story:', 'கதையின் நீதி:')}{' '}
+                      {storyLang === 'ta' ? currentStory.moral_ta : currentStory.moral_en}
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+                      <Text style={{ color: watchCompleted ? '#166534' : '#94A3B8', fontSize: 12, fontWeight: '800', flex: 1, minWidth: 160 }}>
+                        {watchCompleted
+                          ? t('Story complete! Take the 5-question quiz to earn XP & Dino Coins.', 'கதை முடிந்தது! XP & நாணயங்கள் பெற 5 கேள்வி வினாடி வினாவைச் செய்யுங்கள்.')
+                          : t(`Watch through scene ${pages.length} to unlock completion, or take the quiz anytime:`, `அனைத்து காட்சிகளையும் பார்த்து முடியுங்கள் அல்லது வினாடி வினாவைத் தொடங்குங்கள்:`)}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          stopNarration();
+                          setQuizOpen(true);
+                          setQIdx(0);
+                          setSelectedAns([]);
+                          setQuizFeedback(null);
+                          setQuizResult(null);
+                        }}
+                        style={styles.storyQuizBtn}
+                      >
+                        <Text style={styles.storyQuizTxt}>
+                          📝 {t(`Start ${quizQuestions.length}-Q Quiz`, `${quizQuestions.length} கேள்வி வினாடி வினா`)}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
-              </View>
-
-              {/* BOTTOM PAGE NAVIGATION + STORY QUIZ CTA */}
-              <View style={styles.bookBottomNav}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={pageIdx <= 0}
-                  onPress={() => goToPage(pageIdx - 1)}
-                  style={[styles.pageBtn, pageIdx <= 0 && { opacity: 0.45 }]}
-                >
-                  <Text style={styles.pageBtnTxt}>◀ {t('Previous Page', 'முந்தைய பக்கம்')}</Text>
-                </Pressable>
-
-                <View style={styles.pageDotsCol}>
-                  <Text style={styles.pageNumTxt}>
-                    {t(`Page ${pageIdx + 1} of ${pages.length}`, `பக்கம் ${pageIdx + 1} / ${pages.length}`)}
-                  </Text>
-                  <View style={styles.dotsRow}>
-                    {pages.map((p, pi) => (
-                      <View key={p.id} style={[styles.dot, pi === pageIdx && styles.dotActive]} />
-                    ))}
-                  </View>
-                </View>
-
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={pageIdx >= pages.length - 1}
-                  onPress={() => goToPage(pageIdx + 1)}
-                  style={[styles.pageBtn, pageIdx >= pages.length - 1 && { opacity: 0.45 }]}
-                >
-                  <Text style={styles.pageBtnTxt}>{t('Next Page', 'அடுத்த பக்கம்')} ▶</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    stopNarration();
-                    setQuizOpen(true);
-                    setQIdx(0);
-                    setSelectedAns([]);
-                    setQuizFeedback(null);
-                    setQuizResult(null);
-                  }}
-                  style={styles.storyQuizBtn}
-                >
-                  <Text style={styles.storyQuizTxt}>📝 {t('Story Quiz', 'கதை வினாடி வினா')}</Text>
-                </Pressable>
-              </View>
-            </>
+              );
+            })()
           ) : null}
         </View>
       </View>
