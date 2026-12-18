@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
   },
   medallionMobile: {
     width: '46%',
-    minWidth: 136,
+    minWidth: 118,
   },
   topStars: {
     color: '#FACC15',

@@ -2908,8 +2908,9 @@ const styles = StyleSheet.create({
     columnGap: spacing.md,
   },
   gridColHalf: {
-    width: '48.5%',
-    minWidth: 260,
+    flexBasis: '47.5%',
+    flexGrow: 1,
+    minWidth: 220,
   },
   gridColFull: {
     width: '100%',
@@ -3607,7 +3608,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 2,
   },
   gridActionHalf: {
-    width: '48.8%',
+    flexBasis: '47.5%',
+    flexGrow: 1,
+    minWidth: 132,
   },
   gridActionBtn: {
     width: '100%',

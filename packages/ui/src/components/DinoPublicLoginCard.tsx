@@ -490,7 +490,10 @@ const styles = StyleSheet.create({
   rememberRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-start',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+    width: '100%',
     paddingHorizontal: 4,
   },
   checkboxRow: {

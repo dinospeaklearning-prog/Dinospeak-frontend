@@ -52,6 +52,7 @@ export interface StudentAuthContextValue {
   sessionToken: string | null;
   student: StudentSessionUser | null;
   hydrated: boolean;
+  profileLoading: boolean;
   sessionNotice: string | null;
   postRegistrationBanner: PostRegistrationBanner | null;
   clearSessionNotice: () => void;
@@ -161,6 +162,7 @@ const StudentAuthContext = createContext<StudentAuthContextValue>({
   sessionToken: null,
   student: null,
   hydrated: true,
+  profileLoading: false,
   sessionNotice: null,
   postRegistrationBanner: null,
   clearSessionNotice: () => {},
@@ -185,11 +187,13 @@ export function StudentAuthProvider({
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [student, setStudent] = useState<StudentSessionUser | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [postRegistrationBanner, setPostRegistrationBanner] =
     useState<PostRegistrationBanner | null>(null);
   const expiresAtRef = useRef<number | null>(null);
   const rememberMeRef = useRef<boolean>(true);
+  const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
 
   const clearSessionState = useCallback((notice: string | null = null) => {
     setSessionToken(null);
@@ -234,17 +238,86 @@ export function StudentAuthProvider({
     []
   );
 
+  const attemptSilentRefresh = useCallback(
+    async (baseApiUrl: string, currentToken: string): Promise<string | null> => {
+      if (refreshInFlightRef.current) {
+        return refreshInFlightRef.current;
+      }
+      const task = (async () => {
+        try {
+          const qs = rememberMeRef.current ? '?remember_me=true' : '';
+          const res = await fetch(`${baseApiUrl}/student/refresh${qs}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${currentToken}` },
+          });
+          if (!res.ok) {
+            return null;
+          }
+          const body = await res.json().catch(() => null);
+          if (!body?.access_token) return null;
+          const nextToken = String(body.access_token);
+          const nextExpiresIn = typeof body.expires_in === 'number' ? body.expires_in : null;
+          const nextExpiresAt =
+            nextExpiresIn && nextExpiresIn > 0
+              ? Date.now() + nextExpiresIn * 1000
+              : expiresAtRef.current;
+          expiresAtRef.current = nextExpiresAt ?? null;
+          setSessionToken(nextToken);
+          setStudent((prev) => {
+            if (!prev) return prev;
+            const updated = {
+              ...prev,
+              classLevel: Number(body.class_level ?? prev.classLevel),
+              classLabel: String(body.class_label ?? prev.classLabel),
+              fullName: String(body.student_name ?? prev.fullName),
+            };
+            writePersistedSession(
+              {
+                token: nextToken,
+                expiresAt: nextExpiresAt ?? null,
+                rememberMe: rememberMeRef.current,
+                student: updated,
+              },
+              rememberMeRef.current
+            );
+            return updated;
+          });
+          return nextToken;
+        } catch {
+          return null;
+        } finally {
+          refreshInFlightRef.current = null;
+        }
+      })();
+      refreshInFlightRef.current = task;
+      return task;
+    },
+    []
+  );
+
   const verifyTokenAgainstApi = useCallback(
     async (baseApiUrl: string, token: string): Promise<boolean> => {
+      setProfileLoading(true);
       try {
-        const res = await fetch(`${baseApiUrl}/student/me`, {
-          headers: { Authorization: `Bearer ${token}` },
+        let activeToken = token;
+        let res = await fetch(`${baseApiUrl}/student/me`, {
+          headers: { Authorization: `Bearer ${activeToken}` },
         });
+        if (res.status === 401) {
+          const renewed = await attemptSilentRefresh(baseApiUrl, activeToken);
+          if (renewed) {
+            activeToken = renewed;
+            res = await fetch(`${baseApiUrl}/student/me`, {
+              headers: { Authorization: `Bearer ${activeToken}` },
+            });
+          }
+        }
         if (res.status === 401 || res.status === 403) {
           clearSessionState('Your session has expired. Please log in again.');
           return false;
         }
         if (!res.ok) {
+          // Never log out on temporary 5xx/network hiccups
           return true;
         }
         const profile = (await res.json()) as {
@@ -270,7 +343,7 @@ export function StudentAuthProvider({
           total_badges_count?: number;
           equipped_accessories?: EquippedAccessory[];
         };
-        persistSessionState(token, {
+        persistSessionState(activeToken, {
           id: profile.id,
           fullName: profile.full_name,
           email: profile.email ?? null,
@@ -295,12 +368,22 @@ export function StudentAuthProvider({
             ? profile.equipped_accessories
             : [],
         });
+
+        // Proactively renew token in the background if approaching expiry
+        if (
+          expiresAtRef.current &&
+          expiresAtRef.current - Date.now() < 12 * 3600 * 1000
+        ) {
+          void attemptSilentRefresh(baseApiUrl, activeToken);
+        }
         return true;
       } catch {
         return true;
+      } finally {
+        setProfileLoading(false);
       }
     },
-    [clearSessionState, persistSessionState]
+    [attemptSilentRefresh, clearSessionState, persistSessionState]
   );
 
   useEffect(() => {
@@ -365,6 +448,10 @@ export function StudentAuthProvider({
         }
         const token = body.access_token as string;
         const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : null;
+        setProfileLoading(true);
+        rememberMeRef.current = rememberMe;
+        expiresAtRef.current =
+          expiresIn && expiresIn > 0 ? Date.now() + expiresIn * 1000 : null;
         persistSessionState(
           token,
           {
@@ -554,9 +641,17 @@ export function StudentAuthProvider({
 
   const handleUnauthorized = useCallback(
     (reason?: string) => {
+      if (apiUrl && sessionToken) {
+        void attemptSilentRefresh(apiUrl, sessionToken).then((renewed) => {
+          if (!renewed) {
+            clearSessionState(reason || 'Your session expired. Please log in again.');
+          }
+        });
+        return;
+      }
       clearSessionState(reason || 'Your session expired. Please log in again.');
     },
-    [clearSessionState]
+    [apiUrl, attemptSilentRefresh, clearSessionState, sessionToken]
   );
 
   const refreshProfile = useCallback(
@@ -573,6 +668,7 @@ export function StudentAuthProvider({
         sessionToken,
         student,
         hydrated,
+        profileLoading,
         sessionNotice,
         postRegistrationBanner,
         clearSessionNotice: () => setSessionNotice(null),

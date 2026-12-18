@@ -685,8 +685,8 @@ const styles = StyleSheet.create({
   errTxt: { fontSize: 13, fontWeight: '800', color: '#991B1B' },
   listGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   roundRowCard: {
-    width: '48.8%',
-    minWidth: 270,
+    flexBasis: '47.5%',
+    minWidth: 220,
     flexGrow: 1,
     backgroundColor: '#FFFFFF',
     borderRadius: radii.lg,

@@ -75,6 +75,7 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
   const { t } = useLanguage();
   const isTwoCol = width >= 900;
   const isCompactMobile = width < 480;
+  const isTinyMobile = width < 380;
 
   return (
     <ImageBackground
@@ -88,7 +89,7 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingHorizontal: isCompactMobile ? 12 : isTablet ? 20 : 28 },
+            { paddingHorizontal: isTinyMobile ? 10 : isCompactMobile ? 14 : isTablet ? 20 : 28 },
           ]}
           keyboardShouldPersistTaps="handled"
         >
@@ -106,7 +107,7 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
                   <Text style={styles.crestEmoji}>📖🎓</Text>
                 </View>
 
-                <View style={styles.woodBoard}>
+                <View style={[styles.woodBoard, isTinyMobile && styles.woodBoardCompact]}>
                   <Text style={styles.leafLeft}>🌿</Text>
                   <Text style={styles.leafRight}>🌿</Text>
                   <View
@@ -114,8 +115,8 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
                     accessibilityRole="header"
                     accessibilityLabel="DinoSpeak"
                   >
-                    <Text style={[styles.brandLetters, styles.brandDino]}>Dino</Text>
-                    <Text style={[styles.brandLetters, styles.brandSpeak]}>Speak</Text>
+                    <Text style={[styles.brandLetters, isTinyMobile && styles.brandLettersCompact, styles.brandDino]}>Dino</Text>
+                    <Text style={[styles.brandLetters, isTinyMobile && styles.brandLettersCompact, styles.brandSpeak]}>Speak</Text>
                   </View>
                 </View>
 
@@ -126,8 +127,8 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
                 </View>
               </View>
 
-              {/* Mascot + Feature Cards / Registration Illustration Stage */}
-              {mode === 'login' ? (
+              {/* Desktop / Tablet: Mascot + Feature Cards beside form */}
+              {isTwoCol && mode === 'login' ? (
                 <View
                   style={[
                     styles.heroStage,
@@ -169,7 +170,7 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
                     ))}
                   </View>
                 </View>
-              ) : (
+              ) : isTwoCol ? (
                 <View style={styles.registerHeroStage}>
                   <Image
                     source={dinoBuddy}
@@ -196,7 +197,7 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
                     </View>
                   </View>
                 </View>
-              )}
+              ) : null}
             </View>
 
             {/* RIGHT SECTION: White Rounded Auth Form Card + Peeking Dino Top Badge */}
@@ -210,9 +211,30 @@ export function DinoAuthJungleShell({ mode, children }: DinoAuthJungleShellProps
                     accessibilityLabel="DinoSpeak buddy peeking"
                   />
                 </View>
-                <View style={styles.formCard}>{children}</View>
+                <View style={[styles.formCard, isTinyMobile && styles.formCardCompact]}>{children}</View>
               </View>
             </View>
+
+            {/* Mobile: Compact Mascot + Feature Chips below the Auth Card so login/register fits above the fold */}
+            {!isTwoCol ? (
+              <View style={styles.mobileFooterShowcase}>
+                <View style={styles.mobileChipsGrid}>
+                  {FEATURE_CARDS.map((card) => (
+                    <View
+                      key={card.id}
+                      style={[
+                        styles.mobileFeatureChip,
+                        { backgroundColor: card.bg, borderColor: card.border },
+                      ]}
+                    >
+                      <Text style={styles.mobileFeatureChipTxt}>
+                        {card.icon} {t(card.en, card.ta)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
       </View>
@@ -342,6 +364,11 @@ const styles = StyleSheet.create({
           elevation: 8,
         }),
   },
+  woodBoardCompact: {
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 16,
+  },
   leafLeft: {
     position: 'absolute',
     left: -10,
@@ -373,6 +400,10 @@ const styles = StyleSheet.create({
           textShadowOffset: { width: 1, height: 1 },
           textShadowRadius: 3,
         }),
+  },
+  brandLettersCompact: {
+    fontSize: 31,
+    lineHeight: 37,
   },
   brandDino: {
     color: '#15803D',
@@ -528,5 +559,34 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.lg,
     paddingHorizontal: spacing.lg,
     ...cardShadow,
+  },
+  formCardCompact: {
+    borderRadius: 22,
+    paddingHorizontal: 14,
+    paddingBottom: 18,
+  },
+  mobileFooterShowcase: {
+    width: '100%',
+    maxWidth: 465,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  mobileChipsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  mobileFeatureChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    ...pillShadow,
+  },
+  mobileFeatureChipTxt: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1E293B',
   },
 });

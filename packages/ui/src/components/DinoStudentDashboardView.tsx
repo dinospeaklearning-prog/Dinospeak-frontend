@@ -115,11 +115,18 @@ export function DinoStudentDashboardView({
 }: DinoStudentDashboardViewProps) {
   const { width } = useResponsive();
   const { t } = useLanguage();
-  const { sessionToken, signOut, refreshProfile, completeStudentProfile } = useStudentAuth();
+  const { sessionToken, profileLoading, signOut, refreshProfile, completeStudentProfile } =
+    useStudentAuth();
 
   const isDesktopLayout = width >= 960;
   const isFourColGrid = width >= 900;
   const isCompactHeader = width < 520;
+  const isTinyMobile = width < 360;
+  const isStatsHydrating =
+    profileLoading &&
+    student.totalXp === 0 &&
+    student.coinsBalance === 0 &&
+    student.streakDays === 0;
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -1412,29 +1419,52 @@ export function DinoStudentDashboardView({
                   <View
                     style={[
                       styles.welcomeInnerRow,
-                      width < 580 && styles.welcomeInnerCol,
+                      width < 560 && styles.welcomeInnerCol,
+                      width < 520 && styles.welcomeInnerCompact,
                     ]}
                   >
-                    <View style={styles.welcomeTextCol}>
+                    <View
+                      style={[
+                        styles.welcomeTextCol,
+                        width < 560 && styles.welcomeTextColCentered,
+                      ]}
+                    >
                       <View style={styles.woodenWelcomeTag}>
-                        <Text style={styles.woodenWelcomeTxt}>
+                        <Text style={styles.woodenWelcomeTxt} numberOfLines={1}>
                           🪵 {t('DinoSpeak • Your AI Learning Buddy', 'DinoSpeak • உங்கள் AI கற்றல் நண்பன்')}
                         </Text>
                       </View>
-                      <Text style={styles.welcomeHeading}>
+                      <Text
+                        style={[
+                          styles.welcomeHeading,
+                          width < 520 && styles.welcomeHeadingCompact,
+                          width < 560 && { textAlign: 'center' },
+                        ]}
+                      >
                         {t(
                           `Hello, ${student.fullName}! 👋`,
                           `வணக்கம், ${student.fullName}! 👋`
                         )}
                       </Text>
-                      <Text style={styles.welcomeSub}>
+                      <Text
+                        style={[
+                          styles.welcomeSub,
+                          width < 520 && { fontSize: 13.5 },
+                          width < 560 && { textAlign: 'center' },
+                        ]}
+                      >
                         {t(
                           "Let's learn, explore skills, and earn rewards today!",
                           'இன்று கற்று, திறன்களை வளர்த்து வெகுமதிகளைப் பெறுவோம்!'
                         )}
                       </Text>
 
-                      <View style={styles.statsChipsRow}>
+                      <View
+                        style={[
+                          styles.statsChipsRow,
+                          width < 560 && styles.statsChipsRowCentered,
+                        ]}
+                      >
                         <View style={styles.statPillWhite}>
                           <Text style={styles.statPillText}>
                             🎓 {t(`Class ${student.classLevel}`, `வகுப்பு ${student.classLevel}`)}
@@ -1442,38 +1472,40 @@ export function DinoStudentDashboardView({
                         </View>
                         <View style={styles.statPillWhite}>
                           <Text style={styles.statPillText}>
-                            🪙 {student.coinsBalance} {t('Dino Coins', 'டைனோ நாணயங்கள்')}
+                            🪙 {isStatsHydrating ? '...' : student.coinsBalance} {t('Dino Coins', 'டைனோ நாணயங்கள்')}
                           </Text>
                         </View>
                         <View style={styles.statPillWhite}>
                           <Text style={styles.statPillText}>
-                            ⭐ {student.totalXp} XP
+                            ⭐ {isStatsHydrating ? '...' : student.totalXp} XP
                           </Text>
                         </View>
                         <View style={styles.statPillWhite}>
                           <Text style={styles.statPillText}>
-                            📊 {overallProgressPercent}% {t('Progress', 'முன்னேற்றம்')}
+                            📊 {isStatsHydrating ? '...' : `${overallProgressPercent}%`} {t('Progress', 'முன்னேற்றம்')}
                           </Text>
                         </View>
                         <View style={styles.statPillWhite}>
                           <Text style={styles.statPillText}>
-                            🔥 {student.streakDays} {t('Streak', 'தொடர்ச்சி')}
+                            🔥 {isStatsHydrating ? '...' : student.streakDays} {t('Streak', 'தொடர்ச்சி')}
                           </Text>
                         </View>
                       </View>
                     </View>
 
-                    <TalkingDinoAvatar
-                      size={width < 460 ? 'md' : 'lg'}
-                      apiUrl={apiUrl}
-                      accessories={student.equippedAccessories ?? []}
-                      showControls={false}
-                      showSpeechBubble={false}
-                    />
+                    <View style={width < 560 ? styles.welcomeMascotWrapMobile : undefined}>
+                      <TalkingDinoAvatar
+                        size={width < 520 ? 'sm' : width < 760 ? 'md' : 'lg'}
+                        apiUrl={apiUrl}
+                        accessories={student.equippedAccessories ?? []}
+                        showControls={false}
+                        showSpeechBubble={false}
+                      />
+                    </View>
                   </View>
 
                   {/* 8 Pastel Feature Cards (4x2 Desktop / 2x4 Tablet & Mobile) */}
-                  <View style={styles.cardsGrid}>
+                  <View style={[styles.cardsGrid, isCompactHeader && styles.cardsGridCompact]}>
                     {dashboardCards.map((card) => (
                       <Pressable
                         key={card.id}
@@ -1482,10 +1514,13 @@ export function DinoStudentDashboardView({
                         onPress={card.onPress}
                         style={({ pressed }) => [
                           styles.featureCard,
+                          isCompactHeader && styles.featureCardCompact,
                           {
                             backgroundColor: card.bg,
                             borderColor: card.border,
-                            width: isFourColGrid ? '23.8%' : width < 340 ? '100%' : '48.4%',
+                            flexBasis: isFourColGrid ? '23.6%' : isTinyMobile ? '100%' : '47.5%',
+                            maxWidth: isFourColGrid ? '24.5%' : isTinyMobile ? '100%' : '49%',
+                            flexGrow: isFourColGrid ? 0 : 1,
                           },
                           pressed && styles.cardPressed,
                         ]}
@@ -1715,22 +1750,30 @@ export function DinoStudentDashboardView({
                       <View style={styles.miniRewardsGrid}>
                         <View style={styles.miniRewardTile}>
                           <Text style={styles.miniTileIcon}>🪙</Text>
-                          <Text style={styles.miniTileVal}>{student.coinsBalance}</Text>
+                          <Text style={styles.miniTileVal}>
+                            {isStatsHydrating ? '...' : student.coinsBalance}
+                          </Text>
                           <Text style={styles.miniTileLbl}>{t('Dino Coins', 'நாணயங்கள்')}</Text>
                         </View>
                         <View style={styles.miniRewardTile}>
                           <Text style={styles.miniTileIcon}>⭐</Text>
-                          <Text style={styles.miniTileVal}>{student.totalXp}</Text>
+                          <Text style={styles.miniTileVal}>
+                            {isStatsHydrating ? '...' : student.totalXp}
+                          </Text>
                           <Text style={styles.miniTileLbl}>XP</Text>
                         </View>
                         <View style={styles.miniRewardTile}>
                           <Text style={styles.miniTileIcon}>🏆</Text>
-                          <Text style={styles.miniTileVal}>{student.unlockedBadgesCount ?? 0}</Text>
+                          <Text style={styles.miniTileVal}>
+                            {isStatsHydrating ? '...' : student.unlockedBadgesCount ?? 0}
+                          </Text>
                           <Text style={styles.miniTileLbl}>{t('Badges', 'பதக்கங்கள்')}</Text>
                         </View>
                         <View style={styles.miniRewardTile}>
                           <Text style={styles.miniTileIcon}>🔥</Text>
-                          <Text style={styles.miniTileVal}>{student.streakDays}</Text>
+                          <Text style={styles.miniTileVal}>
+                            {isStatsHydrating ? '...' : student.streakDays}
+                          </Text>
                           <Text style={styles.miniTileLbl}>{t('Streak', 'தொடர்ச்சி')}</Text>
                         </View>
                       </View>
@@ -2804,18 +2847,36 @@ const styles = StyleSheet.create({
   },
   welcomeInnerCol: {
     flexDirection: 'column',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+  },
+  welcomeInnerCompact: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
   },
   welcomeTextCol: {
     flex: 1,
     minWidth: 0,
     gap: 6,
   },
+  welcomeTextColCentered: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  welcomeMascotWrapMobile: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
   welcomeHeading: {
     fontSize: 28,
     lineHeight: 34,
     fontWeight: '900',
     color: '#064E3B',
+  },
+  welcomeHeadingCompact: {
+    fontSize: 22,
+    lineHeight: 28,
   },
   welcomeSub: {
     fontSize: 15,
@@ -2828,17 +2889,20 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 6,
   },
+  statsChipsRowCentered: {
+    justifyContent: 'center',
+  },
   statPillWhite: {
     backgroundColor: '#FFFFFF',
     borderColor: '#CBD5E1',
     borderWidth: 1.5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
     borderRadius: radii.pill,
     ...cardShadow,
   },
   statPillText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#0F172A',
   },
@@ -2848,6 +2912,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     width: '100%',
+  },
+  cardsGridCompact: {
+    gap: 10,
   },
   featureCard: {
     borderRadius: 20,
@@ -2859,6 +2926,12 @@ const styles = StyleSheet.create({
     gap: 7,
     minHeight: 132,
     ...cardShadow,
+  },
+  featureCardCompact: {
+    paddingVertical: 13,
+    paddingHorizontal: 10,
+    minHeight: 116,
+    borderRadius: 18,
   },
   cardPressed: {
     opacity: 0.9,

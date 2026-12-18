@@ -196,10 +196,20 @@ export function DinoStudentNotesScreen({
         const res = await fetch(`${apiUrl}/student/notes${qs ? `?${qs}` : ''}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
           setFeed(null);
-          handleUnauthorized(
-            'Your student session expired. Please sign in with your mobile number and passcode.'
+          handleUnauthorized('Your session expired. Please log in again.');
+          return;
+        }
+        if (res.status === 403) {
+          const body = await res.json().catch(() => null);
+          setLoadError(
+            body?.error?.message ||
+              body?.detail ||
+              t(
+                'Access denied: you can only view Smart Notes for your registered class.',
+                'அணுகல் மறுக்கப்பட்டது: உங்கள் வகுப்புக் குறிப்புகளை மட்டுமே பார்க்க முடியும்.'
+              )
           );
           return;
         }
@@ -347,14 +357,14 @@ export function DinoStudentNotesScreen({
       });
       setPdfBusy(false);
 
-      // Load every generated Smart Notes PDF page in order for continuous scrolling
-      for (let pageNum = 1; pageNum <= totalPages; pageNum += 1) {
-        if (viewerSessionRef.current !== activeRunId) break;
+      // Load page 1 immediately for instant first paint, then load remaining pages in batches of 3
+      const loadSinglePage = async (pageNum: number): Promise<boolean> => {
+        if (viewerSessionRef.current !== activeRunId) return false;
         const pageUrl = `${apiUrl}/student/notes/material/${materialId}/viewer-page/${pageNum}?kind=handwritten`;
         const fetched = await fetchAuthenticatedPdfBlobUrl(pageUrl, sessionToken);
         if (viewerSessionRef.current !== activeRunId) {
           if (fetched.blobUrl) revokeBlobUrl(fetched.blobUrl);
-          break;
+          return false;
         }
         if (!fetched.ok || !fetched.blobUrl) {
           setViewer((prev) =>
@@ -366,7 +376,7 @@ export function DinoStudentNotesScreen({
                 }
               : prev
           );
-          break;
+          return false;
         }
         const blobUrl = fetched.blobUrl;
         setViewer((prev) => {
@@ -374,12 +384,28 @@ export function DinoStudentNotesScreen({
             revokeBlobUrl(blobUrl);
             return prev;
           }
+          const loadedCount = Object.keys(prev.pageUrls).length + 1;
           return {
             ...prev,
-            loadingPages: pageNum < totalPages,
+            loadingPages: loadedCount < totalPages,
             pageUrls: { ...prev.pageUrls, [pageNum]: blobUrl },
           };
         });
+        return true;
+      };
+
+      const firstOk = await loadSinglePage(1);
+      if (firstOk && totalPages > 1) {
+        const batchSize = 3;
+        for (let start = 2; start <= totalPages; start += batchSize) {
+          if (viewerSessionRef.current !== activeRunId) break;
+          const batch: number[] = [];
+          for (let p = start; p < start + batchSize && p <= totalPages; p += 1) {
+            batch.push(p);
+          }
+          const results = await Promise.all(batch.map((p) => loadSinglePage(p)));
+          if (results.some((ok) => !ok)) break;
+        }
       }
     } finally {
       setPdfBusy(false);
@@ -452,8 +478,8 @@ export function DinoStudentNotesScreen({
   const primaryMaterial = chapterMaterials[0] ?? null;
   const hasActiveFilter = Boolean(needle) || sectionFilter !== 'all';
   const basePageWidth = viewer?.fullscreen
-    ? Math.max(280, Math.min(1040, viewportWidth - 48))
-    : Math.max(260, Math.min(760, viewportWidth - 72));
+    ? Math.max(250, Math.min(1040, viewportWidth - (viewportWidth < 480 ? 20 : 48)))
+    : Math.max(240, Math.min(760, viewportWidth - (viewportWidth < 480 ? 44 : 72)));
   const scaledPageWidth = viewer
     ? Math.round((basePageWidth * viewer.zoomPercent) / 100)
     : basePageWidth;
@@ -904,17 +930,24 @@ export function DinoStudentNotesScreen({
         <View
           style={[
             styles.viewerBackdrop,
+            viewportWidth < 480 && styles.viewerBackdropMobile,
             viewer?.fullscreen && styles.viewerBackdropFullscreen,
           ]}
         >
           <View
             style={[
               styles.viewerCard,
+              viewportWidth < 480 && styles.viewerCardMobile,
               viewer?.fullscreen && styles.viewerCardFullscreen,
             ]}
           >
-            <View style={styles.viewerTopBar}>
-              <View style={styles.flexShrink}>
+            <View
+              style={[
+                styles.viewerTopBar,
+                viewportWidth < 640 && styles.viewerTopBarStacked,
+              ]}
+            >
+              <View style={viewportWidth < 640 ? styles.viewerTitleFull : styles.flexShrink}>
                 <DinoHeading variant="h3" color="#064E3B">
                   {viewer?.title}
                 </DinoHeading>
@@ -1185,7 +1218,7 @@ const styles = StyleSheet.create({
   },
   optionCard: {
     flex: 1,
-    minWidth: 240,
+    minWidth: 200,
   },
   optionContent: {
     alignItems: 'flex-start',
@@ -1206,7 +1239,7 @@ const styles = StyleSheet.create({
   },
   searchInputWrap: {
     flex: 1,
-    minWidth: 220,
+    minWidth: 180,
   },
   filterChipsRow: {
     flexDirection: 'row',
@@ -1247,6 +1280,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: spacing.md,
   },
+  viewerBackdropMobile: {
+    padding: 8,
+  },
   viewerBackdropFullscreen: {
     padding: 0,
     backgroundColor: '#0F172A',
@@ -1262,6 +1298,12 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
+  viewerCardMobile: {
+    maxHeight: '96%',
+    borderRadius: radii.lg,
+    padding: 10,
+    gap: 6,
+  },
   viewerCardFullscreen: {
     maxWidth: '100%',
     width: '100%',
@@ -1276,6 +1318,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
+  },
+  viewerTopBarStacked: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 6,
+  },
+  viewerTitleFull: {
+    width: '100%',
+    gap: 2,
   },
   viewerControlsBar: {
     flexDirection: 'row',

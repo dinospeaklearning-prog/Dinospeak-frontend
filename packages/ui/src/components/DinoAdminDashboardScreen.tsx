@@ -2165,12 +2165,12 @@ const styles = StyleSheet.create({
   },
   recentCardCol: {
     flex: 1.35,
-    minWidth: 280,
+    minWidth: 200,
     backgroundColor: '#FFFFFF',
   },
   quickActionsCol: {
     flex: 1,
-    minWidth: 260,
+    minWidth: 200,
     backgroundColor: '#FFFFFF',
   },
   viewAllLink: {
