@@ -511,7 +511,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         {/* CENTER LARGE EDUCATIONAL MUSICAL VIDEO OR ILLUSTRATION STAGE */}
         <View ref={stageHostRef} style={[styles.centerStageCard, !isDesktop && styles.fullWidth]}>
           {activeRhyme ? (
-            hasPlayableRhymeVideo ? (
+            hasPlayableRhymeVideo && activeRhyme.video_url ? (
               <View style={{ width: '100%', height: '100%', minHeight: 260, backgroundColor: '#020617', justifyContent: 'center' }}>
                 <video
                   ref={videoElRef}
