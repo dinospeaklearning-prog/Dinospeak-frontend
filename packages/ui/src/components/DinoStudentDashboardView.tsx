@@ -1223,7 +1223,7 @@ export function DinoStudentDashboardView({
         {/* RIGHT MAIN JUNGLE WORKSPACE (Full available width beside sidebar) */}
         <View style={styles.mainColumn}>
           {/* Top Header Bar: Hamburger + Class (Left) | EN/Tamil + Profile (Right) */}
-          <View style={styles.topHeader}>
+          <View style={[styles.topHeader, width < 420 && styles.topHeaderCompact]}>
             <View style={styles.topHeaderLeft}>
               <Pressable
                 accessibilityRole="button"
@@ -1248,7 +1248,9 @@ export function DinoStudentDashboardView({
               ) : null}
 
               {activeView === 'dashboard' ? (
-                <DinoBadge label={`🏠 ${t('Dashboard', 'டாஷ்போர்டு')}`} tone="green" />
+                width >= 380 ? (
+                  <DinoBadge label={`🏠 ${t('Dashboard', 'டாஷ்போர்டு')}`} tone="green" />
+                ) : null
               ) : (
                 <View style={styles.subpageHeaderGroup}>
                   <Pressable
@@ -2679,6 +2681,10 @@ const styles = StyleSheet.create({
     gap: 8,
     width: '100%',
     minWidth: 0,
+  },
+  topHeaderCompact: {
+    paddingHorizontal: 10,
+    gap: 6,
   },
   topHeaderLeft: {
     flexDirection: 'row',
