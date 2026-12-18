@@ -778,6 +778,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
                           return (
                             <Pressable
                               key={oi}
+                              testID={`story-opt-${oi}`}
                               accessibilityRole="button"
                               onPress={() => {
                                 const next = [...selectedAns];
@@ -830,6 +831,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
             (() => {
               const useCustomVideo =
                 Boolean(currentStory.video_url) &&
+                !String(currentStory.video_url).includes('/media/story_cartoon/') &&
                 !String(currentStory.video_url).includes('/media/cartoon/') &&
                 !customVideoFailed &&
                 storyLang === 'en' &&
@@ -1039,9 +1041,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
                     }}
                   >
                     <Text style={{ color: '#FEF08A', textAlign: 'center', fontWeight: '800', fontSize: isCompact ? 13.5 : 15, lineHeight: 22 }}>
-                      {activeVttCue && useCustomVideo
-                        ? activeVttCue.en
-                        : pageText}
+                      {pageText}
                     </Text>
                   </View>
 
