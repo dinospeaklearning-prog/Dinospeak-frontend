@@ -2385,8 +2385,8 @@ export function DinoStudentDashboardView({
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
-                  style={{ width: '100%' }}
+                  contentContainerStyle={{ gap: 8, paddingVertical: 2, alignItems: 'center' }}
+                  style={{ width: '100%', height: 42, flexGrow: 0, flexShrink: 0 }}
                 >
                   {(
                     [
