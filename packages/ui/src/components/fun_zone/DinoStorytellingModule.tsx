@@ -1432,7 +1432,7 @@ const styles = StyleSheet.create({
   optTxt: { fontSize: 14.5, fontWeight: '800', color: '#1E293B' },
   optTxtPicked: { color: '#14532D' },
   qFeedbackTxt: { fontSize: 13.5, fontWeight: '800', color: '#15803D' },
-  quizBtnsRow: { flexDirection: 'row', gap: 10, justifyContent: 'flex-end' },
+  quizBtnsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
   retryQuizBtn: { backgroundColor: '#E2E8F0', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
   retryQuizTxt: { fontSize: 13.5, fontWeight: '900', color: '#1E293B' },
   nextQBtn: { backgroundColor: '#2563EB', borderRadius: 999, paddingHorizontal: 18, paddingVertical: 9 },

@@ -156,11 +156,17 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   }, [loadRhymes, stopAudio]);
 
   const activeRhyme = rhymes[activeIdx] || null;
+  const hasPlayableRhymeVideo = Boolean(
+    activeRhyme?.video_url &&
+      !String(activeRhyme.video_url).includes('/media/rhyme_cartoon/') &&
+      !String(activeRhyme.video_url).includes('/media/cartoon/') &&
+      !videoFailed &&
+      Platform.OS === 'web'
+  );
   const useSeparateVocalTrack = Boolean(
     activeRhyme?.has_vocal_track &&
       activeRhyme.audio_url &&
-      activeRhyme.video_url &&
-      activeRhyme.video_url.includes('rhyme_cartoon')
+      hasPlayableRhymeVideo
   );
 
   useEffect(() => {
@@ -293,7 +299,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
       }
       return;
     }
-    if (activeRhyme.video_url && videoElRef.current) {
+    if (hasPlayableRhymeVideo && videoElRef.current) {
       const v = videoElRef.current;
       v.muted = false;
       v.volume = volume;
@@ -505,7 +511,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         {/* CENTER LARGE EDUCATIONAL MUSICAL VIDEO OR ILLUSTRATION STAGE */}
         <View ref={stageHostRef} style={[styles.centerStageCard, !isDesktop && styles.fullWidth]}>
           {activeRhyme ? (
-            activeRhyme.video_url && !videoFailed && Platform.OS === 'web' ? (
+            hasPlayableRhymeVideo ? (
               <View style={{ width: '100%', height: '100%', minHeight: 260, backgroundColor: '#020617', justifyContent: 'center' }}>
                 <video
                   ref={videoElRef}
