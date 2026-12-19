@@ -58,7 +58,8 @@ export function DinoHeader({
             />
           </View>
           <View style={styles.titleBlock}>
-            <View
+            <Text
+              numberOfLines={1}
               style={styles.rainbowRow}
               accessibilityRole="header"
               accessibilityLabel={t('DinoSpeak', 'டைனோஸ்பீக்')}
@@ -68,7 +69,7 @@ export function DinoHeader({
                   {item.ch}
                 </Text>
               ))}
-            </View>
+            </Text>
             <Text style={styles.brandTagline}>
               {t('Your AI Learning Buddy', 'உங்கள் AI கற்றல் நண்பன்')}
             </Text>
@@ -120,6 +121,7 @@ const styles = StyleSheet.create({
   },
   topRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.sm,
@@ -159,15 +161,16 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   rainbowRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
+    fontSize: 22,
+    lineHeight: 26,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   rainbowChar: {
-    fontSize: 24,
-    lineHeight: 28,
+    fontSize: 22,
+    lineHeight: 26,
     fontWeight: '800',
-    letterSpacing: -0.4,
+    letterSpacing: -0.3,
   },
   brandTagline: {
     ...typography.caption,
