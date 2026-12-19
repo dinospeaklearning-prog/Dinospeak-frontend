@@ -47,6 +47,7 @@ export interface DinoAdminNotesPanelProps {
   aiStatusLabel?: string;
   aiStatusDetail?: string;
   focusSection?: 'all' | 'upload' | 'manage';
+  initialStudyMode?: 'ai' | 'direct';
 }
 
 interface SubjectItem {
@@ -393,13 +394,18 @@ export function DinoAdminNotesPanel({
   aiStatus,
   aiStatusLabel,
   focusSection = 'all',
+  initialStudyMode = 'ai',
 }: DinoAdminNotesPanelProps) {
   const { width } = useResponsive();
   const { t } = useLanguage();
   const isTwoColumn = width >= 720;
   const isWideActions = width >= 480;
 
-  const [studyMode, setStudyMode] = useState<'ai' | 'direct'>('ai');
+  const [studyMode, setStudyMode] = useState<'ai' | 'direct'>(initialStudyMode);
+
+  useEffect(() => {
+    setStudyMode(initialStudyMode);
+  }, [initialStudyMode]);
 
   const [selectedClass, setSelectedClass] = useState<number>(12);
   const [educationBoard, setEducationBoard] = useState<string>('Tamil Nadu State Board');

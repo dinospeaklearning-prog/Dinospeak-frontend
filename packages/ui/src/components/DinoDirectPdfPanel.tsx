@@ -287,8 +287,16 @@ export function DinoDirectPdfPanel({
   const [newChapterNum, setNewChapterNum] = useState('1');
   const [newChapterTitle, setNewChapterTitle] = useState('');
 
-  // File Selection & Upload Progress
+  // File Selection, Inspection & Staged Upload Progress
   const [selectedWebFile, setSelectedWebFile] = useState<File | null>(null);
+  const [localPdfPageCount, setLocalPdfPageCount] = useState<number | null>(null);
+  const [localPdfValid, setLocalPdfValid] = useState(false);
+  const [uploadStageStatus, setUploadStageStatus] = useState<
+    'idle' | 'validating' | 'ready' | 'uploading' | 'uploaded' | 'error'
+  >('idle');
+  const [uploadedDraftPdf, setUploadedDraftPdf] = useState<DirectPdfItem | null>(
+    null
+  );
   const [dragOver, setDragOver] = useState(false);
   const [fileInputKey, setFileInputKey] = useState(0);
   const hiddenFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -558,14 +566,63 @@ export function DinoDirectPdfPanel({
     return true;
   }
 
-  function handleSelectedPdfFile(file: File | null) {
+  async function handleSelectedPdfFile(file: File | null) {
     setErrorMessage(null);
-    if (!validatePickedPdf(file)) return;
+    setStatusMessage(null);
+    setUploadedDraftPdf(null);
+    setUploadProgress(null);
+    setLocalPdfPageCount(null);
+    setLocalPdfValid(false);
+    if (!validatePickedPdf(file)) {
+      setSelectedWebFile(null);
+      setUploadStageStatus('error');
+      return;
+    }
     if (!file) return;
     setSelectedWebFile(file);
     if (!materialTitle.trim()) {
       setMaterialTitle(
         file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim()
+      );
+    }
+
+    setUploadStageStatus('validating');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(`${apiUrl}/admin/direct-pdfs/inspect-pdf`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: fd,
+      });
+      if (res.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      const info = await res.json().catch(() => null);
+      if (!res.ok || !info?.valid) {
+        setLocalPdfValid(false);
+        setUploadStageStatus('error');
+        setErrorMessage(
+          info?.detail ||
+            t(
+              'Selected file could not be validated as a PDF.',
+              'தேர்ந்தெடுத்த கோப்பு சரியான PDF அல்ல.'
+            )
+        );
+        return;
+      }
+      setLocalPdfPageCount(Number(info.page_count || 1));
+      setLocalPdfValid(true);
+      setUploadStageStatus('ready');
+    } catch {
+      setLocalPdfValid(false);
+      setUploadStageStatus('error');
+      setErrorMessage(
+        t(
+          'Could not validate the selected PDF. Check backend connection.',
+          'PDF சரிபார்க்க முடியவில்லை.'
+        )
       );
     }
   }
@@ -678,14 +735,18 @@ export function DinoDirectPdfPanel({
       );
       return;
     }
-    if (!selectedWebFile) {
+    if (!selectedWebFile || !localPdfValid) {
       setErrorMessage(
-        t('Please select a PDF file to upload.', 'பதிவேற்ற PDF கோப்பைத் தேர்ந்தெடுக்கவும்.')
+        t(
+          'Please select and validate a valid PDF file first.',
+          'முதலில் சரியான PDF கோப்பைத் தேர்ந்தெடுத்துச் சரிபார்க்கவும்.'
+        )
       );
       return;
     }
 
     setBusyAction(publishImmediately ? 'publish-upload' : 'draft-upload');
+    setUploadStageStatus('uploading');
     setUploadProgress(10);
 
     try {
@@ -758,39 +819,107 @@ export function DinoDirectPdfPanel({
 
       const created = uploadRes.body as DirectPdfItem;
       setUploadProgress(100);
-      setSelectedWebFile(null);
-      setMaterialTitle('');
-      setDescription('');
-      setFileInputKey((k) => k + 1);
-      setStatusMessage(
-        publishImmediately
-          ? t(
-              `Published "${created.title}" (${created.page_count} pages) for Class ${created.class_level} students.`,
-              `"${created.title}" (${created.page_count} பக்கங்கள்) வகுப்பு ${created.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது.`
-            )
-          : t(
-              `Saved "${created.title}" (${created.page_count} pages) as Draft.`,
-              `"${created.title}" (${created.page_count} பக்கங்கள்) வரைவாகச் சேமிக்கப்பட்டது.`
-            )
-      );
+      setUploadStageStatus('uploaded');
+      setLocalPdfPageCount(created.page_count);
+      setLocalPdfValid(true);
+
+      if (publishImmediately) {
+        setSelectedWebFile(null);
+        setUploadedDraftPdf(null);
+        setLocalPdfPageCount(null);
+        setLocalPdfValid(false);
+        setUploadStageStatus('idle');
+        setMaterialTitle('');
+        setDescription('');
+        setFileInputKey((k) => k + 1);
+        setStatusMessage(
+          t(
+            `Published "${created.title}" (${created.page_count} pages) for Class ${created.class_level} (${created.education_board}) students.`,
+            `"${created.title}" (${created.page_count} பக்கங்கள்) வகுப்பு ${created.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது.`
+          )
+        );
+      } else {
+        setUploadedDraftPdf(created);
+        setStatusMessage(
+          t(
+            `Uploaded & saved "${created.title}" (${created.page_count} pages) as Draft. Preview PDF or click Publish now.`,
+            `"${created.title}" (${created.page_count} பக்கங்கள்) வரைவாகச் சேமிக்கப்பட்டது. முன்னோட்டம் பார்த்து வெளியிடலாம்.`
+          )
+        );
+      }
       await loadDirectPdfs();
     } catch (err) {
+      setUploadStageStatus('error');
       setErrorMessage(
         err instanceof Error ? err.message : 'Direct PDF upload failed.'
       );
     } finally {
       setBusyAction(null);
-      setTimeout(() => setUploadProgress(null), 500);
+    }
+  }
+
+  async function handlePublishStagedDraft() {
+    if (!uploadedDraftPdf || busyAction !== null) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusyAction('publish-staged');
+    try {
+      const res = await fetch(
+        `${apiUrl}/admin/direct-pdfs/${uploadedDraftPdf.id}/publish`,
+        {
+          method: 'POST',
+          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+          body: JSON.stringify({ publish: true }),
+        }
+      );
+      if (!res.ok) {
+        await handleApiError(res, 'Could not publish uploaded PDF.');
+        return;
+      }
+      const updated = (await res.json()) as DirectPdfItem;
+      setDirectPdfs((prev) =>
+        prev.map((row) => (row.id === updated.id ? updated : row))
+      );
+      setSelectedWebFile(null);
+      setUploadedDraftPdf(null);
+      setLocalPdfPageCount(null);
+      setLocalPdfValid(false);
+      setUploadProgress(null);
+      setUploadStageStatus('idle');
+      setMaterialTitle('');
+      setDescription('');
+      setFileInputKey((k) => k + 1);
+      setStatusMessage(
+        t(
+          `Published "${updated.title}" (${updated.page_count} pages) for Class ${updated.class_level} (${updated.education_board}) students!`,
+          `"${updated.title}" (${updated.page_count} பக்கங்கள்) வகுப்பு ${updated.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது!`
+        )
+      );
+    } finally {
+      setBusyAction(null);
     }
   }
 
   function handleResetForm() {
     setSelectedWebFile(null);
+    setUploadedDraftPdf(null);
+    setLocalPdfPageCount(null);
+    setLocalPdfValid(false);
+    setUploadProgress(null);
+    setUploadStageStatus('idle');
     setMaterialTitle('');
     setDescription('');
     setFileInputKey((k) => k + 1);
     setErrorMessage(null);
     setStatusMessage(null);
+  }
+
+  function handlePreviewFormPdf() {
+    if (uploadedDraftPdf) {
+      void openServerDirectPdfPreview(uploadedDraftPdf);
+      return;
+    }
+    handlePreviewSelectedLocalPdf();
   }
 
   function handlePreviewSelectedLocalPdf() {
@@ -804,12 +933,12 @@ export function DinoDirectPdfPanel({
           open: true,
           directPdfId: null,
           title: materialTitle.trim() || selectedWebFile.name,
-          subtitle: `${formatBytes(selectedWebFile.size)} • ${t(
-            'Local Pre-Upload Preview',
+          subtitle: `${formatBytes(selectedWebFile.size)} • ${localPdfPageCount ?? '?'} ${t('Pages', 'பக்கங்கள்')} • ${t(
+            'Pre-Upload PDF Preview',
             'பதிவேற்றத்திற்கு முன் முன்னோட்டம்'
           )}`,
           currentPage: 1,
-          totalPages: 1,
+          totalPages: localPdfPageCount ?? 1,
           zoomPercent: 100,
           fullscreen: false,
           loadingPages: false,
@@ -1139,9 +1268,34 @@ export function DinoDirectPdfPanel({
       ) : null}
 
       {/* =====================================================================
-          DIRECT PDF UPLOAD FORM
+          DIRECT PDF UPLOAD FORM (ALWAYS VISIBLE ABOVE DIRECT PDFS LIBRARY)
          ===================================================================== */}
-      {focusSection !== 'manage' ? (
+      {(() => {
+        const requiredFieldsComplete =
+          selectedSubjectId !== null &&
+          selectedChapterId !== null &&
+          materialTitle.trim().length >= 2;
+        const canSaveDraft =
+          busyAction === null &&
+          Boolean(selectedWebFile) &&
+          localPdfValid &&
+          requiredFieldsComplete &&
+          uploadedDraftPdf === null;
+        const canPublish =
+          busyAction === null &&
+          requiredFieldsComplete &&
+          uploadedDraftPdf !== null;
+        const canPreview =
+          busyAction === null &&
+          (Boolean(uploadedDraftPdf) || (Boolean(selectedWebFile) && localPdfValid));
+        const activeFileName =
+          uploadedDraftPdf?.original_filename || selectedWebFile?.name || '';
+        const activeFileBytes =
+          uploadedDraftPdf?.file_size_bytes ?? selectedWebFile?.size ?? 0;
+        const activePageCount =
+          uploadedDraftPdf?.page_count ?? localPdfPageCount;
+
+        return (
         <View style={styles.shellCard}>
           <View style={styles.headerRow}>
             <View style={styles.titleWrap}>
@@ -1407,162 +1561,213 @@ export function DinoDirectPdfPanel({
                 accept="application/pdf,.pdf"
                 aria-label="Choose Direct PDF file"
                 style={{ display: 'none' }}
-                onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
-                  handleSelectedPdfFile(file);
-                }}
-              />
-              <View
-                // @ts-ignore web drag-and-drop handlers
-                onDragOver={(e: any) => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                // @ts-ignore web drag leave
-                onDragLeave={() => setDragOver(false)}
-                // @ts-ignore web drop
-                onDrop={(e: any) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  const file = e.dataTransfer?.files?.[0] ?? null;
-                  handleSelectedPdfFile(file);
-                }}
-                style={[styles.dropzone, dragOver && styles.dropzoneActive]}
-              >
-                {selectedWebFile ? (
-                  <View style={styles.selectedFileBox}>
-                    <View style={styles.dropIconCircle}>
-                      <Text style={styles.dropIconText}>📄</Text>
-                    </View>
-                    <View style={styles.selectedFileMeta}>
-                      <Text style={styles.dropzoneTitle}>
-                        {selectedWebFile.name}
-                      </Text>
-                      <Text style={styles.dropzoneSub}>
-                        {formatBytes(selectedWebFile.size)} •{' '}
-                        {t(
-                          'Exact original PDF ready to publish directly',
-                          'அசல் PDF நேரடியாக வெளியிடத் தயார்'
-                        )}
-                      </Text>
-                      <View style={styles.readyBadge}>
-                        <Text style={styles.readyBadgeText}>
-                          ✓ {t('No AI modification • Exact pages kept', 'AI மாற்றமில்லை • அசல் பக்கங்கள்')}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    void handleSelectedPdfFile(file);
+                  }}
+                />
+                <View
+                  // @ts-ignore web drag-and-drop handlers
+                  onDragOver={(e: any) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  // @ts-ignore web drag leave
+                  onDragLeave={() => setDragOver(false)}
+                  // @ts-ignore web drop
+                  onDrop={(e: any) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    const file = e.dataTransfer?.files?.[0] ?? null;
+                    void handleSelectedPdfFile(file);
+                  }}
+                  style={[styles.dropzone, dragOver && styles.dropzoneActive]}
+                >
+                  {selectedWebFile || uploadedDraftPdf ? (
+                    <View style={styles.selectedFileBox}>
+                      <View style={styles.dropIconCircle}>
+                        <Text style={styles.dropIconText}>📄</Text>
+                      </View>
+                      <View style={styles.selectedFileMeta}>
+                        <Text style={styles.dropzoneTitle}>
+                          {activeFileName}
                         </Text>
+                        <Text style={styles.dropzoneSub}>
+                          {formatBytes(activeFileBytes)} •{' '}
+                          {activePageCount !== null
+                            ? t(
+                                `${activePageCount} ${activePageCount === 1 ? 'page' : 'pages'}`,
+                                `${activePageCount} பக்கங்கள்`
+                              )
+                            : t('Checking pages...', 'பக்கங்கள் சரிபார்க்கிறது...')}
+                        </Text>
+                        <View
+                          style={[
+                            styles.readyBadge,
+                            uploadStageStatus === 'error' && { backgroundColor: '#FEE2E2' },
+                            uploadStageStatus === 'uploaded' && { backgroundColor: '#DBEAFE' },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.readyBadgeText,
+                              uploadStageStatus === 'error' && { color: '#991B1B' },
+                              uploadStageStatus === 'uploaded' && { color: '#1E40AF' },
+                            ]}
+                          >
+                            {uploadStageStatus === 'validating'
+                              ? t('⏳ Validating PDF & counting pages...', '⏳ PDF சரிபார்க்கிறது...')
+                              : uploadStageStatus === 'uploading'
+                                ? t(`⬆️ Uploading PDF (${uploadProgress ?? 0}%)...`, `⬆️ பதிவேற்றம் (${uploadProgress ?? 0}%)...`)
+                                : uploadStageStatus === 'uploaded'
+                                  ? t('✅ Uploaded to Cloud Storage (Draft Ready to Publish)', '✅ சேமிப்பில் ஏற்றப்பட்டது (வெளியிடத் தயார்)')
+                                  : uploadStageStatus === 'error'
+                                    ? t('⚠️ Invalid PDF file', '⚠️ தவறான PDF கோப்பு')
+                                    : t('✓ Validated PDF • Ready to Save Draft / Upload', '✓ சரிபார்க்கப்பட்ட PDF • பதிவேற்றத் தயார்')}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.selectedFileActions}>
+                        <DinoButton
+                          label={t('👁️ Preview PDF', '👁️ முன்னோட்டம்')}
+                          variant="secondary"
+                          disabled={!canPreview}
+                          onPress={handlePreviewFormPdf}
+                        />
+                        <DinoButton
+                          label={t('Replace File', 'கோப்பு மாற்று')}
+                          variant="outline"
+                          disabled={busyAction !== null}
+                          onPress={() => hiddenFileInputRef.current?.click()}
+                        />
+                        <DinoButton
+                          label={t('Remove File', 'நீக்கு')}
+                          variant="outline"
+                          disabled={busyAction !== null}
+                          onPress={() => {
+                            setSelectedWebFile(null);
+                            setUploadedDraftPdf(null);
+                            setLocalPdfPageCount(null);
+                            setLocalPdfValid(false);
+                            setUploadProgress(null);
+                            setUploadStageStatus('idle');
+                            setFileInputKey((k) => k + 1);
+                          }}
+                        />
                       </View>
                     </View>
-                    <View style={styles.selectedFileActions}>
-                      <DinoButton
-                        label={t('👁️ Preview PDF', '👁️ முன்னோட்டம்')}
-                        variant="secondary"
-                        disabled={busyAction !== null}
-                        onPress={handlePreviewSelectedLocalPdf}
-                      />
-                      <DinoButton
-                        label={t('Replace PDF', 'PDF மாற்று')}
-                        variant="outline"
-                        disabled={busyAction !== null}
-                        onPress={() => hiddenFileInputRef.current?.click()}
-                      />
-                      <DinoButton
-                        label={t('Remove', 'நீக்கு')}
-                        variant="outline"
-                        disabled={busyAction !== null}
-                        onPress={() => {
-                          setSelectedWebFile(null);
-                          setFileInputKey((k) => k + 1);
-                        }}
-                      />
-                    </View>
-                  </View>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => hiddenFileInputRef.current?.click()}
-                    style={styles.dropzonePressArea}
-                  >
-                    <View style={styles.dropIconCircle}>
-                      <Text style={styles.dropIconText}>☁️↑</Text>
-                    </View>
-                    <Text style={styles.dropzoneTitle}>
-                      {t('Choose Study PDF to Publish Directly', 'நேரடி வெளியீட்டிற்கு PDF-ஐத் தேர்ந்தெடு')}
-                    </Text>
-                    <Text style={styles.dropzoneSub}>
-                      {t(
-                        'Drag & drop your PDF here, or tap to browse (.pdf up to 25 MB)',
-                        'PDF கோப்பை இங்கே இழுத்து விடவும் அல்லது தேர்ந்தெடுக்கவும் (.pdf, 25 MB வரை)'
-                      )}
-                    </Text>
-                  </Pressable>
-                )}
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => hiddenFileInputRef.current?.click()}
+                      style={styles.dropzonePressArea}
+                    >
+                      <View style={styles.dropIconCircle}>
+                        <Text style={styles.dropIconText}>☁️↑</Text>
+                      </View>
+                      <Text style={styles.dropzoneTitle}>
+                        {t('Choose Study PDF to Publish Directly', 'நேரடி வெளியீட்டிற்கு PDF-ஐத் தேர்ந்தெடு')}
+                      </Text>
+                      <Text style={styles.dropzoneSub}>
+                        {t(
+                          'Drag & drop your PDF here, or tap to browse (.pdf up to 25 MB)',
+                          'PDF கோப்பை இங்கே இழுத்து விடவும் அல்லது தேர்ந்தெடுக்கவும் (.pdf, 25 MB வரை)'
+                        )}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
               </View>
-            </View>
-          ) : (
-            <DinoBody muted>
-              {t(
-                'Use the DinoSpeak Admin Web Portal to upload Direct PDFs.',
-                'நேரடி PDF பதிவேற்ற இணைய தளத்தைப் பயன்படுத்தவும்.'
-              )}
-            </DinoBody>
-          )}
+            ) : (
+              <DinoBody muted>
+                {t(
+                  'Use the DinoSpeak Admin Web Portal to upload Direct PDFs.',
+                  'நேரடி PDF பதிவேற்ற இணைய தளத்தைப் பயன்படுத்தவும்.'
+                )}
+              </DinoBody>
+            )}
 
-          {uploadProgress !== null ? (
-            <View style={styles.progressPanel}>
-              <View style={styles.progressTopRow}>
-                <View style={styles.progressTitleRow}>
-                  <ActivityIndicator size="small" color={colors.dinoGreenDark} />
+            {uploadProgress !== null ? (
+              <View style={styles.progressPanel}>
+                <View style={styles.progressTopRow}>
+                  <View style={styles.progressTitleRow}>
+                    {uploadProgress < 100 ? (
+                      <ActivityIndicator size="small" color={colors.dinoGreenDark} />
+                    ) : null}
+                    <DinoLabel caption color={colors.dinoGreenDark}>
+                      {uploadProgress >= 100
+                        ? t(
+                            'PDF uploaded to Supabase cloud storage.',
+                            'PDF Supabase சேமிப்பில் வெற்றிகரமாக ஏற்றப்பட்டது.'
+                          )
+                        : t(
+                            'Uploading PDF to secure Supabase storage...',
+                            'PDF பாதுகாப்பான சேமிப்பில் ஏற்றப்படுகிறது...'
+                          )}
+                    </DinoLabel>
+                  </View>
                   <DinoLabel caption color={colors.dinoGreenDark}>
-                    {t('Uploading PDF to secure storage...', 'PDF பாதுகாப்பான சேமிப்பில் ஏற்றப்படுகிறது...')}
+                    {uploadProgress}%
                   </DinoLabel>
                 </View>
-                <DinoLabel caption color={colors.dinoGreenDark}>
-                  {uploadProgress}%
-                </DinoLabel>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[styles.progressFill, { width: `${uploadProgress}%` }]}
+                  />
+                </View>
               </View>
-              <View style={styles.progressTrack}>
-                <View
-                  style={[styles.progressFill, { width: `${uploadProgress}%` }]}
-                />
-              </View>
-            </View>
-          ) : null}
+            ) : null}
 
-          {/* Explicit Direct PDF Action Buttons — Zero AI Generate button */}
-          <View style={styles.primaryActionsRow}>
-            <DinoButton
-              label={
-                busyAction === 'draft-upload'
-                  ? t('⏳ Saving Draft...', '⏳ சேமிக்கிறது...')
-                  : t('💾 Save as Draft', '💾 வரைவாகச் சேமி')
-              }
-              variant="secondary"
-              disabled={busyAction !== null || !selectedWebFile}
-              onPress={() => void handleUploadDirectPdf(false)}
-            />
-            <DinoButton
-              label={
-                busyAction === 'publish-upload'
-                  ? t('⏳ Publishing PDF...', '⏳ வெளியிடுகிறது...')
-                  : t('🚀 Publish PDF', '🚀 PDF-ஐ வெளியிடு')
-              }
-              disabled={busyAction !== null || !selectedWebFile}
-              onPress={() => void handleUploadDirectPdf(true)}
-            />
-            <DinoButton
-              label={t('👁️ Preview PDF', '👁️ முன்னோட்டம்')}
-              variant="outline"
-              disabled={busyAction !== null || !selectedWebFile}
-              onPress={handlePreviewSelectedLocalPdf}
-            />
-            <DinoButton
-              label={t('Cancel', 'ரத்து செய்')}
-              variant="outline"
-              disabled={busyAction !== null}
-              onPress={handleResetForm}
-            />
+            {/* Explicit Direct PDF Action Buttons — Preview, Save as Draft, Publish, Cancel (Zero AI) */}
+            <View style={styles.primaryActionsRow}>
+              <DinoButton
+                label={t('👁️ Preview PDF', '👁️ முன்னோட்டம்')}
+                variant="outline"
+                disabled={!canPreview}
+                onPress={handlePreviewFormPdf}
+              />
+              <DinoButton
+                label={
+                  busyAction === 'draft-upload'
+                    ? t('⏳ Uploading Draft...', '⏳ ஏற்றப்படுகிறது...')
+                    : uploadedDraftPdf
+                      ? t('✓ Uploaded (Draft)', '✓ வரைவு ஏற்றப்பட்டது')
+                      : t('💾 Save as Draft', '💾 வரைவாகச் சேமி')
+                }
+                variant="secondary"
+                disabled={!canSaveDraft}
+                onPress={() => void handleUploadDirectPdf(false)}
+              />
+              <DinoButton
+                label={
+                  busyAction === 'publish-staged'
+                    ? t('⏳ Publishing...', '⏳ வெளியிடுகிறது...')
+                    : t('🚀 Publish', '🚀 வெளியிடு')
+                }
+                disabled={!canPublish}
+                onPress={() => void handlePublishStagedDraft()}
+              />
+              <DinoButton
+                label={t('Cancel', 'ரத்து செய்')}
+                variant="outline"
+                disabled={busyAction !== null}
+                onPress={handleResetForm}
+              />
+            </View>
+            <DinoLabel caption color={colors.textSecondary}>
+              {uploadedDraftPdf
+                ? t(
+                    'Step complete: PDF is uploaded and validated. Click "Preview PDF" or "Publish" to make it live for eligible students.',
+                    'PDF பதிவேற்றப்பட்டது. மாணவர்களுக்கு வெளியிட "வெளியிடு" என்பதை அழுத்தவும்.'
+                  )
+                : t(
+                    'Workflow: Fill required fields & select PDF → click "Save as Draft" to upload & validate → "Preview PDF" → click "Publish".',
+                    'வழிமுறை: விவரங்களை நிரப்பி PDF தேர்ந்தெடுக்கவும் → "வரைவாகச் சேமி" அழுத்தி பதிவேற்றவும் → "முன்னோட்டம்" → "வெளியிடு".'
+                  )}
+            </DinoLabel>
           </View>
-        </View>
-      ) : null}
+        );
+      })()}
 
       {/* =====================================================================
           DIRECT PDF MANAGEMENT TABLE / CARDS

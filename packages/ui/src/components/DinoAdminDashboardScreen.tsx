@@ -163,6 +163,7 @@ type AdminSection =
   | 'students'
   | 'classes'
   | 'materials'
+  | 'direct_pdf'
   | 'notes'
   | 'rounds'
   | 'games'
@@ -471,7 +472,8 @@ export function DinoAdminDashboardScreen({
     { id: 'students', icon: '👩‍🎓', label: t('Students', 'மாணவர்கள்') },
     { id: 'classes', icon: '🏫', label: t('Class Management', 'வகுப்பு மேலாண்மை') },
     { id: 'materials', icon: '✨', label: t('Generate Smart Notes', 'ஸ்மார்ட் குறிப்புகள் உருவாக்கு') },
-    { id: 'notes', icon: '📄', label: t('My Smart Notes', 'என் ஸ்மார்ட் குறிப்புகள்') },
+    { id: 'direct_pdf', icon: '📄', label: t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்') },
+    { id: 'notes', icon: '📒', label: t('My Smart Notes', 'என் ஸ்மார்ட் குறிப்புகள்') },
     { id: 'rounds', icon: '🎯', label: t('Learning Rounds (20+)', 'கற்றல் சுற்றுகள் (20+)') },
     { id: 'games', icon: '🎮', label: t('Games & Rewards', 'விளையாட்டு & வெகுமதி') },
     { id: 'fun_zone', icon: '🎡', label: t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்') },
@@ -1428,8 +1430,8 @@ export function DinoAdminDashboardScreen({
               />
             ) : null}
 
-            {/* SECTIONS 4 & 5: GENERATE SMART NOTES & MY SMART NOTES */}
-            {activeSection === 'materials' || activeSection === 'notes' ? (
+            {/* SECTIONS 4, 4B & 5: GENERATE SMART NOTES, DIRECT PDF UPLOAD & MY SMART NOTES */}
+            {activeSection === 'materials' || activeSection === 'direct_pdf' || activeSection === 'notes' ? (
               <DinoAdminNotesPanel
                 apiUrl={apiUrl}
                 authToken={authToken}
@@ -1438,7 +1440,14 @@ export function DinoAdminDashboardScreen({
                 aiStatus={effectiveAiStatus}
                 aiStatusLabel={effectiveAiLabel}
                 aiStatusDetail={effectiveAiDetail}
-                focusSection={activeSection === 'materials' ? 'upload' : 'manage'}
+                focusSection={
+                  activeSection === 'direct_pdf'
+                    ? 'all'
+                    : activeSection === 'materials'
+                      ? 'upload'
+                      : 'manage'
+                }
+                initialStudyMode={activeSection === 'direct_pdf' ? 'direct' : 'ai'}
                 onSessionExpired={handleAuthFail}
               />
             ) : null}
