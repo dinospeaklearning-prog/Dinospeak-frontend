@@ -299,14 +299,6 @@ export function DinoThreeColPracticeShell({
               <View style={styles.completedBtnRow}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={onNavigateHome}
-                  style={({ pressed }) => [styles.actionBtnSoft, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.actionBtnDarkTxt}>🏠 {t('Home', 'முகப்பு')}</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
                   onPress={() => setAllRoundsOpen(true)}
                   style={({ pressed }) => [styles.actionBtnSoft, pressed && styles.pressedBtn]}
                 >
@@ -669,16 +661,8 @@ export function DinoThreeColPracticeShell({
         </View>
       </View>
 
-      {/* Bottom Action Bar matching Reference Images: Home | Back to Rounds | Retry | Submit / Next / Complete */}
+      {/* Bottom Action Bar: Back to Rounds | Retry | Submit / Next / Complete */}
       <View style={styles.bottomActionBar}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={onNavigateHome}
-          style={({ pressed }) => [styles.bottomSoftBtn, pressed && styles.pressedBtn]}
-        >
-          <Text style={styles.bottomSoftTxt}>🏠 {t('Home', 'முகப்பு')}</Text>
-        </Pressable>
-
         <Pressable
           accessibilityRole="button"
           onPress={() => setAllRoundsOpen(true)}
@@ -1314,13 +1298,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.96)',
     borderRadius: radii.xl,
     paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
+    marginBottom: 14,
     borderWidth: 2,
     borderColor: '#DCFCE7',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     gap: 10,
     ...cardShadow,
   },

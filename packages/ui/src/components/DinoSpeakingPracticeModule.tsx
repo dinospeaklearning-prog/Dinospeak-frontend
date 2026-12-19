@@ -816,17 +816,6 @@ export function DinoSpeakingPracticeModule({
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
-                    stopRecordingAndAudio();
-                    onBackToDashboard?.();
-                  }}
-                  style={({ pressed }) => [styles.actionBtnSoft, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.actionBtnDarkTxt}>🏠 {t('Home', 'முகப்பு')}</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
                     setRoundResult(null);
                     setAllRoundsOpen(true);
                   }}
@@ -2130,6 +2119,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+    marginBottom: 14,
     ...cardShadow,
   },
   progressSection: {
@@ -2207,8 +2197,9 @@ const styles = StyleSheet.create({
   sessionSummaryBar: {
     backgroundColor: 'rgba(255, 253, 246, 0.95)',
     borderRadius: radii.xl,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 14,
     borderWidth: 2,
     borderColor: '#DCFCE7',
     flexDirection: 'row',

@@ -1280,9 +1280,12 @@ export function DinoStudentDashboardView({
               ) : null}
 
               {activeView === 'dashboard' ? (
-                <View style={styles.headerPageTitlePill}>
-                  <Text numberOfLines={1} style={styles.headerPageTitleTxt}>
-                    🏠 {t('Dashboard', 'டாஷ்போர்டு')}
+                <View style={[styles.headerPageTitlePill, width < 380 && { paddingHorizontal: 8 }]}>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.headerPageTitleTxt, width < 380 && { fontSize: 11.5 }]}
+                  >
+                    {width >= 360 ? '🏠 ' : ''}{t('Dashboard', 'முகப்பு')}
                   </Text>
                 </View>
               ) : (
@@ -1327,45 +1330,45 @@ export function DinoStudentDashboardView({
                       </Text>
                     ) : null}
                   </Pressable>
-                  <View style={styles.headerPageTitlePill}>
-                    <Text numberOfLines={1} style={styles.headerPageTitleTxt}>
-                      {activeView === 'shop'
-                        ? isCompactHeader
-                          ? t('Dino Shop', 'டைனோ கடை')
-                          : t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')
-                        : activeView === 'badges'
-                          ? t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')
-                        : activeView === 'progress'
-                          ? t('My Learning Journey', 'என் கற்றல் பயணம்')
-                          : activeView === 'profile'
-                            ? t('Profile', 'சுயவிவரம்')
-                            : activeView === 'fun_zone'
-                              ? t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')
-                              : activeView === 'fun_drawing'
-                                ? t('Drawing & Colouring', 'வரைதல் & வண்ணம்')
-                                : activeView === 'fun_tracing'
-                                  ? t('Trace with Dino', 'டைனோவுடன் எழுது')
-                                  : activeView === 'fun_storytelling'
-                                    ? t('Storytelling', 'கதை நேரம்')
-                                    : activeView === 'fun_rhymes'
-                                      ? t('Rhymes', 'பாடல்கள்')
-                                      : activeView === 'academy'
-                                        ? t('Dino Academy', 'டைனோ அகாடமி')
-                                        : activeView === 'academy_live'
-                                          ? t('Live Classes', 'நேரலை வகுப்புகள்')
-                                          : activeView === 'academy_recorded'
-                                            ? t('Recorded Classes', 'பதிவு வகுப்புகள்')
-                                            : activeView === 'academy_schedule'
-                                              ? t('Class Schedule', 'வகுப்பு அட்டவணை')
-                                              : activeView === 'academy_my_classes'
-                                                ? t('My Classes', 'என் வகுப்புகள்')
-                                                : activeView === 'academy_homework'
-                                                  ? t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')
-                                                  : activeModule
-                                                    ? t(activeModule.title, activeModule.tamil_title)
-                                                    : t('Dashboard', 'டாஷ்போர்டு')}
-                    </Text>
-                  </View>
+                  {width >= 680 ? (
+                    <View style={styles.headerPageTitlePill}>
+                      <Text numberOfLines={1} style={styles.headerPageTitleTxt}>
+                        {activeView === 'shop'
+                          ? t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')
+                          : activeView === 'badges'
+                            ? t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')
+                            : activeView === 'progress'
+                              ? t('My Learning Journey', 'என் கற்றல் பயணம்')
+                              : activeView === 'profile'
+                                ? t('Profile', 'சுயவிவரம்')
+                                : activeView === 'fun_zone'
+                                  ? t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')
+                                  : activeView === 'fun_drawing'
+                                    ? t('Drawing & Colouring', 'வரைதல் & வண்ணம்')
+                                    : activeView === 'fun_tracing'
+                                      ? t('Trace with Dino', 'டைனோவுடன் எழுது')
+                                      : activeView === 'fun_storytelling'
+                                        ? t('Storytelling', 'கதை நேரம்')
+                                        : activeView === 'fun_rhymes'
+                                          ? t('Rhymes', 'பாடல்கள்')
+                                          : activeView === 'academy'
+                                            ? t('Dino Academy', 'டைனோ அகாடமி')
+                                            : activeView === 'academy_live'
+                                              ? t('Live Classes', 'நேரலை வகுப்புகள்')
+                                              : activeView === 'academy_recorded'
+                                                ? t('Recorded Classes', 'பதிவு வகுப்புகள்')
+                                                : activeView === 'academy_schedule'
+                                                  ? t('Class Schedule', 'வகுப்பு அட்டவணை')
+                                                  : activeView === 'academy_my_classes'
+                                                    ? t('My Classes', 'என் வகுப்புகள்')
+                                                    : activeView === 'academy_homework'
+                                                      ? t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')
+                                                      : activeModule
+                                                        ? t(activeModule.title, activeModule.tamil_title)
+                                                        : t('Dashboard', 'டாஷ்போர்டு')}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
               )}
             </View>
@@ -1394,6 +1397,47 @@ export function DinoStudentDashboardView({
               </Pressable>
             </View>
           </View>
+
+          {/* Adaptive Full-Width Mobile Subpage Title Strip (Never truncates e.g. Pronunciation Practice) */}
+          {width < 680 && activeView !== 'dashboard' ? (
+            <View style={styles.mobileSubpageTitleBar}>
+              <Text style={styles.mobileSubpageTitleTxt}>
+                {activeView === 'shop'
+                  ? `🛍️ ${t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')}`
+                  : activeView === 'badges'
+                    ? `🏆 ${t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')}`
+                    : activeView === 'progress'
+                      ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
+                      : activeView === 'profile'
+                        ? `👤 ${t('Student Profile', 'மாணவர் சுயவிவரம்')}`
+                        : activeView === 'fun_zone'
+                          ? `🎨 ${t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')}`
+                          : activeView === 'fun_drawing'
+                            ? `🖌️ ${t('Drawing & Colouring', 'வரைதல் & வண்ணம்')}`
+                            : activeView === 'fun_tracing'
+                              ? `✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`
+                              : activeView === 'fun_storytelling'
+                                ? `📖 ${t('Storytelling', 'கதை நேரம்')}`
+                                : activeView === 'fun_rhymes'
+                                  ? `🎵 ${t('Rhymes', 'பாடல்கள்')}`
+                                  : activeView === 'academy'
+                                    ? `🎓 ${t('Dino Academy', 'டைனோ அகாடமி')}`
+                                    : activeView === 'academy_live'
+                                      ? `📡 ${t('Live Classes', 'நேரலை வகுப்புகள்')}`
+                                      : activeView === 'academy_recorded'
+                                        ? `🎬 ${t('Recorded Classes', 'பதிவு வகுப்புகள்')}`
+                                        : activeView === 'academy_schedule'
+                                          ? `📅 ${t('Class Schedule', 'வகுப்பு அட்டவணை')}`
+                                          : activeView === 'academy_my_classes'
+                                            ? `📖 ${t('My Classes', 'என் வகுப்புகள்')}`
+                                            : activeView === 'academy_homework'
+                                              ? `✅ ${t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')}`
+                                              : activeModule
+                                                ? `${activeModule.emoji} ${t(activeModule.title, activeModule.tamil_title)}`
+                                                : t('Dashboard', 'டாஷ்போர்டு')}
+              </Text>
+            </View>
+          ) : null}
 
           {/* Collapsible Mobile / Tablet Drawer Menu */}
           {!isDesktopLayout && mobileMenuOpen ? (
@@ -2597,11 +2641,15 @@ export function DinoStudentDashboardView({
 const styles = StyleSheet.create({
   safeRoot: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#EAFBF0',
-    minHeight: Platform.OS === 'web' ? ('100vh' as unknown as number) : undefined,
+    ...(Platform.OS === 'web'
+      ? ({ height: '100%', maxHeight: '100dvh', overflow: 'hidden' } as any)
+      : {}),
   },
   shellRow: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
     width: '100%',
     minWidth: 0,
@@ -2779,8 +2827,22 @@ const styles = StyleSheet.create({
   },
   mainColumn: {
     flex: 1,
+    minHeight: 0,
     minWidth: 0,
     width: '100%',
+  },
+  mobileSubpageTitleBar: {
+    backgroundColor: '#F0FDF4',
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#DCFCE7',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    width: '100%',
+  },
+  mobileSubpageTitleTxt: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#14532D',
   },
   topHeader: {
     flexDirection: 'row',
@@ -2908,6 +2970,7 @@ const styles = StyleSheet.create({
   },
   jungleCanvasBg: {
     flex: 1,
+    minHeight: 0,
     width: '100%',
   },
   jungleCanvasBgImg: {
@@ -2915,14 +2978,23 @@ const styles = StyleSheet.create({
   },
   bodyScroll: {
     flex: 1,
+    minHeight: 0,
   },
   bodyScrollContent: {
     padding: 18,
+    paddingBottom:
+      Platform.OS === 'web'
+        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as any)
+        : 84,
     gap: 14,
     width: '100%',
   },
   bodyScrollContentCompact: {
     padding: 12,
+    paddingBottom:
+      Platform.OS === 'web'
+        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as any)
+        : 84,
     gap: 12,
   },
   viewStack: {

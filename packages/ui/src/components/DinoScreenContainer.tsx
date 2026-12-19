@@ -34,15 +34,24 @@ export function DinoScreenContainer({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#EDFBF0',
     paddingTop: Platform.OS === 'android' ? spacing.sm : 0,
+    ...(Platform.OS === 'web'
+      ? ({ height: '100%', maxHeight: '100dvh', overflow: 'hidden' } as any)
+      : {}),
   },
   scroll: {
     flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
+    paddingBottom:
+      Platform.OS === 'web'
+        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as any)
+        : 84,
   },
   inner: {
     width: '100%',

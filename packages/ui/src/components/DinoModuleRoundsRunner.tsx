@@ -541,16 +541,8 @@ export function DinoModuleRoundsRunner({
               </View>
             ) : null}
 
-            {/* 4 Reference Action Buttons: Home | Back | Retry | Next Round */}
+            {/* Action Buttons: Back to Rounds | Retry | Next Round */}
             <View style={styles.completedButtonsRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => onBackToDashboard?.()}
-                style={({ pressed }) => [styles.refBtn, styles.refBtnHome, pressed && styles.btnPressed]}
-              >
-                <Text style={styles.refBtnDarkTxt}>🏠 {t('Home', 'முகப்பு')}</Text>
-              </Pressable>
-
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
@@ -559,7 +551,7 @@ export function DinoModuleRoundsRunner({
                 }}
                 style={({ pressed }) => [styles.refBtn, styles.refBtnBack, pressed && styles.btnPressed]}
               >
-                <Text style={styles.refBtnDarkTxt}>← {t('Back', 'பின்')}</Text>
+                <Text style={styles.refBtnDarkTxt}>← {t('Back to Rounds', 'சுற்றுகள்')}</Text>
               </Pressable>
 
               <Pressable
@@ -1254,6 +1246,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginTop: 4,
+    marginBottom: 8,
   },
   backRoundsBtn: {
     backgroundColor: '#F1F5F9',
@@ -1294,6 +1287,7 @@ const styles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
+    marginBottom: 14,
   },
   rightCard: {
     flex: 1,

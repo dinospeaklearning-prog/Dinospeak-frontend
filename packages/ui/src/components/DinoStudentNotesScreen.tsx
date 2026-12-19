@@ -1348,12 +1348,14 @@ const styles = StyleSheet.create({
   },
   viewerScrollV: {
     flex: 1,
+    minHeight: 0,
     width: '100%',
   },
   viewerScrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    paddingVertical: spacing.sm,
+    paddingTop: spacing.sm,
+    paddingBottom: Platform.OS === 'web' ? 48 : spacing.xl,
   },
   viewerHorizontalContent: {
     flexGrow: 1,
@@ -1368,7 +1370,7 @@ const styles = StyleSheet.create({
   viewerPagesColumn: {
     alignItems: 'center',
     gap: spacing.lg,
-    paddingBottom: spacing.lg,
+    paddingBottom: Platform.OS === 'web' ? 56 : spacing.xl,
   },
   viewerPageBlock: {
     alignItems: 'center',

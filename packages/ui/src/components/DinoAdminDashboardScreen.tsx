@@ -1760,16 +1760,20 @@ export function DinoAdminDashboardScreen({
 const styles = StyleSheet.create({
   rootBg: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: '#F0FDF4',
     ...(Platform.OS === 'web'
       ? {
-          minHeight: '100vh' as unknown as number,
+          height: '100%' as unknown as number,
+          maxHeight: '100dvh' as unknown as number,
+          overflow: 'hidden' as unknown as 'hidden',
           overflowX: 'hidden' as unknown as 'hidden',
         }
       : {}),
   },
   shellRow: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
     width: '100%',
     maxWidth: '100%',
@@ -1899,6 +1903,7 @@ const styles = StyleSheet.create({
   },
   mainColumn: {
     flex: 1,
+    minHeight: 0,
     minWidth: 0,
     backgroundColor: '#F0FDF4',
   },
@@ -2058,6 +2063,7 @@ const styles = StyleSheet.create({
   },
   scrollArea: {
     flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     padding: spacing.md,
@@ -2065,7 +2071,10 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 1240,
     alignSelf: 'center',
-    paddingBottom: spacing.xl * 2,
+    paddingBottom:
+      Platform.OS === 'web'
+        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as unknown as number)
+        : spacing.xl * 2,
   },
   errorBanner: {
     backgroundColor: colors.errorSoft,

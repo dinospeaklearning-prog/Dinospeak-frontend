@@ -264,8 +264,11 @@ export function DinoAdminLoginScreen({
 const styles = StyleSheet.create({
   pageBg: {
     flex: 1,
+    minHeight: 0,
     width: '100%',
-    minHeight: Platform.OS === 'web' ? ('100vh' as unknown as number) : undefined,
+    ...(Platform.OS === 'web'
+      ? ({ height: '100%', maxHeight: '100dvh', overflow: 'hidden' } as any)
+      : {}),
   },
   pageBgImg: {
     width: '100%',
@@ -273,15 +276,20 @@ const styles = StyleSheet.create({
   },
   emeraldTintOverlay: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: 'rgba(236, 253, 245, 0.86)',
   },
   scroll: {
     flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     flexGrow: 1,
     paddingTop: 16,
-    paddingBottom: 28,
+    paddingBottom:
+      Platform.OS === 'web'
+        ? ('calc(72px + env(safe-area-inset-bottom, 20px))' as any)
+        : 40,
     alignItems: 'center',
   },
   topBar: {

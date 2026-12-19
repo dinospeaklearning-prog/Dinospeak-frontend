@@ -268,7 +268,8 @@ const styles = StyleSheet.create({
   pageBg: {
     flex: 1,
     width: '100%',
-    minHeight: Platform.OS === 'web' ? ('100vh' as unknown as number) : undefined,
+    minHeight: 0,
+    ...(Platform.OS === 'web' ? ({ height: '100%', maxHeight: '100dvh' } as any) : {}),
   },
   pageBgImage: {
     width: '100%',
@@ -276,15 +277,20 @@ const styles = StyleSheet.create({
   },
   skyMistOverlay: {
     flex: 1,
+    minHeight: 0,
     backgroundColor: 'rgba(230, 248, 255, 0.10)',
   },
   scroll: {
     flex: 1,
+    minHeight: 0,
   },
   scrollContent: {
     flexGrow: 1,
     paddingTop: 14,
-    paddingBottom: 24,
+    paddingBottom:
+      Platform.OS === 'web'
+        ? ('calc(72px + env(safe-area-inset-bottom, 20px))' as any)
+        : 56,
     alignItems: 'center',
   },
   topBar: {

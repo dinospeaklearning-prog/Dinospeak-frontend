@@ -818,17 +818,6 @@ export function DinoPronunciationPracticeModule({
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
-                    stopRecordingAndAudio();
-                    onBackToDashboard?.();
-                  }}
-                  style={({ pressed }) => [styles.actionBtnSoft, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.actionBtnDarkTxt}>🏠 {t('Home', 'முகப்பு')}</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
                     setRoundResult(null);
                     setAllRoundsOpen(true);
                   }}
@@ -2106,6 +2095,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+    marginBottom: 14,
     ...cardShadow,
   },
   progressSection: {
