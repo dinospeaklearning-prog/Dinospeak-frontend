@@ -41,6 +41,7 @@ interface RhymeItem {
   audio_url?: string | null;
   video_url?: string | null;
   has_vocal_track: boolean;
+  has_real_cartoon_video?: boolean;
   duration_seconds: number;
   lyrics_timed_json: TimedLyricLine[];
   listened_completed: boolean;
@@ -88,6 +89,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const [rewardMsg, setRewardMsg] = useState<string | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [videoFailed, setVideoFailed] = useState(false);
+  const [favCodes, setFavCodes] = useState<Record<string, boolean>>({});
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
@@ -157,9 +159,8 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
 
   const activeRhyme = rhymes[activeIdx] || null;
   const hasPlayableRhymeVideo = Boolean(
-    activeRhyme?.video_url &&
-      !String(activeRhyme.video_url).includes('/media/rhyme_cartoon/') &&
-      !String(activeRhyme.video_url).includes('/media/cartoon/') &&
+    activeRhyme?.has_real_cartoon_video &&
+      activeRhyme?.video_url &&
       !videoFailed &&
       Platform.OS === 'web'
   );
@@ -388,47 +389,34 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
 
   return (
     <View style={styles.root}>
-      {/* WOODEN HEADER BOARD + MUSICAL LEO */}
-      <View style={[styles.heroRow, !isDesktop && styles.heroCol]}>
-        <FunZoneMascot activity="music" size={isCompact ? 76 : 98} />
-        <View style={styles.heroCenter}>
-          <WoodenTitleBoard title={t('Dino Rhymes ♪', 'டைனோ பாடல்கள் ♪')} compact={isCompact} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catBar}>
-            {RHYME_CATEGORIES.map((c) => {
-              const active = category === c.key;
-              return (
-                <Pressable
-                  key={c.key}
-                  accessibilityRole="button"
-                  onPress={() => setCategory(c.key)}
-                  style={[styles.catPill, active && styles.catPillActive]}
-                >
-                  <Text style={styles.catIcon}>{c.icon}</Text>
-                  <Text style={[styles.catTxt, active && styles.catTxtActive]}>{t(c.en, c.ta)}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+      {/* COMPACT WOODEN HEADER MATCHING REFERENCE IMAGE 4 */}
+      <View style={styles.topCompactHeader}>
+        <FunZoneMascot activity="music" size={isCompact ? 48 : 62} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <WoodenTitleBoard title={`♫ ${t('Rhymes', 'பாடல்கள்')}`} compact />
         </View>
       </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catBar}>
+        {RHYME_CATEGORIES.map((c) => {
+          const active = category === c.key;
+          return (
+            <Pressable
+              key={c.key}
+              accessibilityRole="button"
+              onPress={() => setCategory(c.key)}
+              style={[styles.catPill, active && styles.catPillActive]}
+            >
+              <Text style={styles.catIcon}>{c.icon}</Text>
+              <Text style={[styles.catTxt, active && styles.catTxtActive]}>{t(c.en, c.ta)}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {rewardMsg ? (
         <View style={styles.rewardBanner}>
           <Text style={styles.rewardTxt}>🎵 {rewardMsg}</Text>
-        </View>
-      ) : null}
-
-      {/* HONEST VOCAL STATUS BANNER (PER SECTION 4 & HONEST MEDIA DISCLOSURE) */}
-      {activeRhyme ? (
-        <View style={activeRhyme.has_vocal_track ? styles.vocalOkBanner : styles.melodyFallbackBanner}>
-          <Text style={activeRhyme.has_vocal_track ? styles.vocalOkTxt : styles.melodyFallbackTxt}>
-            {activeRhyme.has_vocal_track
-              ? t('🎤 Playing Admin-uploaded singing vocal track + cartoon video with synchronized lyrics.', '🎤 பாடகர் குரல் + கார்ட்டூன் வீடியோ மற்றும் வரிகள் ஒலிக்கின்றன.')
-              : t(
-                  '🎬 Animated Cartoon Video + Instrumental Melody + Synced Lyrics (Pre-bundled human singing vocals not included; Admin can upload licensed sung vocal MP3/MP4 in Admin Fun Zone).',
-                  '🎬 அனிமேஷன் கார்ட்டூன் வீடியோ + இசை மெட்டு + வரிகள் (மனிதப் பாடகர் குரல் இணைக்கப்படவில்லை; நிர்வாகி பதிவேற்றலாம்).'
-                )}
-          </Text>
         </View>
       ) : null}
 
@@ -438,159 +426,336 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         </View>
       ) : null}
 
-      {/* 3-COLUMN PLAYER STAGE MATCHING REFERENCE 4 */}
-      <View style={[styles.stageRow, !isDesktop && styles.stageCol]}>
-        {/* LEFT RHYME COLLECTION + ENGLISH/TAMIL SWITCH */}
-        <View style={[styles.leftListCard, !isDesktop && styles.fullWidth]}>
-          <View style={styles.langToggleSeg}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setRhymeLang('en')}
-              style={[styles.langBtn, rhymeLang === 'en' && styles.langBtnActive]}
-            >
-              <Text style={[styles.langTxt, rhymeLang === 'en' && styles.langTxtActive]}>
-                ▶ {t('English Rhymes', 'ஆங்கில பாடல்கள்')}
+      {/* RHYME HEADER CARD: THUMBNAIL + TITLE + FAVORITE + EN/TA SWITCH (MATCHING REF 4) */}
+      {activeRhyme ? (
+        <View style={styles.rhymeHeaderCard}>
+          <View style={styles.thumbWithBadge}>
+            <Image
+              source={{
+                uri: activeRhyme.illustration_image_url
+                  ? `${apiUrl}${activeRhyme.illustration_image_url}`
+                  : getRhymeStageUri(activeRhyme.illustration_key),
+              }}
+              style={styles.headerThumbImg}
+              resizeMode="cover"
+            />
+            <View style={styles.thumbPlayBadge}>
+              <Text style={styles.thumbPlayTxt}>▶</Text>
+            </View>
+          </View>
+
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <Text numberOfLines={2} style={styles.headerRhymeTitle}>
+                {rhymeLang === 'ta' && activeRhyme.tamil_title ? activeRhyme.tamil_title : activeRhyme.title}
               </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Favorite rhyme', 'பிடித்த பாடல்')}
+                onPress={() =>
+                  setFavCodes((prev) => ({ ...prev, [activeRhyme.code]: !prev[activeRhyme.code] }))
+                }
+                style={[styles.favBtn, favCodes[activeRhyme.code] && styles.favBtnActive]}
+              >
+                <Text style={styles.favBtnTxt}>{favCodes[activeRhyme.code] ? '❤️' : '🤍'}</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.langToggleSegRef4}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setVideoFailed(false);
+                  setRhymeLang('en');
+                }}
+                style={[styles.langBtnRef4, rhymeLang === 'en' && styles.langBtnRef4Active]}
+              >
+                <Text style={[styles.langTxtRef4, rhymeLang === 'en' && styles.langTxtRef4Active]}>
+                  EN 🇬🇧 English
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setVideoFailed(false);
+                  setRhymeLang('ta');
+                }}
+                style={[styles.langBtnRef4, rhymeLang === 'ta' && styles.langBtnRef4Active]}
+              >
+                <Text style={[styles.langTxtRef4, rhymeLang === 'ta' && styles.langTxtRef4Active]}>
+                  TA தமிழ்
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
+
+      {/* HONEST MEDIA STATUS DISCLOSURE */}
+      {activeRhyme ? (
+        <View
+          style={
+            activeRhyme.has_vocal_track && activeRhyme.has_real_cartoon_video
+              ? styles.vocalOkBanner
+              : styles.melodyFallbackBanner
+          }
+        >
+          <Text
+            style={
+              activeRhyme.has_vocal_track && activeRhyme.has_real_cartoon_video
+                ? styles.vocalOkTxt
+                : styles.melodyFallbackTxt
+            }
+          >
+            {activeRhyme.has_vocal_track && activeRhyme.has_real_cartoon_video
+              ? t('🎤 Playing cartoon video with sung vocals and synced lyrics.', '🎤 பாடகர் குரல் + கார்ட்டூன் வீடியோ மற்றும் வரிகள் ஒலிக்கின்றன.')
+              : t(
+                  '⏳ Sung vocals & studio cartoon MP4 pending upload — playing instrumental melody with synced lyrics.',
+                  '⏳ பாடகர் குரல் & கார்ட்டூன் வீடியோ பதிவேற்றம் நிலுவையில் உள்ளது — இசை மெட்டும் பாடல் வரிகளும் ஒலிக்கின்றன.'
+                )}
+          </Text>
+        </View>
+      ) : null}
+
+      {/* HORIZONTAL RHYME PLAYLIST PICKER STRIP */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {loading ? <ActivityIndicator size="small" color="#16A34A" /> : null}
+        {rhymes.map((rh, idx) => {
+          const active = idx === activeIdx;
+          return (
             <Pressable
+              key={rh.id}
               accessibilityRole="button"
               onPress={() => {
                 setVideoFailed(false);
-                setRhymeLang('ta');
+                setActiveIdx(idx);
               }}
-              style={[styles.langBtn, rhymeLang === 'ta' && styles.langBtnActive]}
+              style={[styles.rhymeRow, active && styles.rhymeRowActive]}
             >
-              <Text style={[styles.langTxt, rhymeLang === 'ta' && styles.langTxtActive]}>
-                {t('Tamil', 'தமிழ்')}
-              </Text>
-            </Pressable>
-          </View>
-
-          {loading ? <ActivityIndicator size="small" color="#16A34A" /> : null}
-          <ScrollView
-            horizontal={!isDesktop}
-            showsHorizontalScrollIndicator={false}
-            style={isDesktop ? { maxHeight: 330 } : undefined}
-            contentContainerStyle={{ gap: 8 }}
-          >
-            {rhymes.map((rh, idx) => {
-              const active = idx === activeIdx;
-              return (
-                <Pressable
-                  key={rh.id}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setVideoFailed(false);
-                    setActiveIdx(idx);
-                  }}
-                  style={[
-                    styles.rhymeRow,
-                    !isDesktop && { width: 176, flexShrink: 0 },
-                    active && styles.rhymeRowActive,
-                  ]}
-                >
-                  <Image
-                    source={{
-                      uri: rh.illustration_image_url
-                        ? `${apiUrl}${rh.illustration_image_url}`
-                        : getRhymeStageUri(rh.illustration_key),
-                    }}
-                    style={styles.rhymeMiniThumb}
-                    resizeMode="cover"
-                  />
-                  <Text numberOfLines={2} style={[styles.rhymeTitleTxt, active && styles.rhymeTitleActive]}>
-                    {rh.title}
-                  </Text>
-                  <Text style={styles.playBadge}>{rh.listened_completed ? '✓' : '▶'}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* CENTER LARGE EDUCATIONAL MUSICAL VIDEO OR ILLUSTRATION STAGE */}
-        <View ref={stageHostRef} style={[styles.centerStageCard, !isDesktop && styles.fullWidth]}>
-          {activeRhyme ? (
-            hasPlayableRhymeVideo && activeRhyme.video_url ? (
-              <View style={{ width: '100%', height: '100%', minHeight: 260, backgroundColor: '#020617', justifyContent: 'center' }}>
-                <video
-                  ref={videoElRef}
-                  src={activeRhyme.video_url.startsWith('http') ? activeRhyme.video_url : `${apiUrl}${activeRhyme.video_url}`}
-                  muted={useSeparateVocalTrack}
-                  preload="auto"
-                  playsInline
-                  onError={() => setVideoFailed(true)}
-                  onLoadedMetadata={() => {
-                    const v = videoElRef.current;
-                    if (v) {
-                      v.muted = useSeparateVocalTrack;
-                      v.volume = volume;
-                      v.loop = loopEnabled;
-                      if (!useSeparateVocalTrack && v.duration && !Number.isNaN(v.duration)) {
-                        setDurationSec(v.duration);
-                      }
-                    }
-                  }}
-                  onPlay={() => {
-                    if (!useSeparateVocalTrack) setIsPlaying(true);
-                  }}
-                  onPause={() => {
-                    if (!useSeparateVocalTrack) setIsPlaying(false);
-                  }}
-                  onTimeUpdate={() => {
-                    if (useSeparateVocalTrack) return;
-                    const v = videoElRef.current;
-                    if (!v) return;
-                    setCurrentSec(v.currentTime);
-                    if (v.duration && !Number.isNaN(v.duration)) setDurationSec(v.duration);
-                  }}
-                  onEnded={() => {
-                    if (useSeparateVocalTrack) return;
-                    setIsPlaying(false);
-                    void markCompleted(activeRhyme);
-                  }}
-                  style={{ width: '100%', height: '100%', maxHeight: 330, objectFit: 'contain' }}
-                />
-              </View>
-            ) : (
-            <View style={styles.centerStageInner}>
               <Image
                 source={{
-                  uri: activeRhyme.illustration_image_url
-                    ? `${apiUrl}${activeRhyme.illustration_image_url}`
-                    : getRhymeStageUri(activeRhyme.illustration_key),
+                  uri: rh.illustration_image_url
+                    ? `${apiUrl}${rh.illustration_image_url}`
+                    : getRhymeStageUri(rh.illustration_key),
                 }}
-                style={styles.centerStageArt}
+                style={styles.rhymeMiniThumb}
                 resizeMode="cover"
               />
-              <Animated.View
-                style={[
-                  styles.floatingStageMascot,
-                  {
-                    transform: [
-                      {
-                        translateY: bounceAnim.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0, -8],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
+              <Text numberOfLines={1} style={[styles.rhymeTitleTxt, active && styles.rhymeTitleActive]}>
+                {rh.title}
+              </Text>
+              <Text style={[styles.playBadge, active && { color: '#DCFCE7' }]}>
+                {rh.listened_completed ? '✓' : '▶'}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* MAIN VIDEO STAGE + SYNCHRONIZED LYRICS (STACKED ON MOBILE / SIDE-BY-SIDE ON DESKTOP) */}
+      <View style={[styles.stageRow, !isDesktop && styles.stageCol]}>
+        <View style={{ flex: 1.3, minWidth: 0, gap: 8 }}>
+          {/* CARTOON STAGE WITH OVERLAY SCRUBBER BAR MATCHING REF 4 */}
+          <View ref={stageHostRef} style={styles.centerStageCard}>
+            {activeRhyme ? (
+              <>
+                {hasPlayableRhymeVideo && activeRhyme.video_url ? (
+                  <View style={{ width: '100%', minHeight: 220, backgroundColor: '#020617', justifyContent: 'center', borderRadius: 14, overflow: 'hidden' }}>
+                    <video
+                      ref={videoElRef}
+                      src={activeRhyme.video_url.startsWith('http') ? activeRhyme.video_url : `${apiUrl}${activeRhyme.video_url}`}
+                      muted={useSeparateVocalTrack}
+                      preload="auto"
+                      playsInline
+                      onError={() => setVideoFailed(true)}
+                      onLoadedMetadata={() => {
+                        const v = videoElRef.current;
+                        if (v) {
+                          v.muted = useSeparateVocalTrack;
+                          v.volume = volume;
+                          v.loop = loopEnabled;
+                          if (!useSeparateVocalTrack && v.duration && !Number.isNaN(v.duration)) {
+                            setDurationSec(v.duration);
+                          }
+                        }
+                      }}
+                      onPlay={() => {
+                        if (!useSeparateVocalTrack) setIsPlaying(true);
+                      }}
+                      onPause={() => {
+                        if (!useSeparateVocalTrack) setIsPlaying(false);
+                      }}
+                      onTimeUpdate={() => {
+                        if (useSeparateVocalTrack) return;
+                        const v = videoElRef.current;
+                        if (!v) return;
+                        setCurrentSec(v.currentTime);
+                        if (v.duration && !Number.isNaN(v.duration)) setDurationSec(v.duration);
+                      }}
+                      onEnded={() => {
+                        if (useSeparateVocalTrack) return;
+                        setIsPlaying(false);
+                        void markCompleted(activeRhyme);
+                      }}
+                      style={{ width: '100%', maxHeight: 320, objectFit: 'contain', display: 'block' }}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.centerStageInner}>
+                    <Image
+                      source={{
+                        uri: activeRhyme.illustration_image_url
+                          ? `${apiUrl}${activeRhyme.illustration_image_url}`
+                          : getRhymeStageUri(activeRhyme.illustration_key),
+                      }}
+                      style={styles.centerStageArt}
+                      resizeMode="cover"
+                    />
+                    <Animated.View
+                      style={[
+                        styles.floatingStageMascot,
+                        {
+                          transform: [
+                            {
+                              translateY: bounceAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [0, -8],
+                              }),
+                            },
+                          ],
+                        },
+                      ]}
+                    >
+                      <FunZoneMascot activity="music" size={isCompact ? 82 : 108} />
+                    </Animated.View>
+                  </View>
+                )}
+
+                {/* DARK-GREEN TRANSLUCENT SCRUBBER INSIDE BOTTOM OF VIDEO FRAME */}
+                <View style={styles.videoOverlayBar}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void handleTogglePlay()}
+                    style={styles.overlayIconBtn}
+                  >
+                    <Text style={styles.overlayIconTxt}>{isPlaying ? '⏸' : '▶'}</Text>
+                  </Pressable>
+                  <Text style={styles.overlayTimeTxt}>
+                    {fmtTime(currentSec)} / {fmtTime(durationSec)}
+                  </Text>
+                  {Platform.OS === 'web' ? (
+                    <input
+                      type="range"
+                      aria-label="Seek rhyme playback"
+                      min={0}
+                      max={Math.max(1, Math.round(durationSec))}
+                      value={Math.min(Math.round(durationSec), Math.round(currentSec))}
+                      onChange={(e: any) => handleSeek(Number(e.target.value))}
+                      style={{ flex: 1, minWidth: 70, accentColor: '#84CC16', cursor: 'pointer' }}
+                    />
+                  ) : null}
+                  {Platform.OS === 'web' ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('Fullscreen Stage', 'முழுத்திரை')}
+                      onPress={() => {
+                        if (typeof document === 'undefined') return;
+                        const el = stageHostRef.current as HTMLElement | null;
+                        if (!el) return;
+                        if (document.fullscreenElement) {
+                          void document.exitFullscreen?.();
+                        } else if (typeof el.requestFullscreen === 'function') {
+                          void el.requestFullscreen().catch(() => {});
+                        }
+                      }}
+                      style={styles.overlayIconBtn}
+                    >
+                      <Text style={styles.overlayIconTxt}>⛶</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </>
+            ) : null}
+          </View>
+
+          {/* SINGLE CLEAN TRANSPORT CONTROL BAR MATCHING REF 4: ↻ | ⏮ | ⏯ | ⏭ | 🔊 */}
+          {activeRhyme ? (
+            <View style={styles.singlePlayerPillBar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Replay / Loop', 'மீண்டும்')}
+                onPress={() => {
+                  setLoopEnabled((v) => !v);
+                  void handleReplay();
+                }}
+                style={[styles.pillIconBtn, loopEnabled && styles.pillIconBtnActive]}
               >
-                <FunZoneMascot activity="music" size={isCompact ? 92 : 124} />
-              </Animated.View>
+                <Text style={styles.pillIconTxt}>↻</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous Rhyme"
+                disabled={activeIdx <= 0}
+                onPress={() => setActiveIdx((i) => Math.max(0, i - 1))}
+                style={[styles.pillIconBtn, activeIdx <= 0 && { opacity: 0.4 }]}
+              >
+                <Text style={styles.pillIconTxt}>⏮</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isPlaying ? 'Pause Rhyme' : 'Play Rhyme'}
+                onPress={() => void handleTogglePlay()}
+                style={styles.playPauseMainBtn}
+              >
+                <Text style={styles.playPauseMainTxt}>{isPlaying ? '⏸' : '▶'}</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next Rhyme"
+                disabled={activeIdx >= rhymes.length - 1}
+                onPress={() => setActiveIdx((i) => Math.min(rhymes.length - 1, i + 1))}
+                style={[styles.pillIconBtn, activeIdx >= rhymes.length - 1 && { opacity: 0.4 }]}
+              >
+                <Text style={styles.pillIconTxt}>⏭</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Toggle Volume"
+                onPress={() => setVolume((v) => (v > 0.1 ? 0 : 0.85))}
+                style={styles.volDotsBtn}
+              >
+                <Text style={styles.pillIconTxt}>{volume > 0 ? '🔊' : '🔇'}</Text>
+                <View style={styles.volDotsRow}>
+                  <View style={[styles.vDot, volume > 0.1 && styles.vDotOn]} />
+                  <View style={[styles.vDot, volume > 0.4 && styles.vDotOn]} />
+                  <View style={[styles.vDot, volume > 0.7 && styles.vDotOn]} />
+                </View>
+              </Pressable>
             </View>
-            )
           ) : null}
         </View>
 
-        {/* RIGHT PARCHMENT LYRICS SCROLL WITH SYNCHRONIZED HIGHLIGHT */}
+        {/* SYNCHRONIZED LYRICS CARD (BELOW ON MOBILE / BESIDE ON DESKTOP) */}
         <View style={[styles.lyricsScrollCard, !isDesktop && styles.fullWidth]}>
-          <Text style={styles.lyricsHeading}>
-            🎵 {activeRhyme ? (isTamil && activeRhyme.tamil_title ? activeRhyme.tamil_title : activeRhyme.title) : ''}
-          </Text>
-          <ScrollView style={isDesktop ? { maxHeight: 300 } : { maxHeight: 220 }} contentContainerStyle={{ gap: 6 }}>
+          <View style={styles.lyricsHeadRow}>
+            <View style={styles.lyricsTagPill}>
+              <Text style={styles.lyricsTagTxt}>♫ {t('Lyrics', 'பாடல் வரிகள்')}</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setSingAlong((v) => !v)}
+              style={[styles.singAlongMiniBtn, singAlong && styles.singAlongMiniBtnActive]}
+            >
+              <Text style={styles.singAlongMiniTxt}>
+                {singAlong ? t('Highlight ON', 'வரி ஒளிர்வு') : t('Highlight OFF', 'நிறுத்தம்')}
+              </Text>
+            </Pressable>
+          </View>
+          <ScrollView style={isDesktop ? { maxHeight: 330 } : { maxHeight: 200 }} contentContainerStyle={{ gap: 6 }}>
             {(activeRhyme?.lyrics_timed_json || []).map((line, li) => {
               const highlighted = singAlong && li === activeLineIdx;
               return (
@@ -609,135 +774,14 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
           </ScrollView>
         </View>
       </View>
-
-      {/* BOTTOM AUDIO PLAYER CONTROLS MATCHING REFERENCE 4 */}
-      {activeRhyme ? (
-        <View style={styles.playerBar}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setSingAlong((v) => !v)}
-            style={[styles.singAlongBtn, singAlong && styles.singAlongBtnActive]}
-          >
-            <Text style={styles.singAlongTxt}>
-              🎤 {t('Sing Along', 'சேர்ந்து பாடு')}: {singAlong ? t('ON', 'இயக்கம்') : t('OFF', 'நிறுத்தம்')}
-            </Text>
-          </Pressable>
-
-          <View style={styles.transportBtns}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Previous Rhyme"
-              disabled={activeIdx <= 0}
-              onPress={() => setActiveIdx((i) => Math.max(0, i - 1))}
-              style={[styles.circleTransportBtn, activeIdx <= 0 && { opacity: 0.45 }]}
-            >
-              <Text style={styles.circleTransportTxt}>⏮</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isPlaying ? 'Pause Rhyme' : 'Play Rhyme'}
-              onPress={() => void handleTogglePlay()}
-              style={styles.playPauseMainBtn}
-            >
-              <Text style={styles.playPauseMainTxt}>{isPlaying ? '⏸' : '▶'}</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next Rhyme"
-              disabled={activeIdx >= rhymes.length - 1}
-              onPress={() => setActiveIdx((i) => Math.min(rhymes.length - 1, i + 1))}
-              style={[styles.circleTransportBtn, activeIdx >= rhymes.length - 1 && { opacity: 0.45 }]}
-            >
-              <Text style={styles.circleTransportTxt}>⏭</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Replay Rhyme"
-              onPress={() => void handleReplay()}
-              style={styles.miniIconBtn}
-            >
-              <Text style={styles.miniIconTxt}>↻</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.seekSection}>
-            <Text style={styles.timeTxt}>
-              {fmtTime(currentSec)} / {fmtTime(durationSec)}
-            </Text>
-            {Platform.OS === 'web' ? (
-              <input
-                type="range"
-                aria-label="Seek rhyme playback"
-                min={0}
-                max={Math.max(1, Math.round(durationSec))}
-                value={Math.min(Math.round(durationSec), Math.round(currentSec))}
-                onChange={(e: any) => handleSeek(Number(e.target.value))}
-                style={{ flex: 1, accentColor: '#16A34A', cursor: 'pointer' }}
-              />
-            ) : null}
-          </View>
-
-          <View style={styles.volAndLoopRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setVolume((v) => (v > 0.1 ? 0 : 0.85))}
-              style={styles.miniIconBtn}
-            >
-              <Text style={styles.miniIconTxt}>{volume > 0 ? '🔊' : '🔇'}</Text>
-            </Pressable>
-            {Platform.OS === 'web' ? (
-              <input
-                type="range"
-                aria-label="Volume"
-                min={0}
-                max={100}
-                value={Math.round(volume * 100)}
-                onChange={(e: any) => setVolume(Number(e.target.value) / 100)}
-                style={{ width: 68, accentColor: '#16A34A', cursor: 'pointer' }}
-              />
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setLoopEnabled((v) => !v)}
-              style={[styles.miniIconBtn, loopEnabled && styles.loopBtnActive]}
-            >
-              <Text style={styles.miniIconTxt}>🔁</Text>
-            </Pressable>
-            {Platform.OS === 'web' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('Fullscreen Stage', 'முழுத்திரை')}
-                onPress={() => {
-                  if (typeof document === 'undefined') return;
-                  const el = stageHostRef.current as HTMLElement | null;
-                  if (!el) return;
-                  if (document.fullscreenElement) {
-                    void document.exitFullscreen?.();
-                  } else if (typeof el.requestFullscreen === 'function') {
-                    void el.requestFullscreen().catch(() => {});
-                  }
-                }}
-                style={styles.miniIconBtn}
-              >
-                <Text style={styles.miniIconTxt}>⛶</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 12, width: '100%' },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroCol: { flexDirection: 'column' },
-  heroCenter: { flex: 1, minWidth: 0, gap: 8 },
-  catBar: { gap: 8, paddingVertical: 2 },
+  root: { gap: 8, width: '100%', maxWidth: 960, alignSelf: 'center' },
+  topCompactHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  catBar: { gap: 6, paddingVertical: 2 },
   catPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -745,14 +789,64 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#DDD6FE',
-    paddingHorizontal: 13,
+    borderColor: '#DCFCE7',
+    paddingHorizontal: 11,
     paddingVertical: 6,
   },
-  catPillActive: { backgroundColor: '#7C3AED', borderColor: '#6D28D9' },
-  catIcon: { fontSize: 14 },
-  catTxt: { fontSize: 12.5, fontWeight: '800', color: '#1E293B' },
+  catPillActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
+  catIcon: { fontSize: 13.5 },
+  catTxt: { fontSize: 12, fontWeight: '800', color: '#1E293B' },
   catTxtActive: { color: '#FFFFFF' },
+  rhymeHeaderCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: radii.xl,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 8,
+  },
+  thumbWithBadge: { position: 'relative', width: 78, height: 64, borderRadius: 12, overflow: 'hidden' },
+  headerThumbImg: { width: '100%', height: '100%' },
+  thumbPlayBadge: {
+    position: 'absolute',
+    right: 4,
+    bottom: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbPlayTxt: { color: '#FFFFFF', fontSize: 9.5, fontWeight: '900' },
+  headerRhymeTitle: { flex: 1, fontSize: 15, fontWeight: '900', color: '#0F172A' },
+  favBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#FFF1F2',
+    borderWidth: 1.5,
+    borderColor: '#FECDD3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  favBtnActive: { backgroundColor: '#FB7185', borderColor: '#E11D48' },
+  favBtnTxt: { fontSize: 14 },
+  langToggleSegRef4: { flexDirection: 'row', gap: 6 },
+  langBtnRef4: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingVertical: 5,
+    alignItems: 'center',
+  },
+  langBtnRef4Active: { backgroundColor: '#16A34A', borderColor: '#15803D' },
+  langTxtRef4: { fontSize: 11.5, fontWeight: '900', color: '#1E293B' },
+  langTxtRef4Active: { color: '#FFFFFF' },
   rewardBanner: {
     backgroundColor: '#DCFCE7',
     borderColor: '#22C55E',
@@ -765,19 +859,19 @@ const styles = StyleSheet.create({
   vocalOkBanner: {
     backgroundColor: '#DCFCE7',
     borderRadius: radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  vocalOkTxt: { fontSize: 12.5, fontWeight: '800', color: '#14532D' },
+  vocalOkTxt: { fontSize: 12, fontWeight: '800', color: '#14532D' },
   melodyFallbackBanner: {
     backgroundColor: '#FFFBEB',
     borderColor: '#FCD34D',
     borderWidth: 1.5,
     borderRadius: radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  melodyFallbackTxt: { fontSize: 12, fontWeight: '800', color: '#78350F' },
+  melodyFallbackTxt: { fontSize: 11.5, fontWeight: '800', color: '#78350F', textAlign: 'center' },
   errBanner: {
     backgroundColor: '#FEF2F2',
     borderColor: '#FCA5A5',
@@ -786,125 +880,110 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   errTxt: { fontSize: 12.5, fontWeight: '800', color: '#B91C1C' },
-  stageRow: { flexDirection: 'row', alignItems: 'stretch', gap: 12 },
-  stageCol: { flexDirection: 'column' },
-  fullWidth: { width: '100%' },
-  leftListCard: {
-    width: 248,
-    backgroundColor: '#FEFCE8',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#FDE047',
-    padding: 10,
-    gap: 8,
-  },
-  langToggleSeg: { flexDirection: 'row', gap: 4, backgroundColor: '#FFFFFF', borderRadius: 999, padding: 3 },
-  langBtn: { flex: 1, borderRadius: 999, paddingVertical: 6, alignItems: 'center' },
-  langBtnActive: { backgroundColor: '#16A34A' },
-  langTxt: { fontSize: 11.5, fontWeight: '900', color: '#1E293B' },
-  langTxtActive: { color: '#FFFFFF' },
   rhymeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    padding: 6,
+    borderColor: '#DCFCE7',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    maxWidth: 184,
   },
   rhymeRowActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
-  rhymeMiniThumb: { width: 48, height: 38, borderRadius: 8 },
-  rhymeTitleTxt: { flex: 1, fontSize: 12.5, fontWeight: '900', color: '#0F172A' },
+  rhymeMiniThumb: { width: 36, height: 28, borderRadius: 7 },
+  rhymeTitleTxt: { flex: 1, fontSize: 11.5, fontWeight: '900', color: '#0F172A' },
   rhymeTitleActive: { color: '#FFFFFF' },
-  playBadge: { fontSize: 13, fontWeight: '900', color: '#14532D' },
+  playBadge: { fontSize: 12, fontWeight: '900', color: '#14532D' },
+  stageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  stageCol: { flexDirection: 'column' },
+  fullWidth: { width: '100%' },
   centerStageCard: {
-    flex: 1.35,
-    minWidth: 0,
-    backgroundColor: '#FFFFFF',
+    width: '100%',
+    backgroundColor: '#0F172A',
     borderRadius: radii.xl,
-    borderWidth: 4,
+    borderWidth: 3,
     borderColor: '#FFFFFF',
-    padding: 6,
+    overflow: 'hidden',
+  },
+  centerStageInner: { position: 'relative', width: '100%', height: 230, overflow: 'hidden' },
+  centerStageArt: { width: '100%', height: '100%' },
+  floatingStageMascot: { position: 'absolute', bottom: 6, left: 10 },
+  videoOverlayBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(15, 56, 30, 0.92)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  overlayIconBtn: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
+  overlayIconTxt: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  overlayTimeTxt: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+  singlePlayerPillBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#DCFCE7',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  pillIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  centerStageInner: { position: 'relative', width: '100%', height: 295, borderRadius: 18, overflow: 'hidden' },
-  centerStageArt: { width: '100%', height: '100%' },
-  floatingStageMascot: { position: 'absolute', bottom: 4, left: 10 },
+  pillIconBtnActive: { backgroundColor: '#DCFCE7', borderWidth: 1.5, borderColor: '#16A34A' },
+  pillIconTxt: { fontSize: 15, fontWeight: '900', color: '#0F172A' },
+  playPauseMainBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playPauseMainTxt: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
+  volDotsBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6 },
+  volDotsRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  vDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#CBD5E1' },
+  vDotOn: { backgroundColor: '#16A34A' },
   lyricsScrollCard: {
     flex: 1,
     minWidth: 220,
     backgroundColor: '#FEF9C3',
     borderRadius: radii.xl,
-    borderWidth: 3,
-    borderColor: '#FDE047',
-    padding: 12,
-    gap: 10,
-  },
-  lyricsHeading: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#581C87',
-    textAlign: 'center',
-    backgroundColor: '#FFFBEB',
-    borderRadius: 999,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-  },
-  lyricLineBox: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  lyricLineHighlighted: { backgroundColor: '#BBF7D0', borderColor: '#16A34A', borderWidth: 1.5 },
-  lyricLineTxt: { fontSize: 14.5, lineHeight: 22, fontWeight: '800', color: '#334155' },
-  lyricLineTxtActive: { color: '#14532D', fontWeight: '900' },
-  playerBar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: radii.xl,
     borderWidth: 2,
     borderColor: '#BBF7D0',
     padding: 10,
+    gap: 8,
   },
-  singAlongBtn: {
+  lyricsHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  lyricsTagPill: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  lyricsTagTxt: { fontSize: 12.5, fontWeight: '900', color: '#14532D' },
+  singAlongMiniBtn: {
     backgroundColor: '#E2E8F0',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  singAlongBtnActive: { backgroundColor: '#7C3AED' },
-  singAlongTxt: { fontSize: 13, fontWeight: '900', color: '#FFFFFF' },
-  transportBtns: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  circleTransportBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 999,
-    backgroundColor: '#16A34A',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  circleTransportTxt: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
-  playPauseMainBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 999,
-    backgroundColor: '#15803D',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playPauseMainTxt: { color: '#FFFFFF', fontSize: 18, fontWeight: '900' },
-  seekSection: { flex: 1, minWidth: 160, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  timeTxt: { fontSize: 12.5, fontWeight: '900', color: '#0F172A' },
-  volAndLoopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  miniIconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 999,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loopBtnActive: { backgroundColor: '#DCFCE7', borderWidth: 1.5, borderColor: '#16A34A' },
-  miniIconTxt: { fontSize: 14 },
+  singAlongMiniBtnActive: { backgroundColor: '#7C3AED' },
+  singAlongMiniTxt: { fontSize: 11, fontWeight: '900', color: '#FFFFFF' },
+  lyricLineBox: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
+  lyricLineHighlighted: { backgroundColor: '#FEF08A', borderColor: '#16A34A', borderWidth: 1.5 },
+  lyricLineTxt: { fontSize: 14, lineHeight: 21, fontWeight: '800', color: '#334155', textAlign: 'center' },
+  lyricLineTxtActive: { color: '#14532D', fontWeight: '900' },
 });

@@ -32,6 +32,7 @@ interface StorySummary {
   cover_key: string;
   cover_image_url?: string | null;
   video_url?: string | null;
+  has_real_cartoon_video?: boolean;
   subtitles_vtt?: string | null;
   moral_en: string;
   moral_ta: string;
@@ -80,6 +81,13 @@ function parseVttSeconds(ts: string): number {
   const m = ts.trim().match(/(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})/);
   if (!m) return 0;
   return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+}
+
+function fmtStoryTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m < 10 ? '0' : ''}${m}:${rem < 10 ? '0' : ''}${rem}`;
 }
 
 interface ParsedStoryCue {
@@ -584,39 +592,14 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 
   return (
     <View style={styles.root}>
-      {/* HEADER WOODEN BANNER + READING LEO */}
-      <View style={[styles.heroRow, !isDesktop && styles.heroCol]}>
-        <FunZoneMascot activity="reading" size={isCompact ? 76 : 96} />
-        <View style={styles.heroMid}>
+      {/* COMPACT HEADER MATCHING REFERENCE IMAGE 3 */}
+      <View style={styles.topCompactHeader}>
+        <FunZoneMascot activity="reading" size={isCompact ? 48 : 62} />
+        <View style={{ flex: 1, minWidth: 0 }}>
           <WoodenTitleBoard
-            title={t('Dino Storytelling', 'டைனோ கதை நேரம்')}
-            subtitle={t('Watch Cartoon • Learn Moral • Take 5-Q Quiz', 'கார்ட்டூன் பார் • நீதி கற்று • 5 கேள்வி வினாடி வினா')}
-            compact={isCompact}
+            title={`📖 ${t('Storytelling', 'கதை நேரம்')}`}
+            compact
           />
-          <View style={styles.topActionStrip}>
-            <View style={styles.langPick}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  stopNarration();
-                  setStoryLang('en');
-                }}
-                style={[styles.langBtn, storyLang === 'en' && styles.langBtnActive]}
-              >
-                <Text style={[styles.langTxt, storyLang === 'en' && styles.langTxtActive]}>EN</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  stopNarration();
-                  setStoryLang('ta');
-                }}
-                style={[styles.langBtn, storyLang === 'ta' && styles.langBtnActive]}
-              >
-                <Text style={[styles.langTxt, storyLang === 'ta' && styles.langTxtActive]}>தமிழ்</Text>
-              </Pressable>
-            </View>
-          </View>
         </View>
       </View>
 
@@ -830,375 +813,324 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
           ) : currentStory && currentPage ? (
             (() => {
               const useCustomVideo =
-                Boolean(currentStory.video_url) &&
-                !String(currentStory.video_url).includes('/media/story_cartoon/') &&
-                !String(currentStory.video_url).includes('/media/cartoon/') &&
+                Boolean(currentStory.has_real_cartoon_video && currentStory.video_url) &&
                 !customVideoFailed &&
-                storyLang === 'en' &&
                 Platform.OS === 'web';
-              const totalTimelineSteps = Math.max(1, pages.length);
-              const overallProgressPct = Math.min(
-                100,
-                Math.round(((pageIdx + sceneProgressPct / 100) / totalTimelineSteps) * 100)
+              const totalScenes = Math.max(1, pages.length);
+              const totalApproxSec = totalScenes * Math.max(5, Math.round(sceneDurSec || 6));
+              const curApproxSec = pageIdx * Math.max(5, Math.round(sceneDurSec || 6)) + Math.round(sceneElapsedSec);
+              const displayTimeSec = useCustomVideo ? videoTimeSec : curApproxSec;
+              const displayDurSec = useCustomVideo ? Math.max(1, videoDurSec || totalApproxSec) : totalApproxSec;
+              const activeSubTxt =
+                useCustomVideo && activeVttCue
+                  ? storyLang === 'ta'
+                    ? activeVttCue.ta
+                    : activeVttCue.en
+                  : pageText;
+              const isQuizUnlocked = Boolean(
+                watchCompleted || currentStory.read_completed || currentStory.quiz_completed
               );
               const sceneImgUri = currentPage.illustration_image_url
                 ? `${apiUrl}${currentPage.illustration_image_url}`
                 : getStorySceneUri(currentPage.illustration_key);
 
               return (
-                <View
-                  ref={theaterHostRef}
-                  style={{
-                    backgroundColor: '#0F172A',
-                    borderRadius: 20,
-                    overflow: 'hidden',
-                    borderWidth: 2,
-                    borderColor: '#22C55E',
-                    padding: isCompact ? 10 : 14,
-                    gap: 10,
-                  }}
-                >
-                  {/* TITLE + SCENE COUNTER HEADER */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                    <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: isCompact ? 15 : 17 }}>
+                <View ref={theaterHostRef} style={styles.cinemaCard}>
+                  {/* STORY TITLE PILL MATCHING REFERENCE IMAGE 3 */}
+                  <View style={styles.storyTitleBanner}>
+                    <Text numberOfLines={2} style={styles.storyTitleBannerTxt}>
                       🎬 {storyLang === 'ta' ? currentStory.title_ta : currentStory.title_en}
                     </Text>
-                    <View style={{ backgroundColor: '#1E293B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: '#334155' }}>
-                      <Text style={{ color: '#86EFAC', fontSize: 11.5, fontWeight: '900' }}>
-                        {t(`Scene ${pageIdx + 1} / ${pages.length}`, `காட்சி ${pageIdx + 1} / ${pages.length}`)}
-                      </Text>
-                    </View>
                   </View>
 
-                  {useCustomVideo ? (
-                    <video
-                      ref={videoElRef}
-                      src={currentStory.video_url!.startsWith('http') ? currentStory.video_url! : `${apiUrl}${currentStory.video_url}`}
-                      controls
-                      preload="auto"
-                      playsInline
-                      onError={() => setCustomVideoFailed(true)}
-                      onLoadedMetadata={() => {
-                        const v = videoElRef.current;
-                        if (v) {
-                          v.volume = volume;
-                          if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
-                        }
+                  {/* HONEST CARTOON VIDEO AVAILABILITY NOTICE */}
+                  {!currentStory.has_real_cartoon_video ? (
+                    <View style={styles.pendingMediaNotice}>
+                      <Text style={styles.pendingMediaTxt}>
+                        ⏳{' '}
+                        {t(
+                          'Studio cartoon MP4 is pending upload — playing interactive story scenes with narration.',
+                          'கார்ட்டூன் வீடியோ பதிவேற்றம் நிலுவையில் உள்ளது — கதை காட்சிகளும் குரல் ஒலியும் இயக்கப்படுகின்றன.'
+                        )}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {/* PROMINENT ENGLISH / TAMIL SWITCH MATCHING REF 3 */}
+                  <View style={styles.langToggleRowRef3}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        stopNarration();
+                        setStoryLang('en');
                       }}
-                      onPlay={() => setVideoPlaying(true)}
-                      onPause={() => setVideoPlaying(false)}
-                      onTimeUpdate={() => {
-                        const v = videoElRef.current;
-                        if (v) {
-                          setVideoTimeSec(v.currentTime);
-                          if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
-                        }
-                      }}
-                      onEnded={() => {
-                        setVideoPlaying(false);
-                        setWatchCompleted(true);
-                        void persistProgress(pages.length, true);
-                      }}
-                      style={{ width: '100%', maxHeight: 340, borderRadius: 12, backgroundColor: '#020617' }}
-                    />
-                  ) : (
-                    /* CONTINUOUS ANIMATED CARTOON STAGE (Mobile + Desktop + Vercel Safe!) */
-                    <View
-                      style={{
-                        width: '100%',
-                        minHeight: isCompact ? 220 : 290,
-                        borderRadius: 16,
-                        overflow: 'hidden',
-                        backgroundColor: '#BAE6FD',
-                        borderWidth: 2,
-                        borderColor: '#38BDF8',
-                        position: 'relative',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        padding: 12,
-                      }}
+                      style={[styles.langBtnRef3, storyLang === 'en' && styles.langBtnRef3Active]}
                     >
-                      {/* Animated sky clouds & golden sun */}
-                      <Animated.View
-                        style={{
-                          position: 'absolute',
-                          top: 12,
-                          left: 24,
-                          transform: [
-                            { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, 42] }) },
-                          ],
-                          opacity: 0.9,
-                        }}
-                      >
-                        <Text style={{ fontSize: 28 }}>☁️</Text>
-                      </Animated.View>
-                      <Animated.View
-                        style={{
-                          position: 'absolute',
-                          top: 16,
-                          right: 26,
-                          transform: [
-                            { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -34] }) },
-                          ],
-                        }}
-                      >
-                        <Text style={{ fontSize: 24 }}>☀️</Text>
-                      </Animated.View>
+                      <Text style={[styles.langTxtRef3, storyLang === 'en' && styles.langTxtRef3Active]}>
+                        🇬🇧 English
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        stopNarration();
+                        setStoryLang('ta');
+                      }}
+                      style={[styles.langBtnRef3, storyLang === 'ta' && styles.langBtnRef3Active]}
+                    >
+                      <Text style={[styles.langTxtRef3, storyLang === 'ta' && styles.langTxtRef3Active]}>
+                        அ தமிழ்
+                      </Text>
+                    </Pressable>
+                  </View>
 
-                      {/* Lush green ground horizon */}
-                      <View
-                        style={{
-                          position: 'absolute',
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          height: '28%',
-                          backgroundColor: '#4ADE80',
-                          borderTopWidth: 3,
-                          borderTopColor: '#16A34A',
+                  {/* CARTOON PLAYER FRAME WITH DARK-GREEN TRANSLUCENT OVERLAY BAR */}
+                  <View style={styles.videoViewportFrame}>
+                    {useCustomVideo ? (
+                      <video
+                        ref={videoElRef}
+                        src={currentStory.video_url!.startsWith('http') ? currentStory.video_url! : `${apiUrl}${currentStory.video_url}`}
+                        preload="auto"
+                        playsInline
+                        onError={() => setCustomVideoFailed(true)}
+                        onLoadedMetadata={() => {
+                          const v = videoElRef.current;
+                          if (v) {
+                            v.volume = volume;
+                            if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
+                          }
                         }}
+                        onPlay={() => setVideoPlaying(true)}
+                        onPause={() => setVideoPlaying(false)}
+                        onTimeUpdate={() => {
+                          const v = videoElRef.current;
+                          if (v) {
+                            setVideoTimeSec(v.currentTime);
+                            if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
+                          }
+                        }}
+                        onEnded={() => {
+                          setVideoPlaying(false);
+                          setWatchCompleted(true);
+                          void persistProgress(pages.length, true);
+                        }}
+                        style={{ width: '100%', maxHeight: 340, display: 'block', backgroundColor: '#020617' }}
                       />
-
-                      {/* Scene illustration + live bobbing Leo mascot */}
-                      <Animated.View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 10,
-                          width: '100%',
-                          opacity: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
-                          transform: [
-                            {
-                              scale: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }),
-                            },
-                            {
-                              translateY: cartoonBob.interpolate({
-                                inputRange: [0, 1],
-                                outputRange: [0, isPlaying ? -6 : -2],
-                              }),
-                            },
-                          ],
-                        }}
-                      >
-                        <Image
-                          source={{ uri: sceneImgUri }}
+                    ) : (
+                      <View style={styles.animatedSceneBox}>
+                        <Animated.View
                           style={{
-                            width: isCompact ? 180 : 250,
-                            height: isCompact ? 150 : 200,
-                            borderRadius: 14,
+                            position: 'absolute',
+                            top: 10,
+                            left: 20,
+                            transform: [
+                              { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, 36] }) },
+                            ],
                           }}
-                          resizeMode="contain"
+                        >
+                          <Text style={{ fontSize: 26 }}>☁️</Text>
+                        </Animated.View>
+                        <Animated.View
+                          style={{
+                            position: 'absolute',
+                            top: 12,
+                            right: 22,
+                            transform: [
+                              { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -28] }) },
+                            ],
+                          }}
+                        >
+                          <Text style={{ fontSize: 22 }}>☀️</Text>
+                        </Animated.View>
+                        <View
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: '26%',
+                            backgroundColor: '#4ADE80',
+                            borderTopWidth: 2,
+                            borderTopColor: '#16A34A',
+                          }}
                         />
                         <Animated.View
                           style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 10,
+                            width: '100%',
+                            paddingBottom: 30,
+                            opacity: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
                             transform: [
                               {
                                 translateY: cartoonBob.interpolate({
                                   inputRange: [0, 1],
-                                  outputRange: [0, isPlaying ? 5 : 1],
+                                  outputRange: [0, isPlaying ? -5 : -1],
                                 }),
                               },
                             ],
                           }}
                         >
-                          <FunZoneMascot activity="reading" size={isCompact ? 76 : 104} />
+                          <Image
+                            source={{ uri: sceneImgUri }}
+                            style={{ width: isCompact ? 176 : 240, height: isCompact ? 140 : 190, borderRadius: 12 }}
+                            resizeMode="contain"
+                          />
+                          <FunZoneMascot activity="reading" size={isCompact ? 70 : 94} />
                         </Animated.View>
-                      </Animated.View>
+                        {!isPlaying && !isQuizUnlocked ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={handlePlayCartoon}
+                            style={styles.centerPlayOverlayBtn}
+                          >
+                            <Text style={styles.centerPlayOverlayTxt}>
+                              ▶ {isPaused ? t('Resume Story', 'தொடர்க') : t('Play Story', 'கதை இயக்கு')}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    )}
 
-                      {/* Overlay Play CTA when paused/idle at start */}
-                      {!isPlaying && !watchCompleted ? (
+                    {/* BOTTOM DARK-GREEN TRANSLUCENT SCRUBBER BAR MATCHING REF 3 */}
+                    <View style={styles.videoScrubberBar}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          useCustomVideo
+                            ? videoPlaying
+                              ? 'Pause'
+                              : 'Play'
+                            : isPlaying
+                              ? 'Pause'
+                              : 'Play'
+                        }
+                        onPress={() => {
+                          if (useCustomVideo && videoElRef.current) {
+                            const v = videoElRef.current;
+                            if (v.paused) void v.play().catch(() => {});
+                            else v.pause();
+                          } else {
+                            if (isPlaying) handlePauseCartoon();
+                            else handlePlayCartoon();
+                          }
+                        }}
+                        style={styles.scrubberIconBtn}
+                      >
+                        <Text style={styles.scrubberIconTxt}>
+                          {(useCustomVideo ? videoPlaying : isPlaying) ? '⏸' : '▶'}
+                        </Text>
+                      </Pressable>
+
+                      <Text style={styles.scrubberTimeTxt}>
+                        {fmtStoryTime(displayTimeSec)} / {fmtStoryTime(displayDurSec)}
+                      </Text>
+
+                      {Platform.OS === 'web' ? (
+                        <input
+                          type="range"
+                          aria-label="Seek story"
+                          min={0}
+                          max={useCustomVideo ? Math.max(1, Math.round(videoDurSec || 24)) : Math.max(1, pages.length - 1)}
+                          value={
+                            useCustomVideo
+                              ? Math.min(Math.round(videoDurSec || 24), Math.round(videoTimeSec))
+                              : pageIdx
+                          }
+                          onChange={(e: any) => {
+                            const nxt = Number(e.target.value);
+                            if (useCustomVideo && videoElRef.current) {
+                              setVideoTimeSec(nxt);
+                              videoElRef.current.currentTime = nxt;
+                            } else {
+                              void handlePlaySceneAt(nxt);
+                            }
+                          }}
+                          style={{ flex: 1, minWidth: 70, accentColor: '#84CC16', cursor: 'pointer' }}
+                        />
+                      ) : null}
+
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setVolume((v) => (v > 0.2 ? 0.0 : 1.0))}
+                        style={styles.scrubberIconBtn}
+                      >
+                        <Text style={styles.scrubberIconTxt}>{volume > 0 ? '🔊' : '🔇'}</Text>
+                      </Pressable>
+
+                      {Platform.OS === 'web' ? (
                         <Pressable
                           accessibilityRole="button"
-                          onPress={handlePlayCartoon}
-                          style={{
-                            position: 'absolute',
-                            backgroundColor: 'rgba(22, 163, 74, 0.92)',
-                            paddingHorizontal: 20,
-                            paddingVertical: 11,
-                            borderRadius: 999,
-                            borderWidth: 2,
-                            borderColor: '#FFFFFF',
-                          }}
+                          onPress={handleToggleFullscreen}
+                          style={styles.scrubberIconBtn}
                         >
-                          <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 14 }}>
-                            ▶ {isPaused ? t('Resume Cartoon', 'தொடரவும்') : t('Play Cartoon', 'கதை இயக்கு')}
-                          </Text>
+                          <Text style={styles.scrubberIconTxt}>{isFullscreen ? '🗗' : '⛶'}</Text>
                         </Pressable>
                       ) : null}
                     </View>
-                  )}
-
-                  {/* SYNCHRONIZED SUBTITLE CAPTIONS (STRICT EN / TA SEPARATION) */}
-                  <View
-                    style={{
-                      backgroundColor: 'rgba(30, 41, 59, 0.95)',
-                      borderRadius: 12,
-                      paddingHorizontal: 14,
-                      paddingVertical: 10,
-                      borderWidth: 1,
-                      borderColor: '#334155',
-                    }}
-                  >
-                    <Text style={{ color: '#FEF08A', textAlign: 'center', fontWeight: '800', fontSize: isCompact ? 13.5 : 15, lineHeight: 22 }}>
-                      {pageText}
-                    </Text>
                   </View>
 
-                  {/* CONTINUOUS TIMELINE & CARTOON CONTROLS (Play/Pause, Replay, Speed, Seek, Volume, Fullscreen) */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    {useCustomVideo ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                          const v = videoElRef.current;
-                          if (!v) return;
-                          if (v.paused) void v.play().catch(() => {});
-                          else v.pause();
-                        }}
-                        style={{ backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 12.5 }}>
-                          {videoPlaying ? `⏸ ${t('Pause', 'நிறுத்து')}` : `▶ ${t('Play', 'இயக்கு')}`}
-                        </Text>
-                      </Pressable>
-                    ) : (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => (isPlaying ? handlePauseCartoon() : handlePlayCartoon())}
-                        style={{ backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 12.5 }}>
-                          {isPlaying ? `⏸ ${t('Pause', 'நிறுத்து')}` : `▶ ${t('Play', 'இயக்கு')}`}
-                        </Text>
-                      </Pressable>
-                    )}
-
+                  {/* SYNCHRONIZED SUBTITLE CARD WITH < > ARROWS MATCHING REF 3 */}
+                  <View style={styles.subtitlePillRow}>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => {
-                        if (useCustomVideo && videoElRef.current) {
-                          videoElRef.current.currentTime = 0;
-                          setVideoTimeSec(0);
-                          void videoElRef.current.play().catch(() => {});
-                        } else {
-                          handleReplayCartoon();
-                        }
-                      }}
-                      style={{ backgroundColor: '#334155', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 }}
+                      disabled={pageIdx <= 0}
+                      onPress={() => void handlePlaySceneAt(Math.max(0, pageIdx - 1))}
+                      style={[styles.subArrowBtn, pageIdx <= 0 && { opacity: 0.4 }]}
                     >
-                      <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
-                        ↻ {t('Replay', 'மீண்டும்')}
-                      </Text>
+                      <Text style={styles.subArrowTxt}>‹</Text>
                     </Pressable>
-
-                    {!useCustomVideo ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                          const nxt = speedMode === 'normal' ? 'slow' : 'normal';
-                          setSpeedMode(nxt);
-                          if (isPlaying) void handlePlaySceneAt(pageIdx, nxt);
-                        }}
-                        style={{ backgroundColor: '#1E293B', borderWidth: 1, borderColor: '#475569', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7 }}
-                      >
-                        <Text style={{ color: '#E2E8F0', fontWeight: '800', fontSize: 12 }}>
-                          {speedMode === 'slow' ? `🐢 ${t('Slow', 'மெதுவாக')}` : `🎚️ ${t('Normal', 'இயல்பு')}`}
-                        </Text>
-                      </Pressable>
-                    ) : null}
-
-                    {Platform.OS === 'web' ? (
-                      <input
-                        type="range"
-                        aria-label="Seek story cartoon"
-                        min={0}
-                        max={useCustomVideo ? Math.max(1, Math.round(videoDurSec || 24)) : Math.max(1, pages.length - 1)}
-                        value={
-                          useCustomVideo
-                            ? Math.min(Math.round(videoDurSec || 24), Math.round(videoTimeSec))
-                            : pageIdx
-                        }
-                        onChange={(e: any) => {
-                          const nxt = Number(e.target.value);
-                          if (useCustomVideo && videoElRef.current) {
-                            setVideoTimeSec(nxt);
-                            videoElRef.current.currentTime = nxt;
-                          } else {
-                            void handlePlaySceneAt(nxt);
-                          }
-                        }}
-                        style={{ flex: 1, minWidth: 90, accentColor: '#22C55E', cursor: 'pointer' }}
-                      />
-                    ) : null}
-
+                    <Text style={styles.subtitleCenterTxt}>{activeSubTxt}</Text>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setVolume((v) => (v > 0.2 ? 0.0 : 1.0))}
-                      style={{ backgroundColor: '#1E293B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 }}
+                      disabled={pageIdx >= pages.length - 1}
+                      onPress={() => void handlePlaySceneAt(Math.min(pages.length - 1, pageIdx + 1))}
+                      style={[styles.subArrowBtn, pageIdx >= pages.length - 1 && { opacity: 0.4 }]}
                     >
-                      <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
-                        {volume > 0 ? '🔊' : '🔇'}
-                      </Text>
+                      <Text style={styles.subArrowTxt}>›</Text>
                     </Pressable>
-
-                    {Platform.OS === 'web' ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={handleToggleFullscreen}
-                        style={{ backgroundColor: '#1E293B', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 7 }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 12 }}>
-                          {isFullscreen ? '🗗' : '⛶'}
-                        </Text>
-                      </Pressable>
-                    ) : null}
                   </View>
 
-                  {/* PROGRESS BAR */}
-                  <View style={{ height: 6, borderRadius: 999, backgroundColor: '#1E293B', overflow: 'hidden' }}>
-                    <View style={{ width: `${useCustomVideo && videoDurSec > 0 ? Math.round((videoTimeSec / videoDurSec) * 100) : overallProgressPct}%`, height: '100%', backgroundColor: '#22C55E' }} />
-                  </View>
-
-                  {/* MORAL OF THE STORY & 5-QUESTION QUIZ LAUNCH */}
-                  <View
-                    style={{
-                      backgroundColor: watchCompleted ? '#FEF9C3' : '#1E293B',
-                      borderRadius: 14,
-                      borderWidth: 1.5,
-                      borderColor: watchCompleted ? '#FACC15' : '#334155',
-                      padding: 12,
-                      gap: 10,
-                    }}
-                  >
-                    <Text style={{ color: watchCompleted ? '#78350F' : '#FDE047', fontWeight: '900', fontSize: 13.5 }}>
-                      ⭐ {t('Moral of the Story:', 'கதையின் நீதி:')}{' '}
-                      {storyLang === 'ta' ? currentStory.moral_ta : currentStory.moral_en}
-                    </Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
-                      <Text style={{ color: watchCompleted ? '#166534' : '#94A3B8', fontSize: 12, fontWeight: '800', flex: 1, minWidth: 160 }}>
-                        {watchCompleted
-                          ? t('Story complete! Take the 5-question quiz to earn XP & Dino Coins.', 'கதை முடிந்தது! XP & நாணயங்கள் பெற 5 கேள்வி வினாடி வினாவைச் செய்யுங்கள்.')
-                          : t(`Watch through scene ${pages.length} to unlock completion, or take the quiz anytime:`, `அனைத்து காட்சிகளையும் பார்த்து முடியுங்கள் அல்லது வினாடி வினாவைத் தொடங்குங்கள்:`)}
+                  {/* GATED MORAL OF THE STORY & START QUIZ BUTTON MATCHING REF 3 */}
+                  <View style={[styles.moralBannerCard, !isQuizUnlocked && styles.moralBannerLocked]}>
+                    <View style={styles.moralHeaderBadge}>
+                      <Text style={styles.moralHeaderBadgeTxt}>
+                        🎯 {t('Moral of the Story', 'கதையின் நீதி')}
                       </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                          stopNarration();
-                          setQuizOpen(true);
-                          setQIdx(0);
-                          setSelectedAns([]);
-                          setQuizFeedback(null);
-                          setQuizResult(null);
-                        }}
-                        style={styles.storyQuizBtn}
-                      >
-                        <Text style={styles.storyQuizTxt}>
-                          📝 {t(`Start ${quizQuestions.length}-Q Quiz`, `${quizQuestions.length} கேள்வி வினாடி வினா`)}
-                        </Text>
-                      </Pressable>
                     </View>
+                    <Text style={styles.moralBodyTxt}>
+                      {isQuizUnlocked
+                        ? storyLang === 'ta'
+                          ? currentStory.moral_ta
+                          : currentStory.moral_en
+                        : t(
+                            `🔒 Watch all ${pages.length} scenes cleanly to the end to unlock the Moral and 5-Question Quiz.`,
+                            `🔒 கதையின் நீதியையும் 5 கேள்வி வினாடி வினாவையும் திறக்க ${pages.length} காட்சிகளையும் முழுமையாகப் பாருங்கள்.`
+                          )}
+                    </Text>
                   </View>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!isQuizUnlocked}
+                    onPress={() => {
+                      stopNarration();
+                      setQuizOpen(true);
+                      setQIdx(0);
+                      setSelectedAns([]);
+                      setQuizFeedback(null);
+                      setQuizResult(null);
+                    }}
+                    style={[styles.purpleStartQuizBtn, !isQuizUnlocked && styles.purpleStartQuizLocked]}
+                  >
+                    <Text style={styles.purpleStartQuizTxt}>
+                      {isQuizUnlocked
+                        ? `📋 ${t(`Start Quiz (${quizQuestions.length} Questions)`, `வினாடி வினா தொடங்கு (${quizQuestions.length} கேள்விகள்)`)} ›`
+                        : `🔒 ${t('Finish Story to Unlock Quiz', 'கதையை முடித்த பின் வினாடி வினா திறக்கும்')}`}
+                    </Text>
+                  </Pressable>
                 </View>
               );
             })()
@@ -1210,22 +1142,160 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 12, width: '100%' },
-  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroCol: { flexDirection: 'column' },
-  heroMid: { flex: 1, alignItems: 'center', gap: 8, minWidth: 0 },
-  topActionStrip: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 10 },
-  modeSeg: { flexDirection: 'row', gap: 6, backgroundColor: '#FFFFFF', borderRadius: 999, padding: 4 },
-  segBtn: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6 },
-  segBtnActive: { backgroundColor: '#16A34A' },
-  segBtnPurple: { backgroundColor: '#7C3AED' },
-  segTxt: { fontSize: 13, fontWeight: '800', color: '#334155' },
-  segTxtActive: { color: '#FFFFFF' },
-  langPick: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderRadius: 999, padding: 3, borderWidth: 1.5, borderColor: '#BBF7D0' },
-  langBtn: { borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
-  langBtnActive: { backgroundColor: '#16A34A' },
-  langTxt: { fontSize: 12, fontWeight: '900', color: '#1E293B' },
-  langTxtActive: { color: '#FFFFFF' },
+  root: { gap: 8, width: '100%', maxWidth: 960, alignSelf: 'center' },
+  topCompactHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cinemaCard: {
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: radii.xl,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 10,
+    gap: 8,
+  },
+  storyTitleBanner: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  storyTitleBannerTxt: { fontSize: 15.5, fontWeight: '900', color: '#14532D', textAlign: 'center' },
+  pendingMediaNotice: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  pendingMediaTxt: { fontSize: 11.5, fontWeight: '800', color: '#92400E', textAlign: 'center' },
+  langToggleRowRef3: {
+    flexDirection: 'row',
+    gap: 8,
+    width: '100%',
+  },
+  langBtnRef3: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  langBtnRef3Active: { backgroundColor: '#16A34A', borderColor: '#15803D' },
+  langTxtRef3: { fontSize: 13, fontWeight: '900', color: '#1E293B' },
+  langTxtRef3Active: { color: '#FFFFFF' },
+  videoViewportFrame: {
+    width: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 2.5,
+    borderColor: '#4ADE80',
+    backgroundColor: '#0F172A',
+    position: 'relative',
+  },
+  animatedSceneBox: {
+    width: '100%',
+    minHeight: 230,
+    backgroundColor: '#BAE6FD',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 10,
+    position: 'relative',
+  },
+  centerPlayOverlayBtn: {
+    position: 'absolute',
+    backgroundColor: 'rgba(22, 163, 74, 0.94)',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  centerPlayOverlayTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 14 },
+  videoScrubberBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(15, 56, 30, 0.9)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  scrubberIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrubberIconTxt: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  scrubberTimeTxt: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+  subtitlePillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F0FDF4',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 8,
+    paddingVertical: 8,
+  },
+  subArrowBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subArrowTxt: { fontSize: 18, fontWeight: '900', color: '#334155', lineHeight: 20 },
+  subtitleCenterTxt: {
+    flex: 1,
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  moralBannerCard: {
+    backgroundColor: '#FEF9C3',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#FACC15',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
+    alignItems: 'center',
+  },
+  moralBannerLocked: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+  },
+  moralHeaderBadge: {
+    backgroundColor: '#15803D',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+  },
+  moralHeaderBadgeTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  moralBodyTxt: { fontSize: 13.5, fontWeight: '900', color: '#1E293B', textAlign: 'center' },
+  purpleStartQuizBtn: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 999,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  purpleStartQuizLocked: {
+    backgroundColor: '#64748B',
+    opacity: 0.7,
+  },
+  purpleStartQuizTxt: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '900' },
   catBar: { gap: 8, paddingVertical: 2 },
   catPill: {
     flexDirection: 'row',

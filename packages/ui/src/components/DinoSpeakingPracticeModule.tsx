@@ -257,9 +257,17 @@ export function DinoSpeakingPracticeModule({
       setRecordSeconds(0);
       return;
     }
-    const id = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+    const id = setInterval(() => {
+      setRecordSeconds((s) => {
+        if (s + 1 >= 60) {
+          stopRecordingAndAudio();
+          return 60;
+        }
+        return s + 1;
+      });
+    }, 1000);
     return () => clearInterval(id);
-  }, [isRecording]);
+  }, [isRecording, stopRecordingAndAudio]);
 
   useEffect(() => {
     return () => {
@@ -874,33 +882,55 @@ export function DinoSpeakingPracticeModule({
   }
 
   const canSubmitCurrent = currentText.trim().length > 0;
-  const fmtRecTime = `0:${recordSeconds < 10 ? '0' : ''}${recordSeconds}`;
+  const fmtRecTime = `00:${recordSeconds < 10 ? '0' : ''}${recordSeconds} / 01:00`;
 
   // DEDICATED COMPACT MOBILE 3-SCREEN FLOW MATCHING REFERENCE SCREEN 2
   if (!isDesktop) {
     return (
       <View style={styles.mobilePageWrap}>
-        {/* Single Compact Title Strip with Corner Mascot */}
-        <View style={styles.mobileTitleBannerRow}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={styles.mobileModuleTitle}>
-              🎙️ {t('Speaking Practice', 'பேச்சுப் பயிற்சி')}
-            </Text>
-            {mobileStep === 'rounds' ? (
-              <Text numberOfLines={1} style={styles.mobileModuleSub}>
-                ✅ {completedRoundsCount}/{rounds.length} {t('Rounds', 'சுற்றுகள்')} • ⭐ {(student?.totalXp ?? 0).toLocaleString()} XP • 🪙 {student?.coinsBalance ?? 0}
+        {mobileStep === 'rounds' ? (
+          <View style={styles.mobileTitleBannerRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={styles.mobileModuleTitle}>
+                🎙️ {t('Speaking Practice', 'பேச்சுப் பயிற்சி')}
               </Text>
-            ) : null}
+              <Text numberOfLines={1} style={styles.mobileModuleSub}>
+                ✅ {completedRoundsCount}/{rounds.length} {t('Rounds', 'சுற்றுகள்')} • {t('Account:', 'மொத்தம்:')} {(student?.totalXp ?? 0).toLocaleString()} XP • 🪙 {student?.coinsBalance ?? 0}
+              </Text>
+            </View>
+            <View style={{ flexShrink: 0 }}>
+              <TalkingDinoAvatar
+                size="xs"
+                accessories={equippedAccessories}
+                showControls={false}
+                showSpeechBubble={false}
+              />
+            </View>
           </View>
-          <View style={{ flexShrink: 0 }}>
-            <TalkingDinoAvatar
-              size="xs"
-              accessories={equippedAccessories}
-              showControls={false}
-              showSpeechBubble={false}
-            />
+        ) : (
+          <View style={styles.mobileGreenHeaderBar}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                stopRecordingAndAudio();
+                setMobileStep('rounds');
+              }}
+              style={({ pressed }) => [styles.mobileHeaderBackRow, pressed && styles.pressedBtn]}
+            >
+              <Text style={styles.mobileHeaderBackArrow}>←</Text>
+              <Text numberOfLines={1} style={styles.mobileHeaderTitle}>
+                {t('Speaking Practice', 'பேச்சுப் பயிற்சி')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAllRoundsOpen(true)}
+              style={styles.mobileHeaderTrophyPill}
+            >
+              <Text style={styles.mobileHeaderTrophyTxt}>🏆</Text>
+            </Pressable>
           </View>
-        </View>
+        )}
 
         {error ? (
           <View style={styles.errorBanner}>
@@ -970,122 +1000,117 @@ export function DinoSpeakingPracticeModule({
           </View>
         ) : activeRound && currentEx ? (
           <View style={styles.mobileActivityCard}>
-            <View style={styles.mobileRoundBar}>
-              <Text numberOfLines={1} style={styles.mobileRoundBarTitle}>
-                {cleanRoundLabel(activeRound.title)}
-              </Text>
-              <Text style={styles.mobileRoundBarCounter}>
-                Q {safeQIdx + 1} / {totalQ}
-              </Text>
+            {/* Top Round + Q Counter + Validated Progress Bar */}
+            <View style={styles.refRoundHeaderCol}>
+              <View style={styles.refRoundMetaRow}>
+                <Text numberOfLines={1} style={styles.refRoundTitleDark}>
+                  {cleanRoundLabel(activeRound.title)}
+                </Text>
+                <Text style={styles.refQCounterDark}>
+                  Q {safeQIdx + 1}/{totalQ}
+                </Text>
+              </View>
+              <View style={styles.refProgRow}>
+                <View style={[styles.progressTrack, { flex: 1 }]}>
+                  <View style={[styles.progressFill, { width: `${sessionProgressPct}%` }]} />
+                </View>
+                <Text style={styles.refProgPctTxt}>
+                  {checkedCount}/{totalQ} ({sessionProgressPct}%)
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.promptBoxCream}>
-              {currentEx.topic ? (
-                <Text style={styles.topicMiniLabel}>{currentEx.topic}</Text>
-              ) : null}
-              <Text style={styles.promptMainTxt}>{currentEx.prompt}</Text>
-              {currentEx.instruction ? (
-                <Text style={styles.instructionLine}>📋 {currentEx.instruction}</Text>
-              ) : null}
-
-              {currentEx.example_sentence ? (
-                <View style={styles.examplePill}>
-                  <Text style={styles.exampleTitle}>
-                    {t('Example:', 'உதாரணம்:')} "{currentEx.example_sentence}"
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-                    {isSpeechSynthesisSupported() ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() =>
-                          speakText(currentEx.example_sentence || '', {
-                            rate: 0.9,
-                            ignoreMute: true,
-                          })
-                        }
-                        style={({ pressed }) => [styles.hearExampleBtn, pressed && styles.pressedBtn]}
-                      >
-                        <Text style={styles.hearExampleTxt}>🔊 {t('Listen', 'கேள்')}</Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => setShowHint((h) => !h)}
-                      style={({ pressed }) => [styles.hintChipBtn, pressed && styles.pressedBtn]}
-                    >
-                      <Text style={styles.hintChipTxt}>
-                        💡 {showHint ? t('Hide Hint', 'மறை') : t('Hint', 'உதவி')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ) : null}
-
-              {showHint && currentEx.hint ? (
-                <View style={styles.hintRevealBox}>
-                  <Text style={styles.hintRevealTxt}>💡 {currentEx.hint}</Text>
-                </View>
-              ) : null}
+            {/* Cream Topic Box matching Reference */}
+            <View style={styles.refTopicCardCream}>
+              <View style={styles.refTopicAvatarBadge}>
+                <Text style={{ fontSize: 24 }}>🧒</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={styles.promptMainTxt}>{currentEx.prompt}</Text>
+                {currentEx.instruction ? (
+                  <Text style={styles.instructionLine}>{currentEx.instruction}</Text>
+                ) : null}
+              </View>
             </View>
 
-            {/* Single Compact Circular Mic Control + Waveform + Timer */}
-            <View style={styles.micStageArea}>
-              <View style={styles.micWaveRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                  {waveLevels.slice(0, 5).map((h, i) => (
-                    <View
-                      key={`mwl-${i}`}
-                      style={{
-                        width: 4,
-                        height: isRecording ? h : Math.min(16, h),
-                        borderRadius: 99,
-                        backgroundColor: isRecording ? '#16A34A' : '#86EFAC',
-                      }}
-                    />
-                  ))}
+            {/* Light Blue Example Card */}
+            {currentEx.example_sentence ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (isSpeechSynthesisSupported()) {
+                    speakText(currentEx.example_sentence || '', {
+                      rate: 0.9,
+                      ignoreMute: true,
+                    });
+                  }
+                }}
+                style={({ pressed }) => [styles.refExampleBlueBox, pressed && styles.pressedBtn]}
+              >
+                <View style={styles.refExamplePlayCircle}>
+                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '900' }}>▶</Text>
                 </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.refExampleLabel}>{t('Example:', 'உதாரணம்:')}</Text>
+                  <Text style={styles.refExampleBody}>"{currentEx.example_sentence}"</Text>
+                </View>
+              </Pressable>
+            ) : null}
 
+            {/* Full-width Hint Accordion (No AI Hint) */}
+            {currentEx.hint ? (
+              <View style={{ gap: 6 }}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    isRecording ? t('Stop Recording', 'பதிவை நிறுத்து') : t('Start Recording', 'பேசத் தொடங்கு')
-                  }
-                  onPress={() => void handleStartRecording()}
-                  style={({ pressed }) => [
-                    styles.bigMicOuterCompact,
-                    isRecording && styles.bigMicOuterActive,
-                    pressed && styles.pressedBtn,
-                  ]}
+                  onPress={() => setShowHint((h) => !h)}
+                  style={({ pressed }) => [styles.refHintAccordion, pressed && styles.pressedBtn]}
                 >
-                  <View
-                    style={[
-                      styles.bigMicInnerCompact,
-                      isRecording && styles.bigMicInnerActive,
-                    ]}
-                  >
-                    <Text style={{ fontSize: 26 }}>{isRecording ? '⏹️' : '🎙️'}</Text>
-                  </View>
+                  <Text style={styles.refHintAccordionTxt}>💡 {t('Hint', 'உதவி')}</Text>
+                  <Text style={styles.refAccordionChevron}>{showHint ? '▴' : '▾'}</Text>
                 </Pressable>
+                {showHint ? (
+                  <View style={styles.hintRevealBox}>
+                    <Text style={styles.hintRevealTxt}>💡 {currentEx.hint}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                  {waveLevels.slice(6, 11).map((h, i) => (
-                    <View
-                      key={`mwr-${i}`}
-                      style={{
-                        width: 4,
-                        height: isRecording ? h : Math.min(16, h),
-                        borderRadius: 99,
-                        backgroundColor: isRecording ? '#16A34A' : '#86EFAC',
-                      }}
-                    />
-                  ))}
+            {/* Single Prominent Red Circular Mic + Green Waveform + Live Timer (00:00 / 01:00) */}
+            <View style={styles.micStageArea}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isRecording ? t('Stop Recording', 'பதிவை நிறுத்து') : t('Start Recording', 'பேசத் தொடங்கு')
+                }
+                onPress={() => void handleStartRecording()}
+                style={({ pressed }) => [
+                  styles.refRedMicOuter,
+                  isRecording && styles.refRedMicOuterActive,
+                  pressed && styles.pressedBtn,
+                ]}
+              >
+                <View style={[styles.refRedMicInner, isRecording && styles.refRedMicInnerActive]}>
+                  <Text style={{ fontSize: 28 }}>{isRecording ? '⏹️' : '🎙️'}</Text>
                 </View>
+              </Pressable>
+
+              <View style={styles.refWaveformWideRow}>
+                {waveLevels.map((h, i) => (
+                  <View
+                    key={`sw-${i}`}
+                    style={{
+                      width: 4,
+                      height: isRecording ? h : Math.min(18, h),
+                      borderRadius: 99,
+                      backgroundColor: isRecording ? '#16A34A' : '#4ADE80',
+                    }}
+                  />
+                ))}
               </View>
 
-              <Text style={styles.micActionLabel}>
-                {isRecording
-                  ? `${t('Recording', 'பதிவு')} ${fmtRecTime} • ${t('Tap to Stop', 'நிறுத்த தட்டவும்')}`
-                  : t('Tap to Start Recording', 'பதிவைத் தொடங்க தட்டவும்')}
+              <Text style={styles.refTimerTxt}>
+                {isRecording ? `🔴 ${fmtRecTime} • ${t('Tap to Stop', 'நிறுத்து')}` : fmtRecTime}
               </Text>
 
               {currentRecordingUrl ? (
@@ -1109,27 +1134,35 @@ export function DinoSpeakingPracticeModule({
               ) : null}
             </View>
 
-            <TextInput
-              style={styles.transcriptInputCompact}
-              multiline
-              value={currentText}
-              onChangeText={(txt) => {
-                setError(null);
-                setAnswersByQ((prev) => ({ ...prev, [safeQIdx]: txt }));
-              }}
-              placeholder={t('✏️ Type your answer (optional)', '✏️ உங்கள் பதிலை தட்டச்சு செய்க')}
-              placeholderTextColor="#64748B"
-            />
+            {/* Your Answer (Transcript) Editable Fallback Box */}
+            <View style={styles.refTranscriptCard}>
+              <Text style={styles.refTranscriptLbl}>
+                {t('Your Answer (Transcript)', 'உங்கள் பதில் (உரை)')}
+              </Text>
+              <View style={styles.refTranscriptInputRow}>
+                <TextInput
+                  style={styles.refTranscriptInput}
+                  multiline
+                  value={currentText}
+                  onChangeText={(txt) => {
+                    setError(null);
+                    setAnswersByQ((prev) => ({ ...prev, [safeQIdx]: txt }));
+                  }}
+                  placeholder={t('Speak above or type your answer here...', 'மேலே பேசவும் அல்லது இங்கே தட்டச்சு செய்க...')}
+                  placeholderTextColor="#64748B"
+                />
+                <Text style={{ fontSize: 16 }}>✏️</Text>
+              </View>
+            </View>
 
-            {/* Feedback appears strictly after submission */}
+            {/* Qualitative Feedback appears strictly after submission */}
             {currentEval ? (
               <View style={styles.feedbackResultBody}>
                 <View style={styles.evalStatusPill}>
                   <Text style={styles.evalStatusTxt}>
                     {currentEval.accepted
                       ? `✅ ${t('Well Spoken!', 'சிறப்பு!')}`
-                      : `💡 ${t('Keep Practicing', 'மேலும் பயிற்சி செய்யலாம்')}`}{' '}
-                    • {currentEval.score_percent}%
+                      : `💡 ${t('Keep Practicing', 'மேலும் பயிற்சி செய்யலாம்')}`}
                   </Text>
                 </View>
                 {currentEval.feedback_points.map((pt, pIdx) => (
@@ -1141,28 +1174,15 @@ export function DinoSpeakingPracticeModule({
               </View>
             ) : null}
 
-            {/* Clean Bottom Actions: Back | Retry | Submit / Next / Finish */}
+            {/* Reference-Matched Bottom Row: Retry | Submit Answer / Next / Finish */}
             <View style={styles.mobileActionRow}>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  stopRecordingAndAudio();
-                  setMobileStep('rounds');
-                }}
-                style={({ pressed }) => [styles.backRoundsBtn, pressed && styles.pressedBtn]}
+                onPress={handleRetryQuestion}
+                style={({ pressed }) => [styles.refBottomRetryBtn, pressed && styles.pressedBtn]}
               >
-                <Text style={styles.backRoundsTxt}>← {t('Back', 'சுற்றுகள்')}</Text>
+                <Text style={styles.refBottomRetryTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
               </Pressable>
-
-              {currentEval || currentText.trim() || currentRecordingUrl ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={handleRetryQuestion}
-                  style={({ pressed }) => [styles.retryBtn, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.retryBtnTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
-                </Pressable>
-              ) : null}
 
               {!currentEval ? (
                 <Pressable
@@ -1170,48 +1190,35 @@ export function DinoSpeakingPracticeModule({
                   disabled={!canSubmitCurrent || checkingAnswer}
                   onPress={() => void handleSubmitCurrentAnswer()}
                   style={({ pressed }) => [
-                    styles.nextQBtn,
+                    styles.refBottomSubmitBtn,
                     (!canSubmitCurrent || checkingAnswer) && styles.btnDisabledSoft,
                     pressed && canSubmitCurrent && styles.pressedBtn,
                   ]}
                 >
-                  <Text style={styles.nextQTxt}>
-                    {checkingAnswer ? t('Checking...', 'சரிபார்க்கிறது...') : `✓ ${t('Submit', 'சமர்ப்பி')}`}
+                  <Text style={styles.refBottomSubmitTxt}>
+                    {checkingAnswer ? t('Checking...', 'சரிபார்க்கிறது...') : `✓ ${t('Submit Answer', 'சமர்ப்பி')}`}
                   </Text>
                 </Pressable>
               ) : safeQIdx < totalQ - 1 ? (
                 <Pressable
                   accessibilityRole="button"
                   onPress={handleNextQuestion}
-                  style={({ pressed }) => [styles.nextQBtn, pressed && styles.pressedBtn]}
+                  style={({ pressed }) => [styles.refBottomSubmitBtn, pressed && styles.pressedBtn]}
                 >
-                  <Text style={styles.nextQTxt}>{t('Next Question', 'அடுத்தது')} →</Text>
+                  <Text style={styles.refBottomSubmitTxt}>{t('Next Question', 'அடுத்தது')} →</Text>
                 </Pressable>
               ) : (
                 <Pressable
                   accessibilityRole="button"
                   disabled={submittingRound}
                   onPress={() => void handleCompleteRound()}
-                  style={({ pressed }) => [styles.nextQBtn, pressed && styles.pressedBtn]}
+                  style={({ pressed }) => [styles.refBottomSubmitBtn, pressed && styles.pressedBtn]}
                 >
-                  <Text style={styles.nextQTxt}>
+                  <Text style={styles.refBottomSubmitTxt}>
                     {submittingRound ? t('Saving...', 'சேமிக்கிறது...') : `🏆 ${t('Finish', 'முடி')}`}
                   </Text>
                 </Pressable>
               )}
-            </View>
-
-            {/* Accurate Bottom Progress Bar */}
-            <View style={styles.mobileProgressFooter}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={styles.progressLbl}>{t('Progress', 'முன்னேற்றம்')}</Text>
-                <Text style={styles.progressFraction}>
-                  {checkedCount} / {totalQ}
-                </Text>
-              </View>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${sessionProgressPct}%` }]} />
-              </View>
             </View>
           </View>
         ) : null}
@@ -1321,7 +1328,7 @@ export function DinoSpeakingPracticeModule({
           <Text style={styles.topStatIcon}>🏆</Text>
           <View>
             <Text style={styles.topStatVal}>{(student?.totalXp ?? 0).toLocaleString()}</Text>
-            <Text style={styles.topStatLbl}>{t('XP Earned', 'பெற்ற XP')}</Text>
+            <Text style={styles.topStatLbl}>{t('Account XP', 'மொத்த XP')}</Text>
           </View>
         </View>
 
@@ -1702,8 +1709,7 @@ export function DinoSpeakingPracticeModule({
                 <Text style={styles.evalStatusTxt}>
                   {currentEval.accepted
                     ? `✅ ${t('Well Spoken!', 'சிறப்பாகப் பேசினீர்கள்!')}`
-                    : `💡 ${t('Keep Practicing', 'மேலும் பயிற்சி செய்யலாம்')}`}{' '}
-                  • {currentEval.score_percent}%
+                    : `💡 ${t('Keep Practicing', 'மேலும் பயிற்சி செய்யலாம்')}`}
                 </Text>
               </View>
 
@@ -2729,6 +2735,239 @@ const styles = StyleSheet.create({
   btnDisabledSoft: {
     backgroundColor: '#86EFAC',
     opacity: 0.72,
+  },
+  mobileGreenHeaderBar: {
+    backgroundColor: '#15803D',
+    borderRadius: radii.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    ...cardShadow,
+  },
+  mobileHeaderBackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  mobileHeaderBackArrow: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  mobileHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    flex: 1,
+  },
+  mobileHeaderTrophyPill: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  mobileHeaderTrophyTxt: {
+    fontSize: 16,
+  },
+  refRoundHeaderCol: {
+    gap: 6,
+  },
+  refRoundMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  refRoundTitleDark: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  refQCounterDark: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#15803D',
+    flexShrink: 0,
+  },
+  refProgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  refProgPctTxt: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  refTopicCardCream: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFDF5',
+    borderRadius: radii.lg,
+    padding: 10,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+  },
+  refTopicAvatarBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  refExampleBlueBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#EFF6FF',
+    borderRadius: radii.md,
+    padding: 10,
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+  },
+  refExamplePlayCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#2563EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  refExampleLabel: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#1E40AF',
+  },
+  refExampleBody: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E293B',
+    lineHeight: 17,
+  },
+  refHintAccordion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFBEB',
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+  },
+  refHintAccordionTxt: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  refAccordionChevron: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#64748B',
+  },
+  refRedMicOuter: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: '#FEE2E2',
+    borderWidth: 3,
+    borderColor: '#FCA5A5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  refRedMicOuterActive: {
+    borderColor: '#EF4444',
+    backgroundColor: '#FECACA',
+  },
+  refRedMicInner: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  refRedMicInnerActive: {
+    backgroundColor: '#B91C1C',
+  },
+  refWaveformWideRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    height: 30,
+  },
+  refTimerTxt: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  refTranscriptCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    padding: 10,
+    gap: 4,
+  },
+  refTranscriptLbl: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  refTranscriptInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  refTranscriptInput: {
+    flex: 1,
+    minHeight: 38,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#1E293B',
+    padding: 0,
+  },
+  refBottomRetryBtn: {
+    flex: 0.85,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  refBottomRetryTxt: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  refBottomSubmitBtn: {
+    flex: 1.4,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  refBottomSubmitTxt: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
   },
   sessionSummaryBar: {
     backgroundColor: 'rgba(255, 253, 246, 0.95)',

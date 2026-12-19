@@ -56,6 +56,8 @@ export function DinoReadingPracticeModule({
   const [summaryInputs, setSummaryInputs] = useState<Record<number, string>>({});
   const [feedbackByQ, setFeedbackByQ] = useState<Record<number, QuestionFeedbackDetail>>({});
   const [selectedVocab, setSelectedVocab] = useState<PassageVocabEntry | null>(null);
+  const [vocabOpen, setVocabOpen] = useState(false);
+  const [passageExpanded, setPassageExpanded] = useState(false);
 
   const [showHint, setShowHint] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
@@ -132,6 +134,8 @@ export function DinoReadingPracticeModule({
     setSummaryInputs({});
     setFeedbackByQ({});
     setSelectedVocab(null);
+    setVocabOpen(false);
+    setPassageExpanded(false);
     setShowHint(false);
     setCompletionResult(null);
     setActiveRound(r);
@@ -377,39 +381,61 @@ export function DinoReadingPracticeModule({
       centerBody={
         activeRound && curItem ? (
           <View style={styles.readingWrap}>
-            {/* Illustrated Reading Passage Card matching Reference Image */}
+            {/* Compact Illustrated Reading Passage Card matching Reference Image 5 */}
             <View style={styles.passageCard}>
-              <Image
-                source={{ uri: sceneSvgUri }}
-                style={styles.sceneBannerImg}
-                resizeMode="cover"
-                accessibilityLabel={passageTitle}
-              />
-
               <Text style={styles.passageTitle}>{passageTitle}</Text>
-              <Text style={styles.passageBody}>{passageText}</Text>
-
-              {/* Compact Educational Read Aloud Row: Read Aloud | Replay | Speed */}
-              <View style={styles.audioBar}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => handlePlayOrPause(passageText)}
-                  style={styles.audioPillGreen}
-                >
-                  <Text style={styles.audioPillGreenTxt}>
-                    {audioState === 'playing'
-                      ? `⏸ ${t('Stop', 'நிறுத்து')}`
-                      : `🔊 ${t('Read Aloud', 'வாசி')}`}
+              <View style={styles.passageRowFlex}>
+                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                  <Text style={styles.passageBody}>
+                    {!passageExpanded && passageText.length > 200
+                      ? `${passageText.slice(0, 195).trim()}...`
+                      : passageText}
                   </Text>
-                </Pressable>
+                  {passageText.length > 200 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPassageExpanded((e) => !e)}
+                    >
+                      <Text style={styles.expandPassageTxt}>
+                        {passageExpanded
+                          ? t('▲ Show less', '▲ சுருக்கு')
+                          : t('▼ Read full passage', '▼ முழுமையாகப் படி')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                <Image
+                  source={{ uri: sceneSvgUri }}
+                  style={styles.sceneThumbImg}
+                  resizeMode="cover"
+                  accessibilityLabel={passageTitle}
+                />
+              </View>
 
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => startPassageSpeech(passageText)}
-                  style={styles.audioPill}
-                >
-                  <Text style={styles.audioPillTxt}>↻ {t('Replay', 'மீண்டும்')}</Text>
-                </Pressable>
+              {/* Compact Read Aloud + Replay + Speed Row matching Reference */}
+              <View style={styles.audioBarSplit}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => handlePlayOrPause(passageText)}
+                    style={styles.audioPillGreen}
+                  >
+                    <Text style={styles.audioPillGreenTxt}>
+                      {audioState === 'playing'
+                        ? `⏸ ${t('Stop', 'நிறுத்து')}`
+                        : `▶ ${t('Read Aloud', 'வாசி')}`}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Replay passage', 'மீண்டும் வாசி')}
+                    onPress={() => startPassageSpeech(passageText)}
+                    style={styles.audioReplayCircle}
+                  >
+                    <Text style={styles.audioPillTxt}>↻</Text>
+                  </Pressable>
+                </View>
 
                 <Pressable
                   accessibilityRole="button"
@@ -421,47 +447,59 @@ export function DinoReadingPracticeModule({
                   style={styles.audioPill}
                 >
                   <Text style={styles.audioPillTxt}>
-                    {readSpeed <= 0.85 ? '0.8x ▾' : readSpeed >= 1.15 ? '1.2x ▾' : '1.0x ▾'}
+                    🔊 {readSpeed <= 0.85 ? '0.8x ▾' : readSpeed >= 1.15 ? '1.2x ▾' : '1.0x ▾'}
                   </Text>
                 </Pressable>
               </View>
 
               {audioNotice ? <Text style={styles.audioNoticeTxt}>{audioNotice}</Text> : null}
-
-              {/* Highlighted Key Vocabulary Chips with Bilingual Meaning Assist */}
-              {passageVocab.length > 0 ? (
-                <View style={styles.vocabAssistWrap}>
-                  <Text style={styles.vocabAssistLbl}>
-                    📖 {t('Key Vocabulary:', 'முக்கியச் சொற்கள்:')}
-                  </Text>
-                  <View style={styles.vocabChipsRow}>
-                    {passageVocab.map((pv, idx) => {
-                      const active = selectedVocab?.word === pv.word;
-                      return (
-                        <Pressable
-                          key={idx}
-                          onPress={() => setSelectedVocab(active ? null : pv)}
-                          style={[styles.vocabChip, active && styles.vocabChipActive]}
-                        >
-                          <Text style={[styles.vocabChipTxt, active && { color: '#FFFFFF' }]}>
-                            {pv.word}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                  {selectedVocab ? (
-                    <View style={styles.vocabPopBox}>
-                      <Text style={styles.vocabPopTxt}>
-                        📖 <Text style={{ fontWeight: '900' }}>{selectedVocab.word}:</Text>{' '}
-                        {selectedVocab.meaning_en}
-                        {selectedVocab.meaning_ta ? ` (${selectedVocab.meaning_ta})` : ''}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
             </View>
+
+            {/* Collapsible Key Vocabulary Accordion Bar matching Reference Image 5 */}
+            {passageVocab.length > 0 ? (
+              <View style={styles.vocabAccordionShell}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setVocabOpen((o) => !o)}
+                  style={styles.vocabAccordionHeader}
+                >
+                  <Text style={styles.vocabAccordionTitle}>
+                    📖 {t(`Key Vocabulary (${passageVocab.length})`, `முக்கியச் சொற்கள் (${passageVocab.length})`)}
+                  </Text>
+                  <Text style={styles.vocabAccordionArrow}>{vocabOpen ? '▴' : '▾'}</Text>
+                </Pressable>
+
+                {vocabOpen ? (
+                  <View style={styles.vocabAssistWrap}>
+                    <View style={styles.vocabChipsRow}>
+                      {passageVocab.map((pv, idx) => {
+                        const active = selectedVocab?.word === pv.word;
+                        return (
+                          <Pressable
+                            key={idx}
+                            onPress={() => setSelectedVocab(active ? null : pv)}
+                            style={[styles.vocabChip, active && styles.vocabChipActive]}
+                          >
+                            <Text style={[styles.vocabChipTxt, active && { color: '#FFFFFF' }]}>
+                              {pv.word}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {(selectedVocab || passageVocab[0]) ? (
+                      <View style={styles.vocabPopBox}>
+                        <Text style={styles.vocabPopTxt}>
+                          📖 <Text style={{ fontWeight: '900' }}>{(selectedVocab || passageVocab[0]).word}:</Text>{' '}
+                          {(selectedVocab || passageVocab[0]).meaning_en}
+                          {(selectedVocab || passageVocab[0]).meaning_ta ? ` (${(selectedVocab || passageVocab[0]).meaning_ta})` : ''}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
 
             {/* Passage-Grounded Question Box */}
             <View style={styles.qPromptPill}>
@@ -563,11 +601,70 @@ const styles = StyleSheet.create({
     borderColor: '#BBF7D0',
     backgroundColor: '#DCFCE7',
   },
+  passageRowFlex: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sceneThumbImg: {
+    width: 84,
+    height: 84,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    backgroundColor: '#DCFCE7',
+    flexShrink: 0,
+  },
+  expandPassageTxt: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  audioBarSplit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 2,
+  },
+  audioReplayCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  vocabAccordionShell: {
+    backgroundColor: '#FFFDF5',
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+    overflow: 'hidden',
+  },
+  vocabAccordionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  vocabAccordionTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#92400E',
+  },
+  vocabAccordionArrow: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#64748B',
+  },
   passageTitle: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '900',
     color: '#14532D',
-    textAlign: 'center',
   },
   passageBody: {
     fontSize: 13.5,

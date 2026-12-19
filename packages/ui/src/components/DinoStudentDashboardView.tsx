@@ -1,8 +1,10 @@
 /// <reference path="../assets.d.ts" />
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Image,
   ImageBackground,
+  Modal,
   Platform,
   Pressable,
   SafeAreaView,
@@ -132,6 +134,19 @@ export function DinoStudentDashboardView({
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const drawerWidth = Math.min(340, Math.max(250, Math.round(width * 0.8)));
+  const drawerSlideAnim = useRef(new Animated.Value(-360)).current;
+
+  useEffect(() => {
+    if (!isDesktopLayout && mobileMenuOpen) {
+      drawerSlideAnim.setValue(-drawerWidth);
+      Animated.timing(drawerSlideAnim, {
+        toValue: 0,
+        duration: 210,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [isDesktopLayout, mobileMenuOpen, drawerWidth, drawerSlideAnim]);
   const [learningDropdownOpen, setLearningDropdownOpen] = useState(false);
   const [gamesDropdownOpen, setGamesDropdownOpen] = useState(false);
   const [funZoneDropdownOpen, setFunZoneDropdownOpen] = useState(false);
@@ -1439,12 +1454,90 @@ export function DinoStudentDashboardView({
             </View>
           ) : null}
 
-          {/* Collapsible Mobile / Tablet Drawer Menu */}
-          {!isDesktopLayout && mobileMenuOpen ? (
-            <View style={styles.mobileDrawer}>
-              {renderSidebarNavContent(false)}
+          {/* Slide-In Mobile / Tablet Navigation Drawer Modal (80% width, dimmed backdrop, locks background scroll) */}
+          <Modal
+            visible={!isDesktopLayout && mobileMenuOpen}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setMobileMenuOpen(false)}
+          >
+            <View style={styles.drawerBackdropRoot}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Close navigation menu', 'பட்டியை மூடு')}
+                onPress={() => setMobileMenuOpen(false)}
+                style={styles.drawerDimOverlay}
+              />
+              <Animated.View
+                style={[
+                  styles.mobileDrawerPanel,
+                  {
+                    width: drawerWidth,
+                    transform: [{ translateX: drawerSlideAnim }],
+                  },
+                ]}
+              >
+                <View style={styles.drawerTopBrandRow}>
+                  <View style={styles.drawerBrandLeft}>
+                    <Image
+                      source={dinoPeek}
+                      style={styles.drawerLogoImg}
+                      accessibilityLabel="DinoSpeak logo"
+                    />
+                    <View>
+                      <Text style={styles.drawerBrandWordmark}>
+                        <Text style={styles.brandDino}>Dino</Text>
+                        <Text style={styles.brandSpeak}>Speak</Text>
+                      </Text>
+                      <Text style={styles.drawerTagline}>
+                        {t('Learn • Practice • Play', 'கற்று • பேசி • மகிழுங்கள்')}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('Close menu', 'மூடு')}
+                    onPress={() => setMobileMenuOpen(false)}
+                    style={({ pressed }) => [styles.drawerCloseBtn, pressed && styles.navRowPressed]}
+                  >
+                    <Text style={styles.drawerCloseTxt}>✕</Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.drawerStudentBox}>
+                  <View style={styles.drawerAvatarCircle}>
+                    <Text style={styles.drawerAvatarEmoji}>🧒</Text>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                    <Text style={styles.drawerStudentName} numberOfLines={1}>
+                      {student.fullName}
+                    </Text>
+                    <View style={styles.drawerClassPill}>
+                      <Text style={styles.drawerStudentClass} numberOfLines={1}>
+                        {t(`Class ${student.classLevel}`, `வகுப்பு ${student.classLevel}`)}
+                      </Text>
+                    </View>
+                  </View>
+                  <View style={styles.drawerStatsCol}>
+                    <Text style={styles.drawerStatTxt} numberOfLines={1}>
+                      ⭐ XP {student.totalXp.toLocaleString()}
+                    </Text>
+                    <Text style={styles.drawerStatTxt} numberOfLines={1}>
+                      🪙 {student.coinsBalance.toLocaleString()}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.drawerNavWrap}>
+                  {renderSidebarNavContent(false)}
+                </View>
+
+                <View style={styles.drawerBottomFoliage} pointerEvents="none">
+                  <Text style={styles.sidebarFoliageText}>🌿 🌼 🌱</Text>
+                </View>
+              </Animated.View>
             </View>
-          ) : null}
+          </Modal>
 
           {/* Full-Bleed Static Jungle Workspace Canvas */}
           <ImageBackground
@@ -2960,13 +3053,134 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     maxWidth: 110,
   },
-  mobileDrawer: {
+  drawerBackdropRoot: {
+    flex: 1,
+    flexDirection: 'row',
+    position: 'relative',
+  },
+  drawerDimOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(15, 23, 42, 0.54)',
+  },
+  mobileDrawerPanel: {
+    height: '100%',
     backgroundColor: '#FFFFFF',
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#DCEEE2',
-    maxHeight: 460,
-    paddingHorizontal: 12,
+    borderTopRightRadius: 24,
+    borderBottomRightRadius: 24,
+    paddingTop: Platform.OS === 'web' ? ('max(14px, env(safe-area-inset-top, 14px))' as any) : 14,
+    paddingBottom: Platform.OS === 'web' ? ('max(14px, env(safe-area-inset-bottom, 14px))' as any) : 14,
+    paddingHorizontal: 14,
+    borderRightWidth: 2,
+    borderRightColor: '#BBF7D0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 6, height: 0 },
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
+    elevation: 14,
+    zIndex: 2,
+  },
+  drawerTopBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#ECFDF5',
+  },
+  drawerBrandLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  drawerLogoImg: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+  },
+  drawerBrandWordmark: {
+    fontSize: 20,
+    fontWeight: '900',
+    lineHeight: 22,
+  },
+  drawerTagline: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  drawerCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerCloseTxt: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#334155',
+  },
+  drawerStudentBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F0FDF4',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 10,
     paddingVertical: 8,
+    marginVertical: 10,
+  },
+  drawerAvatarCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerAvatarEmoji: {
+    fontSize: 20,
+  },
+  drawerStudentName: {
+    fontSize: 14.5,
+    fontWeight: '900',
+    color: '#064E3B',
+  },
+  drawerClassPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  drawerStudentClass: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  drawerStatsCol: {
+    alignItems: 'flex-end',
+    gap: 3,
+  },
+  drawerStatTxt: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  drawerNavWrap: {
+    flex: 1,
+    minHeight: 0,
+  },
+  drawerBottomFoliage: {
+    paddingTop: 6,
+    paddingHorizontal: 4,
+    alignItems: 'flex-start',
   },
   jungleCanvasBg: {
     flex: 1,

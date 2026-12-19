@@ -454,27 +454,47 @@ export function DinoThreeColPracticeShell({
   if (!isDesktop) {
     return (
       <View style={styles.mobilePageWrap}>
-        {/* Single Compact Module Header Row with Corner Mascot (No 3x duplicate titles or breadcrumbs) */}
-        <View style={styles.mobileTitleBannerRow}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={styles.mobileModuleTitle}>
-              {moduleEmoji} {t(moduleTitleEn, moduleTitleTa)}
-            </Text>
-            {mobileStep === 'rounds' ? (
-              <Text numberOfLines={1} style={styles.mobileModuleSub}>
-                ✅ {completedRoundsCount}/{rounds.length} {t('Rounds', 'சுற்றுகள்')} • ⭐ {(student?.totalXp ?? 0).toLocaleString()} XP • 🪙 {student?.coinsBalance ?? 0}
+        {/* Single Compact Module Header Row matching Reference Images 4 & 5 */}
+        {mobileStep === 'rounds' ? (
+          <View style={styles.mobileTitleBannerRow}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={styles.mobileModuleTitle}>
+                {moduleEmoji} {t(moduleTitleEn, moduleTitleTa)}
               </Text>
-            ) : null}
+              <Text numberOfLines={1} style={styles.mobileModuleSub}>
+                ✅ {completedRoundsCount}/{rounds.length} {t('Rounds', 'சுற்றுகள்')} • {t('Account:', 'மொத்தம்:')} {(student?.totalXp ?? 0).toLocaleString()} XP • 🪙 {student?.coinsBalance ?? 0}
+              </Text>
+            </View>
+            <View style={styles.mobileCornerDino}>
+              <TalkingDinoAvatar
+                size="xs"
+                accessories={equippedAccessories}
+                showControls={false}
+                showSpeechBubble={false}
+              />
+            </View>
           </View>
-          <View style={styles.mobileCornerDino}>
-            <TalkingDinoAvatar
-              size="xs"
-              accessories={equippedAccessories}
-              showControls={false}
-              showSpeechBubble={false}
-            />
+        ) : (
+          <View style={styles.mobileGreenHeaderBar}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setMobileStep('rounds')}
+              style={({ pressed }) => [styles.mobileHeaderBackRow, pressed && styles.pressedBtn]}
+            >
+              <Text style={styles.mobileHeaderBackArrow}>←</Text>
+              <Text numberOfLines={1} style={styles.mobileHeaderTitle}>
+                {t(moduleTitleEn, moduleTitleTa)}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setAllRoundsOpen(true)}
+              style={styles.mobileHeaderTrophyPill}
+            >
+              <Text style={styles.mobileHeaderTrophyTxt}>🏆</Text>
+            </Pressable>
           </View>
-        </View>
+        )}
 
         {error ? (
           <View style={styles.errorBanner}>
@@ -548,17 +568,27 @@ export function DinoThreeColPracticeShell({
             </View>
           </View>
         ) : (
-          /* MOBILE SCREEN 2: ACTIVE LEARNING ACTIVITY ONLY (No round list, no filler pre-submit box) */
+          /* MOBILE SCREEN 2: ACTIVE LEARNING ACTIVITY ONLY (Reference-Matched Compact Layout) */
           <View style={styles.mobileActivityCard}>
             {activeRound ? (
               <>
-                <View style={styles.mobileRoundBar}>
-                  <Text numberOfLines={1} style={styles.mobileRoundBarTitle}>
-                    {cleanRoundLabel(activeRound.title)}
-                  </Text>
-                  <Text style={styles.mobileRoundBarCounter}>
-                    {counterPrefix} {safeIdx + 1} / {totalQuestions}
-                  </Text>
+                <View style={styles.refRoundHeaderCol}>
+                  <View style={styles.refRoundMetaRow}>
+                    <Text numberOfLines={1} style={styles.refRoundTitleDark}>
+                      {cleanRoundLabel(activeRound.title)}
+                    </Text>
+                    <Text style={styles.refQCounterDark}>
+                      {counterPrefix} {safeIdx + 1}/{totalQuestions}
+                    </Text>
+                  </View>
+                  <View style={styles.refProgRow}>
+                    <View style={[styles.progressTrack, { flex: 1 }]}>
+                      <View style={[styles.progressFill, { width: `${roundProgressPct}%` }]} />
+                    </View>
+                    <Text style={styles.refProgPctTxt}>
+                      {answeredCount}/{totalQuestions} ({roundProgressPct}%)
+                    </Text>
+                  </View>
                 </View>
 
                 {instructionText ? (
@@ -567,41 +597,36 @@ export function DinoThreeColPracticeShell({
 
                 {centerBody}
 
-                {showHint && hintText ? (
-                  <View style={styles.hintInlineBox}>
-                    <Text style={styles.hintInlineTxt}>💡 {hintText}</Text>
+                {/* Full-Width Deterministic Hint Accordion (No AI Hint) */}
+                {hintText ? (
+                  <View style={{ gap: 6 }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={onToggleHint}
+                      style={({ pressed }) => [styles.refHintAccordion, pressed && styles.pressedBtn]}
+                    >
+                      <Text style={styles.refHintAccordionTxt}>💡 {t('Hint', 'உதவி')}</Text>
+                      <Text style={styles.refAccordionChevron}>{showHint ? '▴' : '▾'}</Text>
+                    </Pressable>
+                    {showHint ? (
+                      <View style={styles.hintInlineBox}>
+                        <Text style={styles.hintInlineTxt}>💡 {hintText}</Text>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
 
                 {renderFeedbackDetailsCard()}
 
-                {/* Reference-Matched Compact Action Row: Back | Hint | Submit / Retry / Next */}
+                {/* Reference-Matched Bottom Action Row: Retry | Submit Answer / Next / Finish */}
                 <View style={styles.mobileActionRow}>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => setMobileStep('rounds')}
-                    style={({ pressed }) => [styles.bottomSoftBtn, pressed && styles.pressedBtn]}
+                    onPress={onRetryQuestion}
+                    style={({ pressed }) => [styles.refBottomRetryBtn, pressed && styles.pressedBtn]}
                   >
-                    <Text style={styles.bottomSoftTxt}>← {t('Back', 'சுற்றுகள்')}</Text>
+                    <Text style={styles.refBottomRetryTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
                   </Pressable>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={onToggleHint}
-                    style={({ pressed }) => [styles.hintChipBtn, pressed && styles.pressedBtn]}
-                  >
-                    <Text style={styles.hintChipTxt}>💡 {t('Hint', 'உதவி')}</Text>
-                  </Pressable>
-
-                  {isAnswered ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={onRetryQuestion}
-                      style={({ pressed }) => [styles.bottomRetryBtn, pressed && styles.pressedBtn]}
-                    >
-                      <Text style={styles.bottomRetryTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
-                    </Pressable>
-                  ) : null}
 
                   {!isAnswered ? (
                     <Pressable
@@ -609,12 +634,12 @@ export function DinoThreeColPracticeShell({
                       disabled={!canSubmit}
                       onPress={onSubmitAnswer}
                       style={({ pressed }) => [
-                        styles.bottomPrimaryGreenBtn,
+                        styles.refBottomSubmitBtn,
                         !canSubmit && styles.bottomPrimaryDisabled,
                         pressed && canSubmit && styles.pressedBtn,
                       ]}
                     >
-                      <Text style={styles.bottomPrimaryGreenTxt}>
+                      <Text style={styles.refBottomSubmitTxt}>
                         ✓ {t('Submit Answer', 'சமர்ப்பி')}
                       </Text>
                     </Pressable>
@@ -622,9 +647,9 @@ export function DinoThreeColPracticeShell({
                     <Pressable
                       accessibilityRole="button"
                       onPress={onNextQuestion}
-                      style={({ pressed }) => [styles.bottomPrimaryGreenBtn, pressed && styles.pressedBtn]}
+                      style={({ pressed }) => [styles.refBottomSubmitBtn, pressed && styles.pressedBtn]}
                     >
-                      <Text style={styles.bottomPrimaryGreenTxt}>
+                      <Text style={styles.refBottomSubmitTxt}>
                         {t(nextButtonLabelEn, nextButtonLabelTa)} →
                       </Text>
                     </Pressable>
@@ -633,26 +658,13 @@ export function DinoThreeColPracticeShell({
                       accessibilityRole="button"
                       disabled={submittingRound}
                       onPress={onCompleteRound}
-                      style={({ pressed }) => [styles.bottomPrimaryGreenBtn, pressed && styles.pressedBtn]}
+                      style={({ pressed }) => [styles.refBottomSubmitBtn, pressed && styles.pressedBtn]}
                     >
-                      <Text style={styles.bottomPrimaryGreenTxt}>
+                      <Text style={styles.refBottomSubmitTxt}>
                         {submittingRound ? t('Saving...', 'சேமிக்கிறது...') : t('🏆 Finish', '🏆 முடி')}
                       </Text>
                     </Pressable>
                   )}
-                </View>
-
-                {/* Bottom Compact Progress Bar matching Reference */}
-                <View style={styles.mobileProgressFooter}>
-                  <View style={styles.rightProgHead}>
-                    <Text style={styles.rightProgLbl}>{t('Progress', 'முன்னேற்றம்')}</Text>
-                    <Text style={styles.rightProgFrac}>
-                      {answeredCount} / {totalQuestions}
-                    </Text>
-                  </View>
-                  <View style={styles.progressTrack}>
-                    <View style={[styles.progressFill, { width: `${roundProgressPct}%` }]} />
-                  </View>
                 </View>
               </>
             ) : null}
@@ -713,7 +725,7 @@ export function DinoThreeColPracticeShell({
               <Text style={styles.topStatIcon}>🏆</Text>
               <View>
                 <Text style={styles.topStatVal}>{(student?.totalXp ?? 0).toLocaleString()}</Text>
-                <Text style={styles.topStatLbl}>{t('XP Earned', 'பெற்ற XP')}</Text>
+                <Text style={styles.topStatLbl}>{t('Account XP', 'மொத்த XP')}</Text>
               </View>
             </View>
 
@@ -1467,18 +1479,126 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#92400E',
   },
-  aiHintBtn: {
-    backgroundColor: '#ECFDF5',
-    borderRadius: radii.pill,
-    paddingVertical: 6,
+  mobileGreenHeaderBar: {
+    backgroundColor: '#15803D',
+    borderRadius: radii.lg,
     paddingHorizontal: 12,
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    ...cardShadow,
   },
-  aiHintBtnTxt: {
-    fontSize: 12.5,
+  mobileHeaderBackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  mobileHeaderBackArrow: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  mobileHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    flex: 1,
+  },
+  mobileHeaderTrophyPill: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  mobileHeaderTrophyTxt: {
+    fontSize: 16,
+  },
+  refRoundHeaderCol: {
+    gap: 6,
+  },
+  refRoundMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  refRoundTitleDark: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#0F172A',
+  },
+  refQCounterDark: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#15803D',
+    flexShrink: 0,
+  },
+  refProgRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  refProgPctTxt: {
+    fontSize: 11.5,
     fontWeight: '800',
     color: '#15803D',
+  },
+  refHintAccordion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFBEB',
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+  },
+  refHintAccordionTxt: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  refAccordionChevron: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#64748B',
+  },
+  refBottomRetryBtn: {
+    flex: 0.85,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  refBottomRetryTxt: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  refBottomSubmitBtn: {
+    flex: 1.4,
+    minHeight: 44,
+    borderRadius: radii.pill,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  refBottomSubmitTxt: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
   },
   hintInlineBox: {
     flex: 1,
