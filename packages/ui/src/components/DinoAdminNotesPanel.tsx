@@ -23,6 +23,7 @@ import {
 import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
+import { DinoDirectPdfPanel } from './DinoDirectPdfPanel';
 import {
   DiagramSpec,
   DinoStickyNoteCard,
@@ -397,6 +398,8 @@ export function DinoAdminNotesPanel({
   const { t } = useLanguage();
   const isTwoColumn = width >= 720;
   const isWideActions = width >= 480;
+
+  const [studyMode, setStudyMode] = useState<'ai' | 'direct'>('ai');
 
   const [selectedClass, setSelectedClass] = useState<number>(12);
   const [educationBoard, setEducationBoard] = useState<string>('Tamil Nadu State Board');
@@ -1411,6 +1414,78 @@ export function DinoAdminNotesPanel({
 
   return (
     <View style={styles.container}>
+      {/* Clearly Separated Study Materials Mode Switcher (AI Smart Notes vs Direct PDF Upload) */}
+      <View style={styles.modeSwitcherBar}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setStudyMode('ai')}
+          style={({ pressed }) => [
+            styles.modeTab,
+            studyMode === 'ai' && styles.modeTabAiActive,
+            pressed && { opacity: 0.92 },
+          ]}
+        >
+          <Text
+            style={[
+              styles.modeTabTitle,
+              studyMode === 'ai' && styles.modeTabAiTitleActive,
+            ]}
+          >
+            ✨ {t('AI Smart Notes', 'AI ஸ்மார்ட் குறிப்புகள்')}
+          </Text>
+          <Text
+            style={[
+              styles.modeTabSub,
+              studyMode === 'ai' && styles.modeTabSubActive,
+            ]}
+          >
+            {t(
+              'Extract & generate handwritten-style Smart Notes',
+              'AI மூலம் கையெழுத்து வடிவ குறிப்புகள் உருவாக்கு'
+            )}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setStudyMode('direct')}
+          style={({ pressed }) => [
+            styles.modeTab,
+            studyMode === 'direct' && styles.modeTabDirectActive,
+            pressed && { opacity: 0.92 },
+          ]}
+        >
+          <Text
+            style={[
+              styles.modeTabTitle,
+              studyMode === 'direct' && styles.modeTabDirectTitleActive,
+            ]}
+          >
+            📄 {t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்')}
+          </Text>
+          <Text
+            style={[
+              styles.modeTabSub,
+              studyMode === 'direct' && styles.modeTabSubActive,
+            ]}
+          >
+            {t(
+              'Publish original study PDFs directly (Zero AI)',
+              'அசல் PDF-ஐ நேரடியாக மாணவர்களுக்கு வெளியிடு'
+            )}
+          </Text>
+        </Pressable>
+      </View>
+
+      {studyMode === 'direct' ? (
+        <DinoDirectPdfPanel
+          apiUrl={apiUrl}
+          authToken={authToken}
+          onSessionExpired={onSessionExpired}
+          focusSection={focusSection}
+        />
+      ) : (
+        <>
       {errorMessage ? (
         <View style={styles.errorBanner} accessibilityRole="alert">
           <DinoLabel color={colors.error}>⚠️ {errorMessage}</DinoLabel>
@@ -2807,6 +2882,8 @@ export function DinoAdminNotesPanel({
           </View>
         </View>
       </Modal>
+        </>
+      )}
     </View>
   );
 }
@@ -3745,5 +3822,53 @@ const styles = StyleSheet.create({
   iframeBox: {
     width: '100%',
     minHeight: 420,
+  },
+  modeSwitcherBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    backgroundColor: '#FFFFFF',
+    borderRadius: radii.xl,
+    padding: spacing.xs + 2,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    ...cardShadow,
+  },
+  modeTab: {
+    flex: 1,
+    minWidth: 220,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 4,
+    borderRadius: radii.lg,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    backgroundColor: '#F8FAFC',
+    gap: 2,
+  },
+  modeTabAiActive: {
+    backgroundColor: '#F5F3FF',
+    borderColor: '#8B5CF6',
+  },
+  modeTabDirectActive: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#10B981',
+  },
+  modeTabTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  modeTabAiTitleActive: {
+    color: '#5B21B6',
+  },
+  modeTabDirectTitleActive: {
+    color: '#065F46',
+  },
+  modeTabSub: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  modeTabSubActive: {
+    color: '#1E293B',
   },
 });

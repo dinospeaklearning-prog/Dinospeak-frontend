@@ -63,6 +63,8 @@ interface StudentMaterialRef {
   chapter_id: number;
   education_board?: string;
   language?: string;
+  material_type?: 'ai_smart_notes' | 'direct_pdf';
+  description?: string | null;
   smart_notes_page_count?: number;
   published_notes_count?: number;
   published_version?: number;
@@ -304,7 +306,8 @@ export function DinoStudentNotesScreen({
 
   async function openIntegratedPdfViewer(
     materialId: number,
-    fallbackTitle?: string
+    fallbackTitle?: string,
+    materialType: 'ai_smart_notes' | 'direct_pdf' = 'ai_smart_notes'
   ) {
     if (!sessionToken) return;
     setPdfBusy(true);
@@ -313,13 +316,15 @@ export function DinoStudentNotesScreen({
     viewerSessionRef.current = activeRunId;
     pageOffsetsRef.current = {};
 
+    const isDirectPdf = materialType === 'direct_pdf';
+    const infoUrl = isDirectPdf
+      ? `${apiUrl}/student/notes/direct-pdf/${materialId}/viewer-info`
+      : `${apiUrl}/student/notes/material/${materialId}/viewer-info`;
+
     try {
-      const res = await fetch(
-        `${apiUrl}/student/notes/material/${materialId}/viewer-info`,
-        {
-          headers: { Authorization: `Bearer ${sessionToken}` },
-        }
-      );
+      const res = await fetch(infoUrl, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
       if (res.status === 401 || res.status === 403) {
         const body = await res.json().catch(() => null);
         setPdfNotice(
@@ -344,7 +349,9 @@ export function DinoStudentNotesScreen({
         return {
           open: true,
           materialId,
-          title: `${info.title || fallbackTitle || 'Smart Notes'} (${t('Handwritten Notes', 'கையெழுத்து குறிப்புகள்')})`,
+          title: isDirectPdf
+            ? `${info.title || fallbackTitle || 'Study PDF'} (${t('Direct PDF', 'நேரடி PDF')})`
+            : `${info.title || fallbackTitle || 'Smart Notes'} (${t('Handwritten Notes', 'கையெழுத்து குறிப்புகள்')})`,
           subtitle: `Class ${info.class_level} • ${info.subject_name} • Ch. ${info.chapter_number}: ${info.chapter_title}`,
           currentPage: 1,
           totalPages,
@@ -360,7 +367,9 @@ export function DinoStudentNotesScreen({
       // Load page 1 immediately for instant first paint, then load remaining pages in batches of 3
       const loadSinglePage = async (pageNum: number): Promise<boolean> => {
         if (viewerSessionRef.current !== activeRunId) return false;
-        const pageUrl = `${apiUrl}/student/notes/material/${materialId}/viewer-page/${pageNum}?kind=handwritten`;
+        const pageUrl = isDirectPdf
+          ? `${apiUrl}/student/notes/direct-pdf/${materialId}/viewer-page/${pageNum}`
+          : `${apiUrl}/student/notes/material/${materialId}/viewer-page/${pageNum}?kind=handwritten`;
         const fetched = await fetchAuthenticatedPdfBlobUrl(pageUrl, sessionToken);
         if (viewerSessionRef.current !== activeRunId) {
           if (fetched.blobUrl) revokeBlobUrl(fetched.blobUrl);
@@ -450,6 +459,12 @@ export function DinoStudentNotesScreen({
       (selectedSubjectId === null || m.subject_id === selectedSubjectId) &&
       (selectedChapterId === null || m.chapter_id === selectedChapterId)
   );
+  const chapterAiMaterials = chapterMaterials.filter(
+    (m) => m.material_type !== 'direct_pdf'
+  );
+  const chapterDirectPdfs = chapterMaterials.filter(
+    (m) => m.material_type === 'direct_pdf'
+  );
   const needle = searchQuery.trim().toLowerCase();
   const visibleNotes = (feed?.notes ?? []).filter((n) => {
     if (selectedSubjectId !== null && n.subject_id !== selectedSubjectId) return false;
@@ -469,13 +484,22 @@ export function DinoStudentNotesScreen({
       .toLowerCase();
     return hay.includes(needle);
   });
+  const matchingDirectPdfs = (feed?.materials ?? []).filter((m) => {
+    if (m.material_type !== 'direct_pdf') return false;
+    if (!needle) return false;
+    const subj = feed?.subjects.find((s) => s.id === m.subject_id);
+    const chap = subj?.chapters.find((c) => c.id === m.chapter_id);
+    const hay = `${m.title} ${m.description || ''} ${subj?.name || ''} ${chap?.title || ''}`.toLowerCase();
+    return hay.includes(needle);
+  });
   const filteredSubjects = (feed?.subjects ?? []).filter((s) => {
     if (!needle) return true;
     if (s.name.toLowerCase().includes(needle)) return true;
     if (s.chapters.some((c) => c.title.toLowerCase().includes(needle))) return true;
+    if (matchingDirectPdfs.some((dp) => dp.subject_id === s.id)) return true;
     return visibleNotes.some((n) => n.subject_id === s.id);
   });
-  const primaryMaterial = chapterMaterials[0] ?? null;
+  const primaryMaterial = chapterAiMaterials[0] ?? null;
   const hasActiveFilter = Boolean(needle) || sectionFilter !== 'all';
   const basePageWidth = viewer?.fullscreen
     ? Math.max(250, Math.min(1040, viewportWidth - (viewportWidth < 480 ? 20 : 48)))
@@ -547,7 +571,7 @@ export function DinoStudentNotesScreen({
           ) : null}
 
           {/* Search & Topic Filter Bar */}
-          {(feed?.notes.length ?? 0) > 0 ? (
+          {((feed?.notes.length ?? 0) > 0 || (feed?.materials.length ?? 0) > 0) ? (
             <DinoCard tone="green" softBackground>
               <View style={styles.sectionGap}>
                 <View style={styles.searchRow}>
@@ -654,7 +678,12 @@ export function DinoStudentNotesScreen({
                 ) : (
                   <View style={styles.listStack}>
                     {filteredSubjects.map((subj) => {
-                      const subjMat = (feed?.materials ?? []).find((m) => m.subject_id === subj.id);
+                      const subjMat = (feed?.materials ?? []).find(
+                        (m) => m.subject_id === subj.id && m.material_type !== 'direct_pdf'
+                      );
+                      const subjDirectCount = (feed?.materials ?? []).filter(
+                        (m) => m.subject_id === subj.id && m.material_type === 'direct_pdf'
+                      ).length;
                       return (
                         <Pressable
                           key={subj.id}
@@ -682,8 +711,14 @@ export function DinoStudentNotesScreen({
                                 {subj.education_board ? ` • ${subj.education_board}` : ''}
                                 {subjMat
                                   ? ` • ${t(
-                                      `Smart Notes Ready (${subjMat.smart_notes_page_count ?? 1}p)`,
-                                      `ஸ்மார்ட் குறிப்புகள் தயார் (${subjMat.smart_notes_page_count ?? 1} பக்.)`
+                                      `Smart Notes (${subjMat.smart_notes_page_count ?? 1}p)`,
+                                      `ஸ்மார்ட் குறிப்புகள் (${subjMat.smart_notes_page_count ?? 1} பக்.)`
+                                    )}`
+                                  : ''}
+                                {subjDirectCount > 0
+                                  ? ` • ${t(
+                                      `${subjDirectCount} Direct PDF${subjDirectCount > 1 ? 's' : ''}`,
+                                      `${subjDirectCount} நேரடி PDF`
                                     )}`
                                   : ''}
                               </DinoLabel>
@@ -780,66 +815,128 @@ export function DinoStudentNotesScreen({
                   – {activeChapter.title}
                 </DinoHeading>
 
-                <View style={styles.twoOptionRow}>
-                  <DinoCard tone="lavender" style={styles.optionCard}>
-                    <View style={styles.optionContent}>
-                      <Text style={styles.optionEmoji}>✨</Text>
-                      <DinoHeading variant="h2">
-                        {t('Handwritten Smart Notes PDF', 'கையெழுத்து ஸ்மார்ட் குறிப்புகள் PDF')}
-                      </DinoHeading>
-                      <DinoBody muted>
-                        {primaryMaterial
-                          ? t(
-                              `${primaryMaterial.smart_notes_page_count ?? 1}-page colourful handwritten notebook (${visibleNotes.length} published sections • v${primaryMaterial.published_version ?? 1})`,
-                              `${primaryMaterial.smart_notes_page_count ?? 1} பக்க வண்ணமயமான கையெழுத்து புத்தகம் (${visibleNotes.length} பகுதிகள்)`
-                            )
-                          : t(
-                              `Colourful handwritten notebook (${visibleNotes.length} sections)`,
-                              `வண்ணமயமான கையெழுத்து குறிப்புகள் (${visibleNotes.length} பகுதிகள்)`
-                            )}
-                      </DinoBody>
-                      {primaryMaterial ? (
-                        <DinoButton
-                          label={
-                            pdfBusy
-                              ? t('Opening Smart Notes PDF...', 'திறக்கிறது...')
-                              : t(
-                                  `📖 Open All ${primaryMaterial.smart_notes_page_count ?? ''} Smart Notes Pages`,
-                                  `📖 அனைத்து ${primaryMaterial.smart_notes_page_count ?? ''} பக்கங்களையும் பார்`
-                                )
-                          }
-                          disabled={pdfBusy}
-                          onPress={() =>
-                            void openIntegratedPdfViewer(
-                              primaryMaterial.id,
-                              primaryMaterial.title
-                            )
-                          }
-                        />
-                      ) : null}
-                    </View>
-                  </DinoCard>
+                {(primaryMaterial || visibleNotes.length > 0) ? (
+                  <View style={styles.twoOptionRow}>
+                    <DinoCard tone="lavender" style={styles.optionCard}>
+                      <View style={styles.optionContent}>
+                        <Text style={styles.optionEmoji}>✨</Text>
+                        <DinoHeading variant="h2">
+                          {t('Handwritten Smart Notes PDF', 'கையெழுத்து ஸ்மார்ட் குறிப்புகள் PDF')}
+                        </DinoHeading>
+                        <DinoBody muted>
+                          {primaryMaterial
+                            ? t(
+                                `${primaryMaterial.smart_notes_page_count ?? 1}-page colourful handwritten notebook (${visibleNotes.length} published sections • v${primaryMaterial.published_version ?? 1})`,
+                                `${primaryMaterial.smart_notes_page_count ?? 1} பக்க வண்ணமயமான கையெழுத்து புத்தகம் (${visibleNotes.length} பகுதிகள்)`
+                              )
+                            : t(
+                                `Colourful handwritten notebook (${visibleNotes.length} sections)`,
+                                `வண்ணமயமான கையெழுத்து குறிப்புகள் (${visibleNotes.length} பகுதிகள்)`
+                              )}
+                        </DinoBody>
+                        {primaryMaterial ? (
+                          <DinoButton
+                            label={
+                              pdfBusy
+                                ? t('Opening Smart Notes PDF...', 'திறக்கிறது...')
+                                : t(
+                                    `📖 Open All ${primaryMaterial.smart_notes_page_count ?? ''} Smart Notes Pages`,
+                                    `📖 அனைத்து ${primaryMaterial.smart_notes_page_count ?? ''} பக்கங்களையும் பார்`
+                                  )
+                            }
+                            disabled={pdfBusy}
+                            onPress={() =>
+                              void openIntegratedPdfViewer(
+                                primaryMaterial.id,
+                                primaryMaterial.title,
+                                'ai_smart_notes'
+                              )
+                            }
+                          />
+                        ) : null}
+                      </View>
+                    </DinoCard>
 
-                  <DinoCard tone="green" style={styles.optionCard}>
-                    <View style={styles.optionContent}>
-                      <Text style={styles.optionEmoji}>📝</Text>
-                      <DinoHeading variant="h2">
-                        {t('Interactive Sticky Cards', 'ஸ்மார்ட் குறிப்பு அட்டைகள்')}
-                      </DinoHeading>
-                      <DinoBody muted>
-                        {t(
-                          `Read highlighted keywords, definitions, formulas & mind maps (${visibleNotes.length} cards)`,
-                          `முக்கியச் சொற்கள், வரையறைகள், சூத்திரங்கள் & மன வரைபடங்கள் (${visibleNotes.length} அட்டைகள்)`
-                        )}
-                      </DinoBody>
-                      <DinoButton
-                        label={t('📝 View Sticky Note Cards', '📝 குறிப்பு அட்டைகளைக் காண்க')}
-                        variant="secondary"
-                        onPress={() => setViewMode('notes')}
-                      />
+                    <DinoCard tone="green" style={styles.optionCard}>
+                      <View style={styles.optionContent}>
+                        <Text style={styles.optionEmoji}>📝</Text>
+                        <DinoHeading variant="h2">
+                          {t('Interactive Sticky Cards', 'ஸ்மார்ட் குறிப்பு அட்டைகள்')}
+                        </DinoHeading>
+                        <DinoBody muted>
+                          {t(
+                            `Read highlighted keywords, definitions, formulas & mind maps (${visibleNotes.length} cards)`,
+                            `முக்கியச் சொற்கள், வரையறைகள், சூத்திரங்கள் & மன வரைபடங்கள் (${visibleNotes.length} அட்டைகள்)`
+                          )}
+                        </DinoBody>
+                        <DinoButton
+                          label={t('📝 View Sticky Note Cards', '📝 குறிப்பு அட்டைகளைக் காண்க')}
+                          variant="secondary"
+                          onPress={() => setViewMode('notes')}
+                        />
+                      </View>
+                    </DinoCard>
+                  </View>
+                ) : null}
+
+                {chapterDirectPdfs.length > 0 ? (
+                  <View style={styles.sectionGap}>
+                    <DinoHeading variant="h3" color="#065F46">
+                      📄 {t('Direct PDF Study Materials', 'நேரடி PDF பாடக் குறிப்புகள்')} ({chapterDirectPdfs.length})
+                    </DinoHeading>
+                    <View style={styles.twoOptionRow}>
+                      {chapterDirectPdfs.map((dp) => (
+                        <DinoCard key={`direct-${dp.id}`} tone="sky" style={styles.optionCard}>
+                          <View style={styles.optionContent}>
+                            <View style={styles.directPdfBadgeRow}>
+                              <DinoBadge label={t('Direct PDF', 'நேரடி PDF')} tone="green" />
+                              <DinoBadge
+                                label={
+                                  dp.language === 'tamil'
+                                    ? 'தமிழ்'
+                                    : dp.language === 'bilingual'
+                                      ? 'EN + தமிழ்'
+                                      : 'English'
+                                }
+                                tone="lavender"
+                              />
+                            </View>
+                            <DinoHeading variant="h2">{dp.title}</DinoHeading>
+                            <DinoBody muted>
+                              {t(
+                                `${dp.smart_notes_page_count ?? 1}-page study PDF • ${dp.education_board || 'CBSE'}`,
+                                `${dp.smart_notes_page_count ?? 1} பக்க PDF குறிப்பு • ${dp.education_board || 'CBSE'}`
+                              )}
+                            </DinoBody>
+                            {dp.description ? (
+                              <DinoLabel caption color={colors.textSecondary}>
+                                {dp.description}
+                              </DinoLabel>
+                            ) : null}
+                            <DinoButton
+                              label={
+                                pdfBusy
+                                  ? t('Opening PDF Viewer...', 'திறக்கிறது...')
+                                  : t(
+                                      `📖 Open Direct PDF (${dp.smart_notes_page_count ?? 1} Pages)`,
+                                      `📖 நேரடி PDF-ஐப் பார் (${dp.smart_notes_page_count ?? 1} பக்கங்கள்)`
+                                    )
+                              }
+                              disabled={pdfBusy}
+                              onPress={() =>
+                                void openIntegratedPdfViewer(
+                                  dp.id,
+                                  dp.title,
+                                  'direct_pdf'
+                                )
+                              }
+                            />
+                          </View>
+                        </DinoCard>
+                      ))}
                     </View>
-                  </DinoCard>
-                </View>
+                  </View>
+                ) : null}
               </View>
             </DinoCard>
           ) : null}
@@ -1226,6 +1323,12 @@ const styles = StyleSheet.create({
   },
   optionEmoji: {
     fontSize: 34,
+  },
+  directPdfBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    alignItems: 'center',
   },
   notesStack: {
     gap: spacing.md,
