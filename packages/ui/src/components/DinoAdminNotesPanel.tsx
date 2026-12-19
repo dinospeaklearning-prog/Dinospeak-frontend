@@ -23,6 +23,7 @@ import {
 import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
+import { DinoAdminUnifiedLibrary } from './DinoAdminUnifiedLibrary';
 import { DinoDirectPdfPanel } from './DinoDirectPdfPanel';
 import {
   DiagramSpec,
@@ -1420,75 +1421,109 @@ export function DinoAdminNotesPanel({
 
   return (
     <View style={styles.container}>
-      {/* Clearly Separated Study Materials Mode Switcher (AI Smart Notes vs Direct PDF Upload) */}
-      <View style={styles.modeSwitcherBar}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setStudyMode('ai')}
-          style={({ pressed }) => [
-            styles.modeTab,
-            studyMode === 'ai' && styles.modeTabAiActive,
-            pressed && { opacity: 0.92 },
-          ]}
-        >
-          <Text
-            style={[
-              styles.modeTabTitle,
-              studyMode === 'ai' && styles.modeTabAiTitleActive,
-            ]}
-          >
-            ✨ {t('AI Smart Notes', 'AI ஸ்மார்ட் குறிப்புகள்')}
-          </Text>
-          <Text
-            style={[
-              styles.modeTabSub,
-              studyMode === 'ai' && styles.modeTabSubActive,
-            ]}
-          >
-            {t(
-              'Extract & generate handwritten-style Smart Notes',
-              'AI மூலம் கையெழுத்து வடிவ குறிப்புகள் உருவாக்கு'
-            )}
-          </Text>
-        </Pressable>
+      {/* =====================================================================
+          UNIFIED MY SMART NOTES LIBRARY (FOCUS = MANAGE)
+          Shows BOTH AI Smart Notes & directly uploaded PDFs in ONE library!
+         ===================================================================== */}
+      {focusSection === 'manage' ? (
+        <>
+          <DinoAdminUnifiedLibrary
+            apiUrl={apiUrl}
+            authToken={authToken}
+            onSessionExpired={onSessionExpired}
+            onOpenAiNoteEditor={(matId) => {
+              setActiveMaterialId(matId);
+              setShowNotesEditor(true);
+            }}
+          />
+          {showNotesEditor && activeMaterial ? (
+            <DinoCard tone="green" softBackground>
+              <View style={styles.notesSectionHeader}>
+                <DinoHeading variant="h3">
+                  📝 {t('Editing Sticky Cards:', 'குறிப்பு அட்டைகள்:')} {activeMaterial.title}
+                </DinoHeading>
+                <DinoButton
+                  label={t('✕ Close Card Editor', '✕ மூடு')}
+                  variant="outline"
+                  onPress={() => setShowNotesEditor(false)}
+                />
+              </View>
+            </DinoCard>
+          ) : null}
+        </>
+      ) : (
+        <>
+          {/* Two Clear Admin Upload Methods: Option 1 (AI Smart Notes) & Option 2 (Direct PDF Upload) */}
+          <View style={styles.modeSwitcherBar}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setStudyMode('ai')}
+              style={({ pressed }) => [
+                styles.modeTab,
+                studyMode === 'ai' && styles.modeTabAiActive,
+                pressed && { opacity: 0.92 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeTabTitle,
+                  studyMode === 'ai' && styles.modeTabAiTitleActive,
+                ]}
+              >
+                ✨ {t('AI Smart Notes', 'AI ஸ்மார்ட் குறிப்புகள்')}
+              </Text>
+              <Text
+                style={[
+                  styles.modeTabSub,
+                  studyMode === 'ai' && styles.modeTabSubActive,
+                ]}
+              >
+                {t(
+                  'Upload PDF → Generate Smart Notes → Preview → Publish',
+                  'AI மூலம் கையெழுத்து வடிவ குறிப்புகள் உருவாக்கு'
+                )}
+              </Text>
+            </Pressable>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setStudyMode('direct')}
-          style={({ pressed }) => [
-            styles.modeTab,
-            studyMode === 'direct' && styles.modeTabDirectActive,
-            pressed && { opacity: 0.92 },
-          ]}
-        >
-          <Text
-            style={[
-              styles.modeTabTitle,
-              studyMode === 'direct' && styles.modeTabDirectTitleActive,
-            ]}
-          >
-            📄 {t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்')}
-          </Text>
-          <Text
-            style={[
-              styles.modeTabSub,
-              studyMode === 'direct' && styles.modeTabSubActive,
-            ]}
-          >
-            {t(
-              'Publish original study PDFs directly (Zero AI)',
-              'அசல் PDF-ஐ நேரடியாக மாணவர்களுக்கு வெளியிடு'
-            )}
-          </Text>
-        </Pressable>
-      </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setStudyMode('direct')}
+              style={({ pressed }) => [
+                styles.modeTab,
+                studyMode === 'direct' && styles.modeTabDirectActive,
+                pressed && { opacity: 0.92 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeTabTitle,
+                  studyMode === 'direct' && styles.modeTabDirectTitleActive,
+                ]}
+              >
+                📄 {t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்')}
+              </Text>
+              <Text
+                style={[
+                  styles.modeTabSub,
+                  studyMode === 'direct' && styles.modeTabSubActive,
+                ]}
+              >
+                {t(
+                  'Upload original study PDF directly (appears in My Smart Notes)',
+                  'அசல் PDF-ஐ நேரடியாகப் பதிவேற்று (என் ஸ்மார்ட் குறிப்புகளில் தோன்றும்)'
+                )}
+              </Text>
+            </Pressable>
+          </View>
+        </>
+      )}
 
-      {studyMode === 'direct' ? (
+      {focusSection !== 'manage' && studyMode === 'direct' ? (
         <DinoDirectPdfPanel
           apiUrl={apiUrl}
           authToken={authToken}
           onSessionExpired={onSessionExpired}
-          focusSection={focusSection}
+          focusSection="upload"
         />
       ) : (
         <>
@@ -1901,7 +1936,7 @@ export function DinoAdminNotesPanel({
       {/* =====================================================================
           REFERENCE IMAGE 2 — SMART NOTES RESULT, STATISTICS & PUBLISH PANEL
          ===================================================================== */}
-      {activeMaterial ? (
+      {focusSection !== 'manage' && activeMaterial ? (
         <View style={styles.ref2PanelCard}>
           {/* Header with Dino Mascot + Chapter Title + Metadata + Ready Badge */}
           <View style={styles.ref2HeaderRow}>
@@ -2462,8 +2497,8 @@ export function DinoAdminNotesPanel({
         </View>
       ) : null}
 
-      {/* Saved Smart Notes Switcher (when multiple PDFs exist) */}
-      {materials.length > 0 ? (
+      {/* Saved Smart Notes Switcher (when generating AI Smart Notes) */}
+      {focusSection !== 'manage' && materials.length > 0 ? (
         <DinoCard tone="lavender" softBackground>
           <View style={styles.sectionGap}>
             <View style={styles.notesSectionHeader}>

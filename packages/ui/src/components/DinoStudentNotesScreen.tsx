@@ -21,7 +21,7 @@ import { fetchAuthenticatedPdfBlobUrl, revokeBlobUrl } from '../utils/pdfDownloa
 import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
-import { DinoHeader } from './DinoHeader';
+import { DinoLanguageSwitch } from './DinoLanguageSwitch';
 import { DinoScreenContainer } from './DinoScreenContainer';
 import {
   DiagramSpec,
@@ -349,9 +349,7 @@ export function DinoStudentNotesScreen({
         return {
           open: true,
           materialId,
-          title: isDirectPdf
-            ? `${info.title || fallbackTitle || 'Study PDF'} (${t('Direct PDF', 'நேரடி PDF')})`
-            : `${info.title || fallbackTitle || 'Smart Notes'} (${t('Handwritten Notes', 'கையெழுத்து குறிப்புகள்')})`,
+          title: info.title || fallbackTitle || t('Smart Notes', 'ஸ்மார்ட் குறிப்புகள்'),
           subtitle: `Class ${info.class_level} • ${info.subject_name} • Ch. ${info.chapter_number}: ${info.chapter_title}`,
           currentPage: 1,
           totalPages,
@@ -454,16 +452,24 @@ export function DinoStudentNotesScreen({
   const activeSubject = feed?.subjects.find((s) => s.id === selectedSubjectId) ?? null;
   const activeChapter =
     activeSubject?.chapters.find((c) => c.id === selectedChapterId) ?? null;
-  const chapterMaterials = (feed?.materials ?? []).filter(
+
+  // Deduplicate all study materials stably by (material_type, id) while keeping genuinely different PDFs
+  const uniqueMaterials = React.useMemo(() => {
+    const seen = new Map<string, StudentMaterialRef>();
+    for (const m of feed?.materials ?? []) {
+      const uid = `${m.material_type || 'ai_smart_notes'}-${m.id}`;
+      if (!seen.has(uid)) seen.set(uid, m);
+    }
+    return Array.from(seen.values());
+  }, [feed?.materials]);
+
+  const chapterMaterials = uniqueMaterials.filter(
     (m) =>
       (selectedSubjectId === null || m.subject_id === selectedSubjectId) &&
       (selectedChapterId === null || m.chapter_id === selectedChapterId)
   );
   const chapterAiMaterials = chapterMaterials.filter(
     (m) => m.material_type !== 'direct_pdf'
-  );
-  const chapterDirectPdfs = chapterMaterials.filter(
-    (m) => m.material_type === 'direct_pdf'
   );
   const needle = searchQuery.trim().toLowerCase();
   const visibleNotes = (feed?.notes ?? []).filter((n) => {
@@ -484,19 +490,25 @@ export function DinoStudentNotesScreen({
       .toLowerCase();
     return hay.includes(needle);
   });
-  const matchingDirectPdfs = (feed?.materials ?? []).filter((m) => {
-    if (m.material_type !== 'direct_pdf') return false;
-    if (!needle) return true;
+  const matchingMaterialMatches = uniqueMaterials.filter((m) => {
+    if (!needle) return false;
     const subj = feed?.subjects.find((s) => s.id === m.subject_id);
     const chap = subj?.chapters.find((c) => c.id === m.chapter_id);
     const hay = `${m.title} ${m.description || ''} ${subj?.name || ''} ${chap?.title || ''} ${m.education_board || ''}`.toLowerCase();
     return hay.includes(needle);
   });
-  const filteredSubjects = (feed?.subjects ?? []).filter((s) => {
+  const uniqueSubjects = React.useMemo(() => {
+    const seen = new Map<number, StudentSubjectRef>();
+    for (const s of feed?.subjects ?? []) {
+      if (!seen.has(s.id)) seen.set(s.id, s);
+    }
+    return Array.from(seen.values());
+  }, [feed?.subjects]);
+  const filteredSubjects = uniqueSubjects.filter((s) => {
     if (!needle) return true;
     if (s.name.toLowerCase().includes(needle)) return true;
     if (s.chapters.some((c) => c.title.toLowerCase().includes(needle))) return true;
-    if (matchingDirectPdfs.some((dp) => dp.subject_id === s.id)) return true;
+    if (matchingMaterialMatches.some((mat) => mat.subject_id === s.id)) return true;
     return visibleNotes.some((n) => n.subject_id === s.id);
   });
   const primaryMaterial = chapterAiMaterials[0] ?? null;
@@ -509,41 +521,30 @@ export function DinoStudentNotesScreen({
     : basePageWidth;
 
   return (
-    <DinoScreenContainer maxWidth={1060}>
-      <DinoHeader platformLabel={platformLabel} />
-
-      <View style={styles.topActions}>
-        {onNavigateHome ? (
-          <DinoButton
-            label={t('← Back to Dashboard', '← முகப்புக்குத் திரும்பு')}
-            variant="outline"
-            onPress={onNavigateHome}
-          />
-        ) : null}
-        {sessionToken && feed ? (
-          <View style={styles.sessionBar}>
+    <DinoScreenContainer maxWidth={1020}>
+      {/* Single Compact Jungle Header */}
+      <View style={styles.compactHeaderBar}>
+        <View style={styles.compactHeaderLeft}>
+          {onNavigateHome ? (
+            <DinoButton
+              label={t('← Dashboard', '← முகப்பு')}
+              variant="outline"
+              onPress={onNavigateHome}
+            />
+          ) : null}
+          <DinoHeading variant="h2" color="#064E3B">
+            📒 {t('Smart Notes', 'ஸ்மார்ட் குறிப்புகள்')}
+          </DinoHeading>
+        </View>
+        <View style={styles.compactHeaderRight}>
+          {sessionToken && feed ? (
             <DinoBadge
               label={`${feed.student_name} • ${t(`Class ${feed.class_level}`, `வகுப்பு ${feed.class_level}`)}`}
               tone="green"
             />
-            {feed.is_senior_hub ? (
-              <DinoBadge
-                label={t(
-                  `Senior Exam Prep (Class ${feed.class_level})`,
-                  `மேல்நிலை தேர்வு தயாரிப்பு (வகுப்பு ${feed.class_level})`
-                )}
-                tone="lavender"
-              />
-            ) : null}
-            <DinoButton
-              label={loadingNotes ? t('Refreshing...', 'புதுப்பிக்கிறது...') : t('Refresh', 'புதுப்பி')}
-              variant="secondary"
-              disabled={loadingNotes}
-              onPress={() => void loadPublishedNotes(sessionToken, null, null)}
-            />
-            <DinoButton label={t('Log Out', 'வெளியேறு')} variant="outline" onPress={handleSignOut} />
-          </View>
-        ) : null}
+          ) : null}
+          <DinoLanguageSwitch />
+        </View>
       </View>
 
       {!hydrated ? (
@@ -645,93 +646,13 @@ export function DinoStudentNotesScreen({
             </DinoCard>
           ) : null}
 
-          {/* DIRECT STUDY PDFs QUICK SECTION (DISTINCT FROM AI SMART NOTES) */}
-          {viewMode === 'subjects' && matchingDirectPdfs.length > 0 ? (
-            <DinoCard tone="sky" softBackground>
-              <View style={styles.sectionGap}>
-                <View style={styles.headerLine}>
-                  <DinoHeading variant="h2" color="#0369A1">
-                    📄 {t('Direct Study PDFs', 'நேரடி படிப்பு PDF-கள்')} ({matchingDirectPdfs.length})
-                  </DinoHeading>
-                  <DinoBadge
-                    label={t('Original Teacher PDFs', 'அசல் ஆசிரியர் PDF')}
-                    tone="green"
-                  />
-                </View>
-                <View style={styles.twoOptionRow}>
-                  {matchingDirectPdfs.map((dp) => {
-                    const subj = feed?.subjects.find((s) => s.id === dp.subject_id);
-                    const chap = subj?.chapters.find((c) => c.id === dp.chapter_id);
-                    return (
-                      <DinoCard key={`feed-dp-${dp.id}`} tone="green" style={styles.optionCard}>
-                        <View style={styles.optionContent}>
-                          <View style={styles.directPdfBadgeRow}>
-                            <DinoBadge label={t('Direct Study PDF', 'நேரடி PDF')} tone="green" />
-                            <DinoBadge
-                              label={
-                                dp.language === 'tamil'
-                                  ? 'தமிழ்'
-                                  : dp.language === 'bilingual'
-                                    ? 'EN + தமிழ்'
-                                    : 'English'
-                              }
-                              tone="lavender"
-                            />
-                            <DinoBadge
-                              label={dp.education_board || 'CBSE'}
-                              tone="amber"
-                            />
-                          </View>
-                          <DinoHeading variant="h3">{dp.title}</DinoHeading>
-                          <DinoLabel caption color={colors.textSecondary}>
-                            {subj?.name || 'Subject'}
-                            {chap ? ` • Ch. ${chap.chapter_number}: ${chap.title}` : ''} •{' '}
-                            {dp.smart_notes_page_count ?? 1}{' '}
-                            {t('pages', 'பக்கங்கள்')}
-                          </DinoLabel>
-                          {dp.description ? (
-                            <DinoBody muted>{dp.description}</DinoBody>
-                          ) : null}
-                          <DinoButton
-                            label={
-                              pdfBusy
-                                ? t('Opening PDF...', 'திறக்கிறது...')
-                                : t(
-                                    `📖 View PDF (${dp.smart_notes_page_count ?? 1} Pages)`,
-                                    `📖 PDF பார் (${dp.smart_notes_page_count ?? 1} பக்கங்கள்)`
-                                  )
-                            }
-                            disabled={pdfBusy}
-                            onPress={() =>
-                              void openIntegratedPdfViewer(
-                                dp.id,
-                                dp.title,
-                                'direct_pdf'
-                              )
-                            }
-                          />
-                        </View>
-                      </DinoCard>
-                    );
-                  })}
-                </View>
-              </View>
-            </DinoCard>
-          ) : null}
-
-          {/* SCREEN 5: Select Subject (Locked to Student's Registered Class) */}
+          {/* UNIFIED SCREEN: Select Subject */}
           {viewMode === 'subjects' ? (
-            <DinoCard tone="lavender" softBackground>
+            <DinoCard tone="green" softBackground>
               <View style={styles.sectionGap}>
-                <View style={styles.headerLine}>
-                  <DinoHeading variant="h1">
-                    {t('📒 Smart Notes', '📒 ஸ்மார்ட் குறிப்புகள்')}
-                  </DinoHeading>
-                  <DinoBadge
-                    label={feed ? t(`Class ${feed.class_level}`, `வகுப்பு ${feed.class_level}`) : ''}
-                    tone="lavender"
-                  />
-                </View>
+                <DinoHeading variant="h2" color="#064E3B">
+                  📚 {t('Choose a Subject', 'பாடத்தைத் தேர்ந்தெடுக்கவும்')}
+                </DinoHeading>
 
                 {filteredSubjects.length === 0 ? (
                   <DinoCard tone="amber">
@@ -743,8 +664,8 @@ export function DinoStudentNotesScreen({
                     {!hasActiveFilter ? (
                       <DinoBody muted>
                         {t(
-                          `Only approved notes published by your admin for Class ${feed?.class_level ?? ''} appear here.`,
-                          `உங்கள் வகுப்பிற்காக நிர்வாகி வெளியிட்ட குறிப்புகள் மட்டுமே இங்கு காட்டப்படும்.`
+                          `Only study materials published for Class ${feed?.class_level ?? ''} appear here.`,
+                          `உங்கள் வகுப்பிற்காக வெளியிடப்பட்ட குறிப்புகள் மட்டுமே இங்கு காட்டப்படும்.`
                         )}
                       </DinoBody>
                     ) : null}
@@ -752,11 +673,8 @@ export function DinoStudentNotesScreen({
                 ) : (
                   <View style={styles.listStack}>
                     {filteredSubjects.map((subj) => {
-                      const subjMat = (feed?.materials ?? []).find(
-                        (m) => m.subject_id === subj.id && m.material_type !== 'direct_pdf'
-                      );
-                      const subjDirectCount = (feed?.materials ?? []).filter(
-                        (m) => m.subject_id === subj.id && m.material_type === 'direct_pdf'
+                      const subjMatsCount = uniqueMaterials.filter(
+                        (m) => m.subject_id === subj.id
                       ).length;
                       return (
                         <Pressable
@@ -783,17 +701,8 @@ export function DinoStudentNotesScreen({
                                   'அத்தியாயங்கள்'
                                 )}
                                 {subj.education_board ? ` • ${subj.education_board}` : ''}
-                                {subjMat
-                                  ? ` • ${t(
-                                      `Smart Notes (${subjMat.smart_notes_page_count ?? 1}p)`,
-                                      `ஸ்மார்ட் குறிப்புகள் (${subjMat.smart_notes_page_count ?? 1} பக்.)`
-                                    )}`
-                                  : ''}
-                                {subjDirectCount > 0
-                                  ? ` • ${t(
-                                      `${subjDirectCount} Direct PDF${subjDirectCount > 1 ? 's' : ''}`,
-                                      `${subjDirectCount} நேரடி PDF`
-                                    )}`
+                                {subjMatsCount > 0
+                                  ? ` • ${subjMatsCount} ${t('notes', 'குறிப்புகள்')}`
                                   : ''}
                               </DinoLabel>
                             </View>
@@ -808,87 +717,13 @@ export function DinoStudentNotesScreen({
             </DinoCard>
           ) : null}
 
-          {/* DIRECT STUDY PDFs QUICK SECTION (DISTINCT FROM AI SMART NOTES) */}
-          {viewMode === 'subjects' && matchingDirectPdfs.length > 0 ? (
-            <DinoCard tone="sky" softBackground>
-              <View style={styles.sectionGap}>
-                <View style={styles.headerLine}>
-                  <DinoHeading variant="h2" color="#0369A1">
-                    📄 {t('Direct Study PDFs', 'நேரடி படிப்பு PDF-கள்')} ({matchingDirectPdfs.length})
-                  </DinoHeading>
-                  <DinoBadge
-                    label={t('Original Teacher PDFs', 'அசல் ஆசிரியர் PDF')}
-                    tone="green"
-                  />
-                </View>
-                <View style={styles.twoOptionRow}>
-                  {matchingDirectPdfs.map((dp) => {
-                    const subj = feed?.subjects.find((s) => s.id === dp.subject_id);
-                    const chap = subj?.chapters.find((c) => c.id === dp.chapter_id);
-                    return (
-                      <DinoCard key={`feed-dp-${dp.id}`} tone="green" style={styles.optionCard}>
-                        <View style={styles.optionContent}>
-                          <View style={styles.directPdfBadgeRow}>
-                            <DinoBadge label={t('Direct Study PDF', 'நேரடி PDF')} tone="green" />
-                            <DinoBadge
-                              label={
-                                dp.language === 'tamil'
-                                  ? 'தமிழ்'
-                                  : dp.language === 'bilingual'
-                                    ? 'EN + தமிழ்'
-                                    : 'English'
-                              }
-                              tone="lavender"
-                            />
-                            <DinoBadge
-                              label={dp.education_board || 'CBSE'}
-                              tone="amber"
-                            />
-                          </View>
-                          <DinoHeading variant="h3">{dp.title}</DinoHeading>
-                          <DinoLabel caption color={colors.textSecondary}>
-                            {subj?.name || 'Subject'}
-                            {chap ? ` • Ch. ${chap.chapter_number}: ${chap.title}` : ''} •{' '}
-                            {dp.smart_notes_page_count ?? 1}{' '}
-                            {t('pages', 'பக்கங்கள்')}
-                          </DinoLabel>
-                          {dp.description ? (
-                            <DinoBody muted>{dp.description}</DinoBody>
-                          ) : null}
-                          <DinoButton
-                            label={
-                              pdfBusy
-                                ? t('Opening PDF...', 'திறக்கிறது...')
-                                : t(
-                                    `📖 View PDF (${dp.smart_notes_page_count ?? 1} Pages)`,
-                                    `📖 PDF பார் (${dp.smart_notes_page_count ?? 1} பக்கங்கள்)`
-                                  )
-                            }
-                            disabled={pdfBusy}
-                            onPress={() =>
-                              void openIntegratedPdfViewer(
-                                dp.id,
-                                dp.title,
-                                'direct_pdf'
-                              )
-                            }
-                          />
-                        </View>
-                      </DinoCard>
-                    );
-                  })}
-                </View>
-              </View>
-            </DinoCard>
-          ) : null}
-
-          {/* SCREEN 6: Choose Chapter */}
+          {/* UNIFIED SCREEN: Choose Chapter */}
           {viewMode === 'chapters' && activeSubject ? (
-            <DinoCard tone="sky" softBackground>
+            <DinoCard tone="green" softBackground>
               <View style={styles.sectionGap}>
                 <View style={styles.headerLine}>
                   <DinoButton
-                    label={t('← All Subjects', '← அனைத்துப் பாடங்கள்')}
+                    label={t('← Subjects', '← பாடங்கள்')}
                     variant="outline"
                     onPress={() => {
                       setSelectedSubjectId(null);
@@ -896,113 +731,47 @@ export function DinoStudentNotesScreen({
                       setViewMode('subjects');
                     }}
                   />
-                  <DinoBadge
-                    label={feed ? t(`Class ${feed.class_level}`, `வகுப்பு ${feed.class_level}`) : ''}
-                    tone="lavender"
-                  />
                 </View>
 
-                <DinoHeading variant="h1">
+                <DinoHeading variant="h2" color="#064E3B">
                   {subjectIcon(activeSubject.name)} {activeSubject.name} –{' '}
                   {t('Chapters', 'அத்தியாயங்கள்')}
                 </DinoHeading>
 
                 <View style={styles.listStack}>
-                  {activeSubject.chapters.map((ch) => (
-                    <Pressable
-                      key={ch.id}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setSelectedChapterId(ch.id);
-                        setViewMode('chapter_hub');
-                      }}
-                      style={({ pressed }) => [
-                        styles.navListRow,
-                        pressed && styles.navListRowPressed,
-                      ]}
-                    >
-                      <View style={styles.navRowLeft}>
-                        <Text style={styles.navRowEmoji}>📁</Text>
-                        <DinoHeading variant="h3">
-                          {t(`Chapter ${ch.chapter_number}`, `அத்தியாயம் ${ch.chapter_number}`)} –{' '}
-                          {ch.title}
-                        </DinoHeading>
-                      </View>
-                      <DinoBadge label={t('Notes ›', 'குறிப்புகள் ›')} tone="green" />
-                    </Pressable>
-                  ))}
-                </View>
-              </View>
-            </DinoCard>
-          ) : null}
-
-          {/* DIRECT STUDY PDFs QUICK SECTION (DISTINCT FROM AI SMART NOTES) */}
-          {viewMode === 'subjects' && matchingDirectPdfs.length > 0 ? (
-            <DinoCard tone="sky" softBackground>
-              <View style={styles.sectionGap}>
-                <View style={styles.headerLine}>
-                  <DinoHeading variant="h2" color="#0369A1">
-                    📄 {t('Direct Study PDFs', 'நேரடி படிப்பு PDF-கள்')} ({matchingDirectPdfs.length})
-                  </DinoHeading>
-                  <DinoBadge
-                    label={t('Original Teacher PDFs', 'அசல் ஆசிரியர் PDF')}
-                    tone="green"
-                  />
-                </View>
-                <View style={styles.twoOptionRow}>
-                  {matchingDirectPdfs.map((dp) => {
-                    const subj = feed?.subjects.find((s) => s.id === dp.subject_id);
-                    const chap = subj?.chapters.find((c) => c.id === dp.chapter_id);
+                  {activeSubject.chapters.map((ch) => {
+                    const chMatsCount = uniqueMaterials.filter(
+                      (m) => m.subject_id === activeSubject.id && m.chapter_id === ch.id
+                    ).length;
                     return (
-                      <DinoCard key={`feed-dp-${dp.id}`} tone="green" style={styles.optionCard}>
-                        <View style={styles.optionContent}>
-                          <View style={styles.directPdfBadgeRow}>
-                            <DinoBadge label={t('Direct Study PDF', 'நேரடி PDF')} tone="green" />
-                            <DinoBadge
-                              label={
-                                dp.language === 'tamil'
-                                  ? 'தமிழ்'
-                                  : dp.language === 'bilingual'
-                                    ? 'EN + தமிழ்'
-                                    : 'English'
-                              }
-                              tone="lavender"
-                            />
-                            <DinoBadge
-                              label={dp.education_board || 'CBSE'}
-                              tone="amber"
-                            />
-                          </View>
-                          <DinoHeading variant="h3">{dp.title}</DinoHeading>
-                          <DinoLabel caption color={colors.textSecondary}>
-                            {subj?.name || 'Subject'}
-                            {chap ? ` • Ch. ${chap.chapter_number}: ${chap.title}` : ''} •{' '}
-                            {dp.smart_notes_page_count ?? 1}{' '}
-                            {t('pages', 'பக்கங்கள்')}
-                          </DinoLabel>
-                          {dp.description ? (
-                            <DinoBody muted>{dp.description}</DinoBody>
-                          ) : null}
-                          <DinoButton
-                            label={
-                              pdfBusy
-                                ? t('Opening PDF...', 'திறக்கிறது...')
-                                : t(
-                                    `📖 View PDF (${dp.smart_notes_page_count ?? 1} Pages)`,
-                                    `📖 PDF பார் (${dp.smart_notes_page_count ?? 1} பக்கங்கள்)`
-                                  )
-                            }
-                            disabled={pdfBusy}
-                            onPress={() =>
-                              void openIntegratedPdfViewer(
-                                dp.id,
-                                dp.title,
-                                'direct_pdf'
-                              )
-                            }
-                          />
+                      <Pressable
+                        key={ch.id}
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setSelectedChapterId(ch.id);
+                          setViewMode('chapter_hub');
+                        }}
+                        style={({ pressed }) => [
+                          styles.navListRow,
+                          pressed && styles.navListRowPressed,
+                        ]}
+                      >
+                        <View style={styles.navRowLeft}>
+                          <Text style={styles.navRowEmoji}>📁</Text>
+                          <DinoHeading variant="h3">
+                            {t(`Chapter ${ch.chapter_number}`, `அத்தியாயம் ${ch.chapter_number}`)} –{' '}
+                            {ch.title}
+                          </DinoHeading>
                         </View>
-                      </DinoCard>
+                        <DinoBadge
+                          label={
+                            chMatsCount > 0
+                              ? `${chMatsCount} ${t('View Notes ›', 'குறிப்புகள் ›')}`
+                              : t('View Notes ›', 'குறிப்புகள் ›')
+                          }
+                          tone="green"
+                        />
+                      </Pressable>
                     );
                   })}
                 </View>
@@ -1010,9 +779,9 @@ export function DinoStudentNotesScreen({
             </DinoCard>
           ) : null}
 
-          {/* SCREEN 7: Access AI Smart Notes or Original PDF */}
+          {/* UNIFIED SCREEN: Selected Chapter Study Notes & Sticky Cards */}
           {viewMode === 'chapter_hub' && activeSubject && activeChapter ? (
-            <DinoCard tone="amber" softBackground>
+            <DinoCard tone="green" softBackground>
               <View style={styles.sectionGap}>
                 <View style={styles.headerLine}>
                   <DinoButton
@@ -1023,13 +792,9 @@ export function DinoStudentNotesScreen({
                       setViewMode('chapters');
                     }}
                   />
-                  <DinoBadge
-                    label={feed ? t(`Class ${feed.class_level}`, `வகுப்பு ${feed.class_level}`) : ''}
-                    tone="lavender"
-                  />
                 </View>
 
-                <DinoHeading variant="h1">
+                <DinoHeading variant="h2" color="#064E3B">
                   {t(
                     `Chapter ${activeChapter.chapter_number}`,
                     `அத்தியாயம் ${activeChapter.chapter_number}`
@@ -1037,52 +802,53 @@ export function DinoStudentNotesScreen({
                   – {activeChapter.title}
                 </DinoHeading>
 
-                {(primaryMaterial || visibleNotes.length > 0) ? (
-                  <View style={styles.twoOptionRow}>
-                    <DinoCard tone="lavender" style={styles.optionCard}>
+                <View style={styles.twoOptionRow}>
+                  {chapterMaterials.map((mat) => (
+                    <DinoCard
+                      key={`${mat.material_type || 'ai_smart_notes'}-${mat.id}`}
+                      tone="lavender"
+                      style={styles.optionCard}
+                    >
                       <View style={styles.optionContent}>
-                        <Text style={styles.optionEmoji}>✨</Text>
-                        <DinoHeading variant="h2">
-                          {t('Handwritten Smart Notes PDF', 'கையெழுத்து ஸ்மார்ட் குறிப்புகள் PDF')}
-                        </DinoHeading>
-                        <DinoBody muted>
-                          {primaryMaterial
-                            ? t(
-                                `${primaryMaterial.smart_notes_page_count ?? 1}-page colourful handwritten notebook (${visibleNotes.length} published sections • v${primaryMaterial.published_version ?? 1})`,
-                                `${primaryMaterial.smart_notes_page_count ?? 1} பக்க வண்ணமயமான கையெழுத்து புத்தகம் (${visibleNotes.length} பகுதிகள்)`
-                              )
-                            : t(
-                                `Colourful handwritten notebook (${visibleNotes.length} sections)`,
-                                `வண்ணமயமான கையெழுத்து குறிப்புகள் (${visibleNotes.length} பகுதிகள்)`
-                              )}
-                        </DinoBody>
-                        {primaryMaterial ? (
-                          <DinoButton
-                            label={
-                              pdfBusy
-                                ? t('Opening Smart Notes PDF...', 'திறக்கிறது...')
-                                : t(
-                                    `📖 Open All ${primaryMaterial.smart_notes_page_count ?? ''} Smart Notes Pages`,
-                                    `📖 அனைத்து ${primaryMaterial.smart_notes_page_count ?? ''} பக்கங்களையும் பார்`
-                                  )
-                            }
-                            disabled={pdfBusy}
-                            onPress={() =>
-                              void openIntegratedPdfViewer(
-                                primaryMaterial.id,
-                                primaryMaterial.title,
-                                'ai_smart_notes'
-                              )
-                            }
-                          />
-                        ) : null}
+                        <Text style={styles.optionEmoji}>📖</Text>
+                        <DinoHeading variant="h3">{mat.title}</DinoHeading>
+                        <DinoLabel caption color={colors.textSecondary}>
+                          {mat.education_board || activeSubject.education_board || 'CBSE'} •{' '}
+                          {mat.language === 'tamil'
+                            ? 'தமிழ்'
+                            : mat.language === 'bilingual'
+                              ? 'EN + தமிழ்'
+                              : 'English'}{' '}
+                          • {mat.smart_notes_page_count ?? 1} {t('pages', 'பக்கங்கள்')}
+                        </DinoLabel>
+                        {mat.description ? <DinoBody muted>{mat.description}</DinoBody> : null}
+                        <DinoButton
+                          label={
+                            pdfBusy
+                              ? t('Opening Notes...', 'திறக்கிறது...')
+                              : t(
+                                  `📖 View Notes (${mat.smart_notes_page_count ?? 1} Pages)`,
+                                  `📖 குறிப்புகளைப் பார் (${mat.smart_notes_page_count ?? 1} பக்கங்கள்)`
+                                )
+                          }
+                          disabled={pdfBusy}
+                          onPress={() =>
+                            void openIntegratedPdfViewer(
+                              mat.id,
+                              mat.title,
+                              mat.material_type || 'ai_smart_notes'
+                            )
+                          }
+                        />
                       </View>
                     </DinoCard>
+                  ))}
 
+                  {visibleNotes.length > 0 ? (
                     <DinoCard tone="green" style={styles.optionCard}>
                       <View style={styles.optionContent}>
                         <Text style={styles.optionEmoji}>📝</Text>
-                        <DinoHeading variant="h2">
+                        <DinoHeading variant="h3">
                           {t('Interactive Sticky Cards', 'ஸ்மார்ட் குறிப்பு அட்டைகள்')}
                         </DinoHeading>
                         <DinoBody muted>
@@ -1098,140 +864,7 @@ export function DinoStudentNotesScreen({
                         />
                       </View>
                     </DinoCard>
-                  </View>
-                ) : null}
-
-                {chapterDirectPdfs.length > 0 ? (
-                  <View style={styles.sectionGap}>
-                    <DinoHeading variant="h3" color="#065F46">
-                      📄 {t('Direct PDF Study Materials', 'நேரடி PDF பாடக் குறிப்புகள்')} ({chapterDirectPdfs.length})
-                    </DinoHeading>
-                    <View style={styles.twoOptionRow}>
-                      {chapterDirectPdfs.map((dp) => (
-                        <DinoCard key={`direct-${dp.id}`} tone="sky" style={styles.optionCard}>
-                          <View style={styles.optionContent}>
-                            <View style={styles.directPdfBadgeRow}>
-                              <DinoBadge label={t('Direct PDF', 'நேரடி PDF')} tone="green" />
-                              <DinoBadge
-                                label={
-                                  dp.language === 'tamil'
-                                    ? 'தமிழ்'
-                                    : dp.language === 'bilingual'
-                                      ? 'EN + தமிழ்'
-                                      : 'English'
-                                }
-                                tone="lavender"
-                              />
-                            </View>
-                            <DinoHeading variant="h2">{dp.title}</DinoHeading>
-                            <DinoBody muted>
-                              {t(
-                                `${dp.smart_notes_page_count ?? 1}-page study PDF • ${dp.education_board || 'CBSE'}`,
-                                `${dp.smart_notes_page_count ?? 1} பக்க PDF குறிப்பு • ${dp.education_board || 'CBSE'}`
-                              )}
-                            </DinoBody>
-                            {dp.description ? (
-                              <DinoLabel caption color={colors.textSecondary}>
-                                {dp.description}
-                              </DinoLabel>
-                            ) : null}
-                            <DinoButton
-                              label={
-                                pdfBusy
-                                  ? t('Opening PDF Viewer...', 'திறக்கிறது...')
-                                  : t(
-                                      `📖 View PDF (${dp.smart_notes_page_count ?? 1} Pages)`,
-                                      `📖 PDF பார் (${dp.smart_notes_page_count ?? 1} பக்கங்கள்)`
-                                    )
-                              }
-                              disabled={pdfBusy}
-                              onPress={() =>
-                                void openIntegratedPdfViewer(
-                                  dp.id,
-                                  dp.title,
-                                  'direct_pdf'
-                                )
-                              }
-                            />
-                          </View>
-                        </DinoCard>
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-              </View>
-            </DinoCard>
-          ) : null}
-
-          {/* DIRECT STUDY PDFs QUICK SECTION (DISTINCT FROM AI SMART NOTES) */}
-          {viewMode === 'subjects' && matchingDirectPdfs.length > 0 ? (
-            <DinoCard tone="sky" softBackground>
-              <View style={styles.sectionGap}>
-                <View style={styles.headerLine}>
-                  <DinoHeading variant="h2" color="#0369A1">
-                    📄 {t('Direct Study PDFs', 'நேரடி படிப்பு PDF-கள்')} ({matchingDirectPdfs.length})
-                  </DinoHeading>
-                  <DinoBadge
-                    label={t('Original Teacher PDFs', 'அசல் ஆசிரியர் PDF')}
-                    tone="green"
-                  />
-                </View>
-                <View style={styles.twoOptionRow}>
-                  {matchingDirectPdfs.map((dp) => {
-                    const subj = feed?.subjects.find((s) => s.id === dp.subject_id);
-                    const chap = subj?.chapters.find((c) => c.id === dp.chapter_id);
-                    return (
-                      <DinoCard key={`feed-dp-${dp.id}`} tone="green" style={styles.optionCard}>
-                        <View style={styles.optionContent}>
-                          <View style={styles.directPdfBadgeRow}>
-                            <DinoBadge label={t('Direct Study PDF', 'நேரடி PDF')} tone="green" />
-                            <DinoBadge
-                              label={
-                                dp.language === 'tamil'
-                                  ? 'தமிழ்'
-                                  : dp.language === 'bilingual'
-                                    ? 'EN + தமிழ்'
-                                    : 'English'
-                              }
-                              tone="lavender"
-                            />
-                            <DinoBadge
-                              label={dp.education_board || 'CBSE'}
-                              tone="amber"
-                            />
-                          </View>
-                          <DinoHeading variant="h3">{dp.title}</DinoHeading>
-                          <DinoLabel caption color={colors.textSecondary}>
-                            {subj?.name || 'Subject'}
-                            {chap ? ` • Ch. ${chap.chapter_number}: ${chap.title}` : ''} •{' '}
-                            {dp.smart_notes_page_count ?? 1}{' '}
-                            {t('pages', 'பக்கங்கள்')}
-                          </DinoLabel>
-                          {dp.description ? (
-                            <DinoBody muted>{dp.description}</DinoBody>
-                          ) : null}
-                          <DinoButton
-                            label={
-                              pdfBusy
-                                ? t('Opening PDF...', 'திறக்கிறது...')
-                                : t(
-                                    `📖 View PDF (${dp.smart_notes_page_count ?? 1} Pages)`,
-                                    `📖 PDF பார் (${dp.smart_notes_page_count ?? 1} பக்கங்கள்)`
-                                  )
-                            }
-                            disabled={pdfBusy}
-                            onPress={() =>
-                              void openIntegratedPdfViewer(
-                                dp.id,
-                                dp.title,
-                                'direct_pdf'
-                              )
-                            }
-                          />
-                        </View>
-                      </DinoCard>
-                    );
-                  })}
+                  ) : null}
                 </View>
               </View>
             </DinoCard>
@@ -1777,5 +1410,31 @@ const styles = StyleSheet.create({
   },
   viewerPageLabelRow: {
     alignSelf: 'flex-start',
+  },
+  compactHeaderBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    backgroundColor: '#ECFDF5',
+    borderRadius: radii.xl,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+  },
+  compactHeaderLeft: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minWidth: 0,
+  },
+  compactHeaderRight: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs + 2,
   },
 });

@@ -1,5 +1,5 @@
 /// <reference path="../assets.d.ts" />
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -254,12 +254,10 @@ export function DinoDirectPdfPanel({
   apiUrl,
   authToken,
   onSessionExpired,
-  focusSection = 'all',
 }: DinoDirectPdfPanelProps) {
   const { width } = useResponsive();
   const { t } = useLanguage();
   const isTwoColumn = width >= 720;
-  const isDesktopTable = width >= 960;
 
   // Upload Form Fields
   const [selectedClass, setSelectedClass] = useState<number>(10);
@@ -302,19 +300,6 @@ export function DinoDirectPdfPanel({
   const hiddenFileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
-  // Saved Direct PDFs Library & Filters
-  const [directPdfs, setDirectPdfs] = useState<DirectPdfItem[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
-  const [filterClass, setFilterClass] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<
-    'all' | 'draft' | 'published' | 'unpublished'
-  >('all');
-  const [searchQuery, setSearchQuery] = useState('');
-
-  // Replace PDF File State
-  const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [replaceTargetId, setReplaceTargetId] = useState<number | null>(null);
-
   // Action & Feedback Banners
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -336,25 +321,6 @@ export function DinoDirectPdfPanel({
     localPdfBlobUrl: string | null;
     error: string | null;
   } | null>(null);
-
-  // Edit Details Modal State
-  const [editModalItem, setEditModalItem] = useState<DirectPdfItem | null>(
-    null
-  );
-  const [editClass, setEditClass] = useState<number>(10);
-  const [editBoard, setEditBoard] = useState<string>('Tamil Nadu State Board');
-  const [editSubjects, setEditSubjects] = useState<SubjectItem[]>([]);
-  const [editSubjectId, setEditSubjectId] = useState<number | null>(null);
-  const [editChapters, setEditChapters] = useState<ChapterItem[]>([]);
-  const [editChapterId, setEditChapterId] = useState<number | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editLanguage, setEditLanguage] = useState<
-    'english' | 'tamil' | 'bilingual'
-  >('english');
-  const [editDescription, setEditDescription] = useState('');
-
-  // Delete Confirmation Modal
-  const [deleteTarget, setDeleteTarget] = useState<DirectPdfItem | null>(null);
 
   const authHeaders = useCallback(
     () => ({ Authorization: `Bearer ${authToken}` }),
@@ -425,23 +391,6 @@ export function DinoDirectPdfPanel({
     [apiUrl, authHeaders, handleApiError]
   );
 
-  const loadDirectPdfs = useCallback(async () => {
-    setLoadingList(true);
-    try {
-      const res = await fetch(`${apiUrl}/admin/direct-pdfs`, {
-        headers: authHeaders(),
-      });
-      if (!res.ok) {
-        await handleApiError(res, 'Failed to load Direct PDF library.');
-        return;
-      }
-      const items = (await res.json()) as DirectPdfItem[];
-      setDirectPdfs(items);
-    } finally {
-      setLoadingList(false);
-    }
-  }, [apiUrl, authHeaders, handleApiError]);
-
   useEffect(() => {
     void loadSubjects(selectedClass, educationBoard);
   }, [selectedClass, educationBoard, loadSubjects]);
@@ -449,62 +398,6 @@ export function DinoDirectPdfPanel({
   useEffect(() => {
     void loadChapters(selectedSubjectId);
   }, [selectedSubjectId, loadChapters]);
-
-  useEffect(() => {
-    void loadDirectPdfs();
-  }, [loadDirectPdfs]);
-
-  // Edit Modal dependent subject/chapter loading
-  useEffect(() => {
-    if (!editModalItem) return;
-    let cancelled = false;
-    async function fetchEditSubjects() {
-      const qs = new URLSearchParams({
-        class_level: String(editClass),
-        education_board: editBoard,
-        seed_defaults: 'true',
-      });
-      const res = await fetch(`${apiUrl}/admin/subjects?${qs.toString()}`, {
-        headers: authHeaders(),
-      });
-      if (!res.ok || cancelled) return;
-      const list = (await res.json()) as SubjectItem[];
-      if (cancelled) return;
-      setEditSubjects(list);
-      setEditSubjectId((prev) =>
-        list.some((s) => s.id === prev) ? prev : list[0]?.id ?? null
-      );
-    }
-    void fetchEditSubjects();
-    return () => {
-      cancelled = true;
-    };
-  }, [editModalItem, editClass, editBoard, apiUrl, authHeaders]);
-
-  useEffect(() => {
-    if (!editModalItem || editSubjectId === null) {
-      setEditChapters([]);
-      return;
-    }
-    let cancelled = false;
-    async function fetchEditChapters() {
-      const res = await fetch(
-        `${apiUrl}/admin/chapters?subject_id=${editSubjectId}`,
-        { headers: authHeaders() }
-      );
-      if (!res.ok || cancelled) return;
-      const list = (await res.json()) as ChapterItem[];
-      if (cancelled) return;
-      setEditChapters(list);
-      setEditChapterId((prev) =>
-        list.some((c) => c.id === prev) ? prev : list[0]?.id ?? null
-      );
-    }
-    void fetchEditChapters();
-    return () => {
-      cancelled = true;
-    };
-  }, [editModalItem, editSubjectId, apiUrl, authHeaders]);
 
   const revokeViewerResources = useCallback(
     (
@@ -834,20 +727,19 @@ export function DinoDirectPdfPanel({
         setFileInputKey((k) => k + 1);
         setStatusMessage(
           t(
-            `Published "${created.title}" (${created.page_count} pages) for Class ${created.class_level} (${created.education_board}) students.`,
-            `"${created.title}" (${created.page_count} பக்கங்கள்) வகுப்பு ${created.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது.`
+            `Published "${created.title}" (${created.page_count} pages) for Class ${created.class_level} (${created.education_board}) students. Manage it anytime in My Smart Notes.`,
+            `"${created.title}" (${created.page_count} பக்கங்கள்) வகுப்பு ${created.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது. My Smart Notes-இல் நிர்வகிக்கலாம்.`
           )
         );
       } else {
         setUploadedDraftPdf(created);
         setStatusMessage(
           t(
-            `Uploaded & saved "${created.title}" (${created.page_count} pages) as Draft. Preview PDF or click Publish now.`,
+            `Uploaded & saved "${created.title}" (${created.page_count} pages) as Draft. Preview PDF, click Publish now, or manage it in My Smart Notes.`,
             `"${created.title}" (${created.page_count} பக்கங்கள்) வரைவாகச் சேமிக்கப்பட்டது. முன்னோட்டம் பார்த்து வெளியிடலாம்.`
           )
         );
       }
-      await loadDirectPdfs();
     } catch (err) {
       setUploadStageStatus('error');
       setErrorMessage(
@@ -877,9 +769,6 @@ export function DinoDirectPdfPanel({
         return;
       }
       const updated = (await res.json()) as DirectPdfItem;
-      setDirectPdfs((prev) =>
-        prev.map((row) => (row.id === updated.id ? updated : row))
-      );
       setSelectedWebFile(null);
       setUploadedDraftPdf(null);
       setLocalPdfPageCount(null);
@@ -891,7 +780,7 @@ export function DinoDirectPdfPanel({
       setFileInputKey((k) => k + 1);
       setStatusMessage(
         t(
-          `Published "${updated.title}" (${updated.page_count} pages) for Class ${updated.class_level} (${updated.education_board}) students!`,
+          `Published "${updated.title}" (${updated.page_count} pages) for Class ${updated.class_level} (${updated.education_board}) students! Manage it anytime in My Smart Notes.`,
           `"${updated.title}" (${updated.page_count} பக்கங்கள்) வகுப்பு ${updated.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது!`
         )
       );
@@ -1038,200 +927,8 @@ export function DinoDirectPdfPanel({
     }
   }
 
-  async function handleTogglePublish(item: DirectPdfItem, publish: boolean) {
-    if (busyAction !== null) return;
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setBusyAction(`pub-${item.id}`);
-    try {
-      const res = await fetch(`${apiUrl}/admin/direct-pdfs/${item.id}/publish`, {
-        method: 'POST',
-        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ publish }),
-      });
-      if (!res.ok) {
-        await handleApiError(res, 'Could not update publish status.');
-        return;
-      }
-      const updated = (await res.json()) as DirectPdfItem;
-      setDirectPdfs((prev) =>
-        prev.map((row) => (row.id === updated.id ? updated : row))
-      );
-      setStatusMessage(
-        publish
-          ? t(
-              `"${updated.title}" is now Published for Class ${updated.class_level} students.`,
-              `"${updated.title}" வகுப்பு ${updated.class_level} மாணவர்களுக்கு வெளியிடப்பட்டது.`
-            )
-          : t(
-              `"${updated.title}" has been Unpublished and hidden from students.`,
-              `"${updated.title}" வெளியீடு நிறுத்தப்பட்டது.`
-            )
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  function openEditModal(item: DirectPdfItem) {
-    setErrorMessage(null);
-    setEditModalItem(item);
-    setEditClass(item.class_level);
-    setEditBoard(item.education_board);
-    setEditSubjectId(item.subject_id);
-    setEditChapterId(item.chapter_id);
-    setEditTitle(item.title);
-    setEditLanguage(item.language);
-    setEditDescription(item.description || '');
-  }
-
-  async function handleSaveEdit() {
-    if (!editModalItem || busyAction !== null) return;
-    if (editTitle.trim().length < 2) {
-      setErrorMessage(
-        t('Material title must be at least 2 characters.', 'தலைப்பு குறைந்தது 2 எழுத்துகள் இருக்க வேண்டும்.')
-      );
-      return;
-    }
-    if (!editSubjectId || !editChapterId) {
-      setErrorMessage(
-        t('Select a valid Subject and Chapter.', 'சரியான பாடம் மற்றும் அத்தியாயத்தைத் தேர்ந்தெடுக்கவும்.')
-      );
-      return;
-    }
-    setBusyAction(`edit-${editModalItem.id}`);
-    setErrorMessage(null);
-    try {
-      const res = await fetch(
-        `${apiUrl}/admin/direct-pdfs/${editModalItem.id}`,
-        {
-          method: 'PATCH',
-          headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: editTitle.trim(),
-            class_level: editClass,
-            education_board: editBoard,
-            subject_id: editSubjectId,
-            chapter_id: editChapterId,
-            language: editLanguage,
-            description: editDescription.trim() || '',
-          }),
-        }
-      );
-      if (!res.ok) {
-        await handleApiError(res, 'Could not save metadata changes.');
-        return;
-      }
-      const updated = (await res.json()) as DirectPdfItem;
-      setDirectPdfs((prev) =>
-        prev.map((row) => (row.id === updated.id ? updated : row))
-      );
-      setEditModalItem(null);
-      setStatusMessage(
-        t(`Updated details for "${updated.title}".`, `"${updated.title}" விவரங்கள் புதுப்பிக்கப்பட்டன.`)
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handleReplaceExistingPdf(targetId: number, file: File | null) {
-    if (!file || busyAction !== null) return;
-    setErrorMessage(null);
-    setStatusMessage(null);
-    if (!validatePickedPdf(file)) return;
-
-    setBusyAction(`replace-${targetId}`);
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch(
-        `${apiUrl}/admin/direct-pdfs/${targetId}/replace-file`,
-        {
-          method: 'POST',
-          headers: authHeaders(),
-          body: formData,
-        }
-      );
-      if (!res.ok) {
-        await handleApiError(res, 'Could not replace PDF file.');
-        return;
-      }
-      const updated = (await res.json()) as DirectPdfItem;
-      setDirectPdfs((prev) =>
-        prev.map((row) => (row.id === updated.id ? updated : row))
-      );
-      setStatusMessage(
-        t(
-          `Replaced PDF for "${updated.title}" (${updated.original_filename}, ${updated.page_count} pages).`,
-          `"${updated.title}" க்கான PDF கோப்பு மாற்றப்பட்டது (${updated.page_count} பக்கங்கள்).`
-        )
-      );
-    } finally {
-      setBusyAction(null);
-      setReplaceTargetId(null);
-    }
-  }
-
-  async function handleConfirmDelete() {
-    if (!deleteTarget || busyAction !== null) return;
-    setErrorMessage(null);
-    setStatusMessage(null);
-    setBusyAction(`delete-${deleteTarget.id}`);
-    try {
-      const res = await fetch(
-        `${apiUrl}/admin/direct-pdfs/${deleteTarget.id}`,
-        {
-          method: 'DELETE',
-          headers: authHeaders(),
-        }
-      );
-      if (!res.ok) {
-        await handleApiError(res, 'Could not delete Direct PDF.');
-        return;
-      }
-      const removedTitle = deleteTarget.title;
-      setDirectPdfs((prev) => prev.filter((row) => row.id !== deleteTarget.id));
-      setDeleteTarget(null);
-      setStatusMessage(
-        t(
-          `Deleted Direct PDF "${removedTitle}". Existing AI Smart Notes were not affected.`,
-          `"${removedTitle}" Direct PDF நீக்கப்பட்டது.`
-        )
-      );
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
   const activeSubject = subjects.find((s) => s.id === selectedSubjectId);
   const activeChapter = chapters.find((c) => c.id === selectedChapterId);
-
-  const editActiveSubject = editSubjects.find((s) => s.id === editSubjectId);
-  const editActiveChapter = editChapters.find((c) => c.id === editChapterId);
-
-  const filteredDirectPdfs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return directPdfs.filter((item) => {
-      if (filterClass !== 'all' && String(item.class_level) !== filterClass) {
-        return false;
-      }
-      if (filterStatus !== 'all' && item.status !== filterStatus) {
-        return false;
-      }
-      if (q) {
-        const hay = `${item.title} ${item.subject_name} ${item.chapter_title} ${item.original_filename} ${item.education_board}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [directPdfs, filterClass, filterStatus, searchQuery]);
-
-  const draftCount = directPdfs.filter((d) => d.status === 'draft').length;
-  const publishedCount = directPdfs.filter((d) => d.is_published).length;
-  const unpublishedCount = directPdfs.filter(
-    (d) => d.status === 'unpublished'
-  ).length;
 
   return (
     <View style={styles.container}>
@@ -1246,29 +943,8 @@ export function DinoDirectPdfPanel({
         </View>
       ) : null}
 
-      {/* Hidden input for Replace PDF action on existing Direct PDF rows */}
-      {Platform.OS === 'web' ? (
-        <input
-          ref={(el) => {
-            replaceFileInputRef.current = el;
-          }}
-          type="file"
-          accept="application/pdf,.pdf"
-          aria-label="Replace Direct PDF file"
-          style={{ display: 'none' }}
-          onChange={(event) => {
-            const file = event.target.files?.[0] ?? null;
-            const targetId = replaceTargetId;
-            event.target.value = '';
-            if (targetId !== null && file) {
-              void handleReplaceExistingPdf(targetId, file);
-            }
-          }}
-        />
-      ) : null}
-
       {/* =====================================================================
-          DIRECT PDF UPLOAD FORM (ALWAYS VISIBLE ABOVE DIRECT PDFS LIBRARY)
+          DIRECT PDF UPLOAD FORM (UPLOAD METHOD ONLY — MANAGED IN MY SMART NOTES)
          ===================================================================== */}
       {(() => {
         const requiredFieldsComplete =
@@ -1770,314 +1446,6 @@ export function DinoDirectPdfPanel({
       })()}
 
       {/* =====================================================================
-          DIRECT PDF MANAGEMENT TABLE / CARDS
-         ===================================================================== */}
-      <View style={styles.shellCard}>
-        <View style={styles.manageHeaderRow}>
-          <View style={styles.flexShrink}>
-            <DinoHeading variant="h2" color="#064E3B">
-              📚 {t('Direct PDFs Library', 'நேரடி PDF நூலகம்')} ({directPdfs.length})
-            </DinoHeading>
-            <DinoBody muted>
-              {t(
-                `Published: ${publishedCount} • Drafts: ${draftCount} • Unpublished: ${unpublishedCount}`,
-                `வெளியிட்டவை: ${publishedCount} • வரைவு: ${draftCount} • நிறுத்தப்பட்டவை: ${unpublishedCount}`
-              )}
-            </DinoBody>
-          </View>
-          <DinoButton
-            label={loadingList ? t('Refreshing...', 'புதுப்பிக்கிறது...') : t('🔄 Refresh', '🔄 புதுப்பி')}
-            variant="outline"
-            disabled={loadingList}
-            onPress={() => void loadDirectPdfs()}
-          />
-        </View>
-
-        {/* Filters */}
-        <View style={[styles.filterRow, isTwoColumn && styles.filterRowWide]}>
-          <View style={isTwoColumn ? styles.filterSearchCol : styles.gridColFull}>
-            <DinoTextInput
-              label={t('Search Direct PDFs', 'நேரடி PDF தேடு')}
-              placeholder={t('Search title, subject, chapter, filename...', 'தலைப்பு, பாடம், கோப்புப் பெயர்...')}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-          </View>
-          <View style={isTwoColumn ? styles.filterDropCol : styles.gridColFull}>
-            <DirectDropdownField
-              label={t('Filter Class', 'வகுப்பு வடிகட்டி')}
-              required={false}
-              icon="🎓"
-              valueLabel={
-                filterClass === 'all'
-                  ? t('All Classes (1–12)', 'அனைத்து வகுப்புகள்')
-                  : t(`Class ${filterClass}`, `வகுப்பு ${filterClass}`)
-              }
-              placeholder="All Classes"
-              selectedValue={filterClass}
-              options={[
-                { value: 'all', label: t('All Classes (1–12)', 'அனைத்து வகுப்புகள்') },
-                ...ALL_CLASS_LEVELS.map((c) => ({
-                  value: String(c),
-                  label: t(`Class ${c}`, `வகுப்பு ${c}`),
-                })),
-              ]}
-              onSelect={setFilterClass}
-            />
-          </View>
-        </View>
-
-        <View style={styles.statusChipsRow}>
-          {(
-            [
-              { key: 'all', label: t(`All (${directPdfs.length})`, `அனைத்தும் (${directPdfs.length})`) },
-              { key: 'published', label: t(`Published (${publishedCount})`, `வெளியிடப்பட்டது (${publishedCount})`) },
-              { key: 'draft', label: t(`Draft (${draftCount})`, `வரைவு (${draftCount})`) },
-              { key: 'unpublished', label: t(`Unpublished (${unpublishedCount})`, `நிறுத்தப்பட்டது (${unpublishedCount})`) },
-            ] as const
-          ).map((tab) => {
-            const active = filterStatus === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                accessibilityRole="button"
-                onPress={() => setFilterStatus(tab.key)}
-                style={[styles.statusChip, active && styles.statusChipActive]}
-              >
-                <Text
-                  style={[
-                    styles.statusChipText,
-                    active && styles.statusChipTextActive,
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {filteredDirectPdfs.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <DinoBody muted>
-              {directPdfs.length === 0
-                ? t(
-                    'No Direct PDFs uploaded yet. Upload your first study PDF above.',
-                    'இன்னும் நேரடி PDF பதிவேற்றப்படவில்லை.'
-                  )
-                : t(
-                    'No Direct PDFs match your current filter.',
-                    'வடிகட்டிக்குப் பொருந்தும் நேரடி PDF இல்லை.'
-                  )}
-            </DinoBody>
-          </View>
-        ) : isDesktopTable ? (
-          <View style={styles.tableWrapper}>
-            <View style={styles.tableHeader}>
-              <Text style={[styles.thCell, { flex: 2.2 }]}>{t('Title & File', 'தலைப்பு & கோப்பு')}</Text>
-              <Text style={[styles.thCell, { flex: 1.5 }]}>{t('Class & Board', 'வகுப்பு & வாரியம்')}</Text>
-              <Text style={[styles.thCell, { flex: 1.8 }]}>{t('Subject & Chapter', 'பாடம் & அத்தியாயம்')}</Text>
-              <Text style={[styles.thCell, { flex: 1.1 }]}>{t('Dates', 'தேதிகள்')}</Text>
-              <Text style={[styles.thCell, { flex: 1.0 }]}>{t('Status', 'நிலை')}</Text>
-              <Text style={[styles.thCell, { flex: 2.6 }]}>{t('Actions', 'செயல்கள்')}</Text>
-            </View>
-            {filteredDirectPdfs.map((item) => (
-              <View key={item.id} style={styles.tableRow}>
-                <View style={[styles.tdCell, { flex: 2.2 }]}>
-                  <Text style={styles.rowTitle}>{item.title}</Text>
-                  <Text style={styles.rowSub}>
-                    📄 {item.original_filename} • {item.page_count}p •{' '}
-                    {formatBytes(item.file_size_bytes)}
-                  </Text>
-                  {item.description ? (
-                    <Text style={styles.rowDesc} numberOfLines={2}>
-                      {item.description}
-                    </Text>
-                  ) : null}
-                </View>
-
-                <View style={[styles.tdCell, { flex: 1.5 }]}>
-                  <Text style={styles.rowMain}>Class {item.class_level}</Text>
-                  <Text style={styles.rowSub}>{item.education_board}</Text>
-                  <Text style={styles.rowSub}>{languageLabel(item.language, t)}</Text>
-                </View>
-
-                <View style={[styles.tdCell, { flex: 1.8 }]}>
-                  <Text style={styles.rowMain}>{item.subject_name}</Text>
-                  <Text style={styles.rowSub}>
-                    Ch. {item.chapter_number}: {item.chapter_title}
-                  </Text>
-                </View>
-
-                <View style={[styles.tdCell, { flex: 1.1 }]}>
-                  <Text style={styles.rowSub}>
-                    {t('Up:', 'பதி:')} {formatDateShort(item.created_at)}
-                  </Text>
-                  <Text style={styles.rowSub}>
-                    {t('Pub:', 'வெளி:')} {formatDateShort(item.published_at)}
-                  </Text>
-                </View>
-
-                <View style={[styles.tdCell, { flex: 1.0 }]}>
-                  <DinoBadge
-                    label={
-                      item.is_published
-                        ? t('Published', 'வெளியிடப்பட்டது')
-                        : item.status === 'unpublished'
-                          ? t('Unpublished', 'நிறுத்தப்பட்டது')
-                          : t('Draft', 'வரைவு')
-                    }
-                    tone={
-                      item.is_published
-                        ? 'green'
-                        : item.status === 'unpublished'
-                          ? 'lavender'
-                          : 'amber'
-                    }
-                  />
-                </View>
-
-                <View style={[styles.tdActionsCell, { flex: 2.6 }]}>
-                  <DinoButton
-                    label={t('👁️ Preview', '👁️ பார்')}
-                    variant="secondary"
-                    disabled={busyAction !== null}
-                    onPress={() => void openServerDirectPdfPreview(item)}
-                  />
-                  <DinoButton
-                    label={t('✏️ Edit', '✏️ திருத்து')}
-                    variant="outline"
-                    disabled={busyAction !== null}
-                    onPress={() => openEditModal(item)}
-                  />
-                  <DinoButton
-                    label={
-                      busyAction === `replace-${item.id}`
-                        ? '...'
-                        : t('🔁 Replace', '🔁 மாற்று')
-                    }
-                    variant="outline"
-                    disabled={busyAction !== null}
-                    onPress={() => {
-                      setReplaceTargetId(item.id);
-                      replaceFileInputRef.current?.click();
-                    }}
-                  />
-                  <DinoButton
-                    label={
-                      item.is_published
-                        ? t('Unpublish', 'நிறுத்து')
-                        : t('Publish', 'வெளியிடு')
-                    }
-                    variant={item.is_published ? 'outline' : 'primary'}
-                    disabled={busyAction !== null}
-                    onPress={() =>
-                      void handleTogglePublish(item, !item.is_published)
-                    }
-                  />
-                  <DinoButton
-                    label="🗑️"
-                    variant="outline"
-                    disabled={busyAction !== null}
-                    onPress={() => setDeleteTarget(item)}
-                  />
-                </View>
-              </View>
-            ))}
-          </View>
-        ) : (
-          <View style={styles.cardsStack}>
-            {filteredDirectPdfs.map((item) => (
-              <View key={item.id} style={styles.mobileRowCard}>
-                <View style={styles.mobileCardTop}>
-                  <View style={styles.flexShrink}>
-                    <Text style={styles.rowTitle}>{item.title}</Text>
-                    <Text style={styles.rowSub}>
-                      Class {item.class_level} • {item.education_board} •{' '}
-                      {languageLabel(item.language, t)}
-                    </Text>
-                  </View>
-                  <DinoBadge
-                    label={
-                      item.is_published
-                        ? t('Published', 'வெளியிடப்பட்டது')
-                        : item.status === 'unpublished'
-                          ? t('Unpublished', 'நிறுத்தப்பட்டது')
-                          : t('Draft', 'வரைவு')
-                    }
-                    tone={
-                      item.is_published
-                        ? 'green'
-                        : item.status === 'unpublished'
-                          ? 'lavender'
-                          : 'amber'
-                    }
-                  />
-                </View>
-                <Text style={styles.rowMain}>
-                  {item.subject_name} — Ch. {item.chapter_number}: {item.chapter_title}
-                </Text>
-                <Text style={styles.rowSub}>
-                  📄 {item.original_filename} ({item.page_count} pages •{' '}
-                  {formatBytes(item.file_size_bytes)})
-                </Text>
-                <Text style={styles.rowSub}>
-                  {t('Uploaded', 'பதிவேற்றம்')}: {formatDateShort(item.created_at)} •{' '}
-                  {t('Published', 'வெளியீடு')}: {formatDateShort(item.published_at)}
-                </Text>
-                {item.description ? (
-                  <Text style={styles.rowDesc}>{item.description}</Text>
-                ) : null}
-                <View style={styles.mobileActionsWrap}>
-                  <DinoButton
-                    label={t('👁️ Preview PDF', '👁️ முன்னோட்டம்')}
-                    variant="secondary"
-                    disabled={busyAction !== null}
-                    onPress={() => void openServerDirectPdfPreview(item)}
-                  />
-                  <DinoButton
-                    label={t('✏️ Edit Details', '✏️ திருத்து')}
-                    variant="outline"
-                    disabled={busyAction !== null}
-                    onPress={() => openEditModal(item)}
-                  />
-                  {Platform.OS === 'web' ? (
-                    <DinoButton
-                      label={t('🔁 Replace PDF', '🔁 PDF மாற்று')}
-                      variant="outline"
-                      disabled={busyAction !== null}
-                      onPress={() => {
-                        setReplaceTargetId(item.id);
-                        replaceFileInputRef.current?.click();
-                      }}
-                    />
-                  ) : null}
-                  <DinoButton
-                    label={
-                      item.is_published
-                        ? t('📥 Unpublish', '📥 நிறுத்து')
-                        : t('🚀 Publish PDF', '🚀 வெளியிடு')
-                    }
-                    variant={item.is_published ? 'outline' : 'primary'}
-                    disabled={busyAction !== null}
-                    onPress={() =>
-                      void handleTogglePublish(item, !item.is_published)
-                    }
-                  />
-                  <DinoButton
-                    label={t('🗑️ Delete', '🗑️ நீக்கு')}
-                    variant="outline"
-                    disabled={busyAction !== null}
-                    onPress={() => setDeleteTarget(item)}
-                  />
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
-
-      {/* =====================================================================
           MULTI-PAGE ADMIN PDF PREVIEW MODAL
          ===================================================================== */}
       <Modal
@@ -2261,171 +1629,6 @@ export function DinoDirectPdfPanel({
                 </ScrollView>
               </>
             )}
-          </View>
-        </View>
-      </Modal>
-
-      {/* =====================================================================
-          EDIT METADATA MODAL
-         ===================================================================== */}
-      <Modal
-        visible={Boolean(editModalItem)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setEditModalItem(null)}
-      >
-        <View style={styles.pickerBackdrop}>
-          <View style={styles.modalFormCard}>
-            <View style={styles.pickerHeader}>
-              <DinoHeading variant="h3" color="#064E3B">
-                ✏️ {t('Edit Direct PDF Details', 'நேரடி PDF விவரங்களைத் திருத்து')}
-              </DinoHeading>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setEditModalItem(null)}
-                style={styles.pickerCloseBtn}
-              >
-                <Text style={styles.pickerCloseText}>✕</Text>
-              </Pressable>
-            </View>
-            <ScrollView style={styles.modalBodyScroll}>
-              <View style={styles.modalFieldsGap}>
-                <DinoTextInput
-                  label={t('Material Title *', 'குறிப்பு தலைப்பு *')}
-                  value={editTitle}
-                  onChangeText={setEditTitle}
-                />
-                <DirectDropdownField
-                  label={t('Class', 'வகுப்பு')}
-                  icon="🎓"
-                  valueLabel={`Class ${editClass}`}
-                  placeholder="Class"
-                  selectedValue={String(editClass)}
-                  options={ALL_CLASS_LEVELS.map((c) => ({
-                    value: String(c),
-                    label: `Class ${c}`,
-                  }))}
-                  onSelect={(v) => setEditClass(Number(v))}
-                />
-                <DirectDropdownField
-                  label={t('Education Board', 'கல்வி வாரியம்')}
-                  icon="🏛️"
-                  valueLabel={editBoard}
-                  placeholder="Board"
-                  selectedValue={editBoard}
-                  options={BOARDS.map((b) => ({ value: b, label: b }))}
-                  onSelect={setEditBoard}
-                />
-                <DirectDropdownField
-                  label={t('Subject', 'பாடம்')}
-                  icon="📚"
-                  valueLabel={editActiveSubject?.name ?? ''}
-                  placeholder="Select Subject"
-                  selectedValue={editSubjectId !== null ? String(editSubjectId) : ''}
-                  options={editSubjects.map((s) => ({
-                    value: String(s.id),
-                    label: s.name,
-                  }))}
-                  onSelect={(v) => setEditSubjectId(Number(v))}
-                />
-                <DirectDropdownField
-                  label={t('Chapter', 'அத்தியாயம்')}
-                  icon="📖"
-                  valueLabel={
-                    editActiveChapter
-                      ? `Ch. ${editActiveChapter.chapter_number} – ${editActiveChapter.title}`
-                      : ''
-                  }
-                  placeholder="Select Chapter"
-                  selectedValue={editChapterId !== null ? String(editChapterId) : ''}
-                  options={editChapters.map((c) => ({
-                    value: String(c.id),
-                    label: c.title,
-                    sublabel: `Chapter ${c.chapter_number}`,
-                  }))}
-                  onSelect={(v) => setEditChapterId(Number(v))}
-                />
-                <DirectDropdownField
-                  label={t('Language', 'மொழி')}
-                  icon="🌐"
-                  valueLabel={languageLabel(editLanguage, t)}
-                  placeholder="Language"
-                  selectedValue={editLanguage}
-                  options={LANGUAGES.map((l) => ({
-                    value: l.key,
-                    label: t(l.en, l.ta),
-                  }))}
-                  onSelect={(v) =>
-                    setEditLanguage(v as 'english' | 'tamil' | 'bilingual')
-                  }
-                />
-                <DinoTextInput
-                  label={t('Description / Notes', 'விளக்கம் / குறிப்புகள்')}
-                  value={editDescription}
-                  onChangeText={setEditDescription}
-                  multiline
-                  numberOfLines={3}
-                />
-              </View>
-            </ScrollView>
-            <View style={styles.modalFooterActions}>
-              <DinoButton
-                label={t('Cancel', 'ரத்து செய்')}
-                variant="outline"
-                onPress={() => setEditModalItem(null)}
-              />
-              <DinoButton
-                label={
-                  busyAction?.startsWith('edit-')
-                    ? t('Saving...', 'சேமிக்கிறது...')
-                    : t('💾 Save Changes', '💾 மாற்றங்களைச் சேமி')
-                }
-                disabled={busyAction !== null}
-                onPress={() => void handleSaveEdit()}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* =====================================================================
-          DELETE CONFIRMATION MODAL
-         ===================================================================== */}
-      <Modal
-        visible={Boolean(deleteTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setDeleteTarget(null)}
-      >
-        <View style={styles.pickerBackdrop}>
-          <View style={styles.confirmCard}>
-            <DinoHeading variant="h3" color="#991B1B">
-              🗑️ {t('Delete Direct PDF?', 'நேரடி PDF-ஐ நீக்கவா?')}
-            </DinoHeading>
-            <DinoBody>
-              {t(
-                `Are you sure you want to delete "${deleteTarget?.title ?? ''}" (${deleteTarget?.original_filename ?? ''})? Only this Direct PDF will be removed; AI Smart Notes remain untouched.`,
-                `"${deleteTarget?.title ?? ''}" கோப்பை நிச்சயமாக நீக்க விரும்புகிறீர்களா? AI ஸ்மார்ட் குறிப்புகள் பாதிக்கப்படாது.`
-              )}
-            </DinoBody>
-            <View style={styles.modalFooterActions}>
-              <DinoButton
-                label={t('Cancel', 'ரத்து செய்')}
-                variant="outline"
-                disabled={busyAction !== null}
-                onPress={() => setDeleteTarget(null)}
-              />
-              <DinoButton
-                label={
-                  busyAction?.startsWith('delete-')
-                    ? t('Deleting...', 'நீக்குகிறது...')
-                    : t('🗑️ Confirm Delete', '🗑️ நீக்கு')
-                }
-                variant="secondary"
-                disabled={busyAction !== null}
-                onPress={() => void handleConfirmDelete()}
-              />
-            </View>
           </View>
         </View>
       </Modal>
