@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useResponsive } from '../hooks/useResponsive';
+import { Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { radii } from '../theme/tokens';
-import { isSpeechSynthesisSupported, stopSpeaking } from '../utils/speechSupport';
+import { getReadingSceneSvgUri } from '../utils/readingSceneSvg';
+import { isSpeechSynthesisSupported, speakText, stopSpeaking } from '../utils/speechSupport';
 import { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
 import {
   DinoThreeColPracticeShell,
@@ -43,10 +43,8 @@ export function DinoReadingPracticeModule({
   onProgressUpdated,
   onBackToDashboard,
 }: DinoReadingPracticeModuleProps) {
-  const { width } = useResponsive();
   const { mode, t } = useLanguage();
   const { sessionToken, refreshProfile, handleUnauthorized } = useStudentAuth();
-  const isSideBySidePassage = width >= 540;
 
   const [rounds, setRounds] = useState<StudentModuleRoundItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,16 +58,12 @@ export function DinoReadingPracticeModule({
   const [selectedVocab, setSelectedVocab] = useState<PassageVocabEntry | null>(null);
 
   const [showHint, setShowHint] = useState(false);
-  const [aiHints, setAiHints] = useState<Record<number, string>>({});
-  const [aiHintLoading, setAiHintLoading] = useState(false);
-  const [aiCoachLoading, setAiCoachLoading] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [completionResult, setCompletionResult] = useState<ModuleCompletionResult | null>(null);
 
-  // Educational Read Aloud controls (Play / Pause / Replay / Speed / Volume)
-  const [audioState, setAudioState] = useState<'idle' | 'playing' | 'paused'>('idle');
-  const [readSpeed, setReadSpeed] = useState<number>(0.95);
-  const [readVolume, setReadVolume] = useState<number>(1.0);
+  // Educational Read Aloud controls (Play / Replay / Speed)
+  const [audioState, setAudioState] = useState<'idle' | 'playing'>('idle');
+  const [readSpeed, setReadSpeed] = useState<number>(0.85);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
   const stopReadAloud = useCallback(() => {
@@ -139,60 +133,46 @@ export function DinoReadingPracticeModule({
     setFeedbackByQ({});
     setSelectedVocab(null);
     setShowHint(false);
-    setAiHints({});
     setCompletionResult(null);
     setActiveRound(r);
   }
 
-  function startPassageSpeech(text: string, customRate = readSpeed, customVol = readVolume) {
+  function startPassageSpeech(text: string, customRate = readSpeed) {
     if (!text.trim()) return;
-    if (Platform.OS !== 'web' || !isSpeechSynthesisSupported()) {
+    if (Platform.OS !== 'web' && !isSpeechSynthesisSupported()) {
       setAudioNotice(
         t(
-          'Browser Read Aloud audio is unavailable on this device. Please read the passage text above.',
-          'இந்த உலாவியில் ஒலி வாசிப்பு வசதி இல்லை. மேலே உள்ள பகுதியைப் படிக்கவும்.'
+          'Read Aloud is supported on modern web browsers. Please read the passage text above.',
+          'உலாவியில் ஒலி வாசிப்பு வசதி உள்ளது. மேலே உள்ள பகுதியைப் படிக்கவும்.'
         )
       );
       return;
     }
     setAudioNotice(null);
-    try {
-      window.speechSynthesis.cancel();
-      const utter = new window.SpeechSynthesisUtterance(text);
-      utter.lang = 'en-US';
-      utter.rate = customRate;
-      utter.volume = customVol;
-      utter.onstart = () => setAudioState('playing');
-      utter.onend = () => setAudioState('idle');
-      utter.onerror = () => setAudioState('idle');
-      window.speechSynthesis.speak(utter);
-      setAudioState('playing');
-    } catch {
-      setAudioState('idle');
+    const speedMode: 'slow' | 'normal' | 'fast' =
+      customRate <= 0.85 ? 'slow' : customRate >= 1.15 ? 'fast' : 'normal';
+    const started = speakText(text, {
+      lang: 'en',
+      rate: customRate,
+      speedMode,
+      ignoreMute: true,
+      onStart: () => setAudioState('playing'),
+      onEnd: () => setAudioState('idle'),
+      onError: () => setAudioState('idle'),
+    });
+    if (!started) {
+      setAudioNotice(
+        t(
+          'Read Aloud audio is unavailable on this device.',
+          'இந்தச் சாதனத்தில் ஒலி வாசிப்பு வசதி இல்லை.'
+        )
+      );
     }
   }
 
   function handlePlayOrPause(passageText: string) {
-    if (Platform.OS !== 'web' || !isSpeechSynthesisSupported()) {
-      startPassageSpeech(passageText);
-      return;
-    }
     if (audioState === 'playing') {
-      try {
-        window.speechSynthesis.pause();
-        setAudioState('paused');
-      } catch {
-        stopReadAloud();
-      }
-      return;
-    }
-    if (audioState === 'paused') {
-      try {
-        window.speechSynthesis.resume();
-        setAudioState('playing');
-      } catch {
-        startPassageSpeech(passageText);
-      }
+      stopReadAloud();
       return;
     }
     startPassageSpeech(passageText);
@@ -290,54 +270,6 @@ export function DinoReadingPracticeModule({
     });
   }
 
-  async function callAiCoach(action: 'hint' | 'explain' | 'summary_feedback') {
-    if (!activeRound || !curItem || !sessionToken) return;
-    if (action === 'hint') setAiHintLoading(true);
-    else setAiCoachLoading(true);
-    try {
-      const res = await fetch(`${apiUrl}/student/modules/reading/ai-coach`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          round_number: activeRound.round_number,
-          question_index: safeIdx,
-          action,
-          question_text: String(curItem.question || ''),
-          student_answer: curFeedback?.submittedLabel || summaryInputs[safeIdx] || '',
-          expected_answer: String(curItem.answer || ''),
-          passage_text: passageText,
-          language: mode,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        if (action === 'hint') {
-          setShowHint(true);
-          setAiHints((p) => ({ ...p, [safeIdx]: data.hint_text }));
-        } else if (curFeedback) {
-          setFeedbackByQ((p) => ({
-            ...p,
-            [safeIdx]: {
-              ...curFeedback,
-              explanationEn: data.explanation_en || curFeedback.explanationEn,
-              explanationTa: data.explanation_ta || curFeedback.explanationTa,
-              extraTip: data.improved_answer || curFeedback.extraTip,
-              engineSource: data.engine_source,
-            },
-          }));
-        }
-      }
-    } catch {
-      // Preserve offline feedback cleanly
-    } finally {
-      setAiHintLoading(false);
-      setAiCoachLoading(false);
-    }
-  }
-
   async function handleCompleteRound() {
     if (!activeRound || !sessionToken || submittingRound) return;
     stopReadAloud();
@@ -391,6 +323,11 @@ export function DinoReadingPracticeModule({
 
   const qType = String(curItem?.question_type || 'mcq');
   const opts = Array.isArray(curItem?.options) ? (curItem.options as string[]) : [];
+  const hasAnswerReady =
+    opts.length > 0 && qType !== 'summary'
+      ? selectedIndices[safeIdx] !== undefined
+      : (summaryInputs[safeIdx] ?? '').trim().length > 0;
+  const sceneSvgUri = getReadingSceneSvgUri(passageTitle, illustrationTheme, passageText);
 
   return (
     <DinoThreeColPracticeShell
@@ -417,18 +354,7 @@ export function DinoReadingPracticeModule({
       hintText={String(curItem?.hint || activeRound?.explanation || '')}
       showHint={showHint}
       onToggleHint={() => setShowHint((h) => !h)}
-      onRequestAiHint={() => void callAiCoach('hint')}
-      aiHintLoading={aiHintLoading}
-      aiHintLabel={aiHints[safeIdx] || null}
-      aiCoachLoading={aiCoachLoading}
-      aiCoachBtnLabel={
-        qType === 'summary'
-          ? `✨ ${t('AI Summary Feedback', 'AI சுருக்கக் கருத்து')}`
-          : `✨ ${t('AI Passage Explanation', 'AI பகுதி விளக்கம்')}`
-      }
-      onRequestAiCoach={() =>
-        void callAiCoach(qType === 'summary' ? 'summary_feedback' : 'explain')
-      }
+      canSubmit={hasAnswerReady}
       currentFeedback={curFeedback}
       submittingRound={submittingRound}
       completionResult={completionResult}
@@ -443,6 +369,7 @@ export function DinoReadingPracticeModule({
       onCompleteRound={() => void handleCompleteRound()}
       onRetryRound={() => activeRound && openRound(activeRound)}
       onNextRound={openRound}
+      onBackToRounds={() => setCompletionResult(null)}
       onNavigateHome={() => {
         stopReadAloud();
         onBackToDashboard?.();
@@ -450,90 +377,62 @@ export function DinoReadingPracticeModule({
       centerBody={
         activeRound && curItem ? (
           <View style={styles.readingWrap}>
-            {/* Always-Visible Illustrated Reading Passage Card with Read Aloud Controls */}
+            {/* Illustrated Reading Passage Card matching Reference Image */}
             <View style={styles.passageCard}>
-              <View style={[styles.passageFlex, !isSideBySidePassage && styles.passageCol]}>
-                {/* Illustration Scene Frame matching Reference Image 3 */}
-                <View style={styles.sceneArtBox}>
-                  <Text style={styles.sceneEmojiMain}>{illustrationTheme}</Text>
-                  <Text style={styles.sceneCaption}>{passageTitle}</Text>
-                </View>
+              <Image
+                source={{ uri: sceneSvgUri }}
+                style={styles.sceneBannerImg}
+                resizeMode="cover"
+                accessibilityLabel={passageTitle}
+              />
 
-                <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-                  <View style={styles.passageHeadRow}>
-                    <Text style={styles.passageTitle}>{passageTitle}</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t('Read passage aloud', 'பகுதியை உரக்க வாசிக்கவும்')}
-                      onPress={() => handlePlayOrPause(passageText)}
-                      style={({ pressed }) => [styles.speakerBtn, pressed && { opacity: 0.85 }]}
-                    >
-                      <Text style={styles.speakerTxt}>
-                        {audioState === 'playing' ? '⏸️' : '🔊'}
-                      </Text>
-                    </Pressable>
-                  </View>
+              <Text style={styles.passageTitle}>{passageTitle}</Text>
+              <Text style={styles.passageBody}>{passageText}</Text>
 
-                  <Text style={styles.passageBody}>{passageText}</Text>
+              {/* Compact Educational Read Aloud Row: Read Aloud | Replay | Speed */}
+              <View style={styles.audioBar}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => handlePlayOrPause(passageText)}
+                  style={styles.audioPillGreen}
+                >
+                  <Text style={styles.audioPillGreenTxt}>
+                    {audioState === 'playing'
+                      ? `⏸ ${t('Stop', 'நிறுத்து')}`
+                      : `🔊 ${t('Read Aloud', 'வாசி')}`}
+                  </Text>
+                </Pressable>
 
-                  {/* Full Educational Read Aloud Bar: Play / Pause / Replay / Speed / Volume */}
-                  <View style={styles.audioBar}>
-                    <Pressable
-                      onPress={() => handlePlayOrPause(passageText)}
-                      style={styles.audioPill}
-                    >
-                      <Text style={styles.audioPillTxt}>
-                        {audioState === 'playing'
-                          ? `⏸ ${t('Pause', 'இடைநிறுத்து')}`
-                          : audioState === 'paused'
-                            ? `▶ ${t('Resume', 'தொடர்')}`
-                            : `▶ ${t('Read Aloud', 'வாசி')}`}
-                      </Text>
-                    </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => startPassageSpeech(passageText)}
+                  style={styles.audioPill}
+                >
+                  <Text style={styles.audioPillTxt}>↻ {t('Replay', 'மீண்டும்')}</Text>
+                </Pressable>
 
-                    <Pressable
-                      onPress={() => startPassageSpeech(passageText)}
-                      style={styles.audioPill}
-                    >
-                      <Text style={styles.audioPillTxt}>🔄 {t('Replay', 'மீண்டும்')}</Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => {
-                        const next = readSpeed === 0.95 ? 0.8 : 0.95;
-                        setReadSpeed(next);
-                        if (audioState === 'playing') startPassageSpeech(passageText, next, readVolume);
-                      }}
-                      style={styles.audioPill}
-                    >
-                      <Text style={styles.audioPillTxt}>
-                        ⚡ {readSpeed === 0.95 ? '1.0x' : '0.8x'}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => {
-                        const nextV = readVolume === 1.0 ? 0.55 : 1.0;
-                        setReadVolume(nextV);
-                        if (audioState === 'playing') startPassageSpeech(passageText, readSpeed, nextV);
-                      }}
-                      style={styles.audioPill}
-                    >
-                      <Text style={styles.audioPillTxt}>
-                        {readVolume === 1.0 ? '🔊 100%' : '🔉 55%'}
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  {audioNotice ? <Text style={styles.audioNoticeTxt}>{audioNotice}</Text> : null}
-                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    const next = readSpeed === 0.85 ? 1.0 : readSpeed === 1.0 ? 1.15 : 0.85;
+                    setReadSpeed(next);
+                    if (audioState === 'playing') startPassageSpeech(passageText, next);
+                  }}
+                  style={styles.audioPill}
+                >
+                  <Text style={styles.audioPillTxt}>
+                    {readSpeed <= 0.85 ? '0.8x ▾' : readSpeed >= 1.15 ? '1.2x ▾' : '1.0x ▾'}
+                  </Text>
+                </Pressable>
               </View>
+
+              {audioNotice ? <Text style={styles.audioNoticeTxt}>{audioNotice}</Text> : null}
 
               {/* Highlighted Key Vocabulary Chips with Bilingual Meaning Assist */}
               {passageVocab.length > 0 ? (
                 <View style={styles.vocabAssistWrap}>
                   <Text style={styles.vocabAssistLbl}>
-                    ✨ {t('Key Vocabulary (Tap for meaning):', 'முக்கியச் சொற்கள் (பொருளுக்குத் தட்டவும்):')}
+                    📖 {t('Key Vocabulary:', 'முக்கியச் சொற்கள்:')}
                   </Text>
                   <View style={styles.vocabChipsRow}>
                     {passageVocab.map((pv, idx) => {
@@ -654,60 +553,21 @@ const styles = StyleSheet.create({
     padding: 12,
     borderWidth: 2,
     borderColor: '#FDE68A',
-    gap: 10,
-  },
-  passageFlex: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  passageCol: {
-    flexDirection: 'column',
-  },
-  sceneArtBox: {
-    width: 146,
-    minHeight: 114,
-    backgroundColor: '#DCFCE7',
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    padding: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  sceneEmojiMain: {
-    fontSize: 28,
-    textAlign: 'center',
-  },
-  sceneCaption: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#14532D',
-    textAlign: 'center',
-  },
-  passageHeadRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     gap: 8,
   },
+  sceneBannerImg: {
+    width: '100%',
+    height: 134,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    backgroundColor: '#DCFCE7',
+  },
   passageTitle: {
-    flex: 1,
     fontSize: 16,
     fontWeight: '900',
     color: '#14532D',
-  },
-  speakerBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#16A34A',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  speakerTxt: {
-    fontSize: 16,
+    textAlign: 'center',
   },
   passageBody: {
     fontSize: 13.5,
@@ -721,11 +581,22 @@ const styles = StyleSheet.create({
     gap: 6,
     marginTop: 2,
   },
+  audioPillGreen: {
+    backgroundColor: '#16A34A',
+    borderRadius: radii.pill,
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+  },
+  audioPillGreenTxt: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
   audioPill: {
     backgroundColor: '#ECFDF5',
     borderRadius: radii.pill,
-    paddingVertical: 4,
-    paddingHorizontal: 9,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
     borderWidth: 1,
     borderColor: '#86EFAC',
   },

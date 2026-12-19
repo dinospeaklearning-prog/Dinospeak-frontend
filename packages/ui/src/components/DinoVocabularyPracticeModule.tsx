@@ -50,9 +50,6 @@ export function DinoVocabularyPracticeModule({
   const [feedbackByQ, setFeedbackByQ] = useState<Record<number, QuestionFeedbackDetail>>({});
   const [showHint, setShowHint] = useState(false);
   const [audioSpeed, setAudioSpeed] = useState<number>(0.9);
-  const [aiHints, setAiHints] = useState<Record<number, string>>({});
-  const [aiHintLoading, setAiHintLoading] = useState(false);
-  const [aiCoachLoading, setAiCoachLoading] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [completionResult, setCompletionResult] = useState<ModuleCompletionResult | null>(null);
 
@@ -116,7 +113,6 @@ export function DinoVocabularyPracticeModule({
     setTextAnswers({});
     setFeedbackByQ({});
     setShowHint(false);
-    setAiHints({});
     setCompletionResult(null);
     setActiveRound(r);
   }
@@ -212,54 +208,6 @@ export function DinoVocabularyPracticeModule({
     });
   }
 
-  async function callAiCoach(action: 'hint' | 'explain') {
-    if (!activeRound || !curItem || !sessionToken) return;
-    if (action === 'hint') setAiHintLoading(true);
-    else setAiCoachLoading(true);
-    try {
-      const res = await fetch(`${apiUrl}/student/modules/vocabulary/ai-coach`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          round_number: activeRound.round_number,
-          question_index: safeIdx,
-          action,
-          question_text: String(curItem.question || ''),
-          word: String(curItem.word || ''),
-          student_answer: curFeedback?.submittedLabel || textAnswers[safeIdx] || '',
-          expected_answer: String(curItem.answer || ''),
-          language: mode,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        if (action === 'hint') {
-          setShowHint(true);
-          setAiHints((p) => ({ ...p, [safeIdx]: data.hint_text }));
-        } else if (curFeedback) {
-          setFeedbackByQ((p) => ({
-            ...p,
-            [safeIdx]: {
-              ...curFeedback,
-              explanationEn: data.explanation_en || curFeedback.explanationEn,
-              explanationTa: data.explanation_ta || curFeedback.explanationTa,
-              extraTip: data.improved_answer || curFeedback.extraTip,
-              engineSource: data.engine_source,
-            },
-          }));
-        }
-      }
-    } catch {
-      // Preserve local hint/explanation cleanly
-    } finally {
-      setAiHintLoading(false);
-      setAiCoachLoading(false);
-    }
-  }
-
   async function handleCompleteRound() {
     if (!activeRound || !sessionToken || submittingRound) return;
     stopSpeaking();
@@ -344,18 +292,18 @@ export function DinoVocabularyPracticeModule({
       hintText={String(curItem?.hint || activeRound?.explanation || '')}
       showHint={showHint}
       onToggleHint={() => setShowHint((h) => !h)}
-      onRequestAiHint={() => void callAiCoach('hint')}
-      aiHintLoading={aiHintLoading}
-      aiHintLabel={aiHints[safeIdx] || null}
-      aiCoachLoading={aiCoachLoading}
-      aiCoachBtnLabel={`✨ ${t('AI Word Insights', 'AI சொல் விளக்கம்')}`}
-      onRequestAiCoach={() => void callAiCoach('explain')}
+      canSubmit={
+        opts.length > 0
+          ? selectedIndices[safeIdx] !== undefined
+          : (textAnswers[safeIdx] ?? '').trim().length > 0
+      }
       currentFeedback={curFeedback}
       submittingRound={submittingRound}
       completionResult={completionResult}
       onSelectRound={openRound}
       onSubmitAnswer={handleSubmitAnswer}
       onRetryQuestion={handleRetryQuestion}
+      onBackToRounds={() => setCompletionResult(null)}
       onNextQuestion={() => {
         stopSpeaking();
         setError(null);

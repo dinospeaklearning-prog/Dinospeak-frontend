@@ -126,6 +126,11 @@ export function DinoModuleRoundsRunner({
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
+  const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
+  const [showHint, setShowHint] = useState(false);
+  const [listenPlaying, setListenPlaying] = useState(false);
+  const [listenSpeed, setListenSpeed] = useState<number>(1.0);
+  const [listenElapsed, setListenElapsed] = useState(0);
 
   const micRef = React.useRef<SpeechRecognitionInstance | null>(null);
 
@@ -175,6 +180,14 @@ export function DinoModuleRoundsRunner({
     };
   }, [loadRounds]);
 
+  useEffect(() => {
+    if (!listenPlaying) return;
+    const id = setInterval(() => {
+      setListenElapsed((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [listenPlaying]);
+
   function openRound(r: StudentModuleRoundItem) {
     if (r.status === 'locked') {
       setError(
@@ -186,12 +199,15 @@ export function DinoModuleRoundsRunner({
       return;
     }
     stopSpeaking();
+    setListenPlaying(false);
+    setListenElapsed(0);
     setError(null);
     setAllRoundsOpen(false);
     setCurrentQIdx(0);
     setQuestionChecks({});
     setSelectedIndices({});
     setWordInputs({});
+    setShowHint(false);
     setSpokenText('');
     setMicNotice(null);
     setSubmitResult(null);
@@ -547,7 +563,11 @@ export function DinoModuleRoundsRunner({
                 accessibilityRole="button"
                 onPress={() => {
                   setSubmitResult(null);
-                  setAllRoundsOpen(true);
+                  if (!isDesktop) {
+                    setMobileStep('rounds');
+                  } else {
+                    setAllRoundsOpen(true);
+                  }
                 }}
                 style={({ pressed }) => [styles.refBtn, styles.refBtnBack, pressed && styles.btnPressed]}
               >
@@ -556,7 +576,10 @@ export function DinoModuleRoundsRunner({
 
               <Pressable
                 accessibilityRole="button"
-                onPress={() => openRound(currentRoundObj)}
+                onPress={() => {
+                  setMobileStep('activity');
+                  openRound(currentRoundObj);
+                }}
                 style={({ pressed }) => [styles.refBtn, styles.refBtnRetry, pressed && styles.btnPressed]}
               >
                 <Text style={styles.refBtnDarkTxt}>🔄 {t('Retry', 'மீண்டும்')}</Text>
@@ -565,7 +588,10 @@ export function DinoModuleRoundsRunner({
               {nextUnlockedObj ? (
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => openRound(nextUnlockedObj)}
+                  onPress={() => {
+                    setMobileStep('activity');
+                    openRound(nextUnlockedObj);
+                  }}
                   style={({ pressed }) => [styles.refBtn, styles.refBtnNext, pressed && styles.btnPressed]}
                 >
                   <Text style={styles.refBtnWhiteTxt}>
@@ -580,7 +606,487 @@ export function DinoModuleRoundsRunner({
     );
   }
 
-  // MODE 2: 3-COLUMN GAME LEARNING WORKSPACE (Matching Reference Image 2)
+  const estimatedAudioSec = Math.max(8, Math.min(45, Math.round(passage.split(/\s+/).filter(Boolean).length * 0.45 / listenSpeed)));
+  const fmtSec = (sec: number) => `0:${Math.max(0, Math.floor(sec)) < 10 ? '0' : ''}${Math.max(0, Math.floor(sec))}`;
+
+  function toggleListeningAudio(forceRestart = false) {
+    if (!passage.trim()) return;
+    if (listenPlaying && !forceRestart) {
+      stopSpeaking();
+      setListenPlaying(false);
+      return;
+    }
+    stopSpeaking();
+    setListenElapsed(0);
+    setListenPlaying(true);
+    const speedMode: 'slow' | 'normal' | 'fast' =
+      listenSpeed <= 0.85 ? 'slow' : listenSpeed >= 1.15 ? 'fast' : 'normal';
+    speakText(passage, {
+      lang: 'en',
+      rate: listenSpeed,
+      speedMode,
+      ignoreMute: true,
+      onStart: () => setListenPlaying(true),
+      onEnd: () => {
+        setListenPlaying(false);
+        setListenElapsed(estimatedAudioSec);
+      },
+      onError: () => setListenPlaying(false),
+    });
+  }
+
+  const hintForCurrent = String(currentItem?.hint || currentRoundObj?.explanation || '');
+  const canSubmitStep = currentItem
+    ? Array.isArray(currentItem.options) && currentItem.options.length > 0
+      ? selectedIndices[safeIdx] !== undefined
+      : (wordInputs[safeIdx] ?? '').trim().length > 0
+    : true;
+
+  function renderCompactAudioBar() {
+    if (!passage) return null;
+    if (moduleKey !== 'listening') {
+      return (
+        <View style={styles.passageCard}>
+          <View style={styles.passageTop}>
+            <Text style={styles.passageLabel}>📖 {t('Reading Passage', 'வாசிப்புப் பகுதி')}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => toggleListeningAudio(true)}
+              style={styles.audioPlayBtn}
+            >
+              <Text style={styles.audioPlayBtnText}>🔊 {t('Play Audio', 'ஒலி கேள்')}</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.passageBody}>{passage}</Text>
+        </View>
+      );
+    }
+    const pctFill = estimatedAudioSec > 0 ? Math.min(100, Math.round((listenElapsed / estimatedAudioSec) * 100)) : 0;
+    return (
+      <View style={styles.listeningCard}>
+        <Text style={styles.listeningLead}>
+          👂 {t('Listen to the audio and answer the question.', 'ஒலியைக் கேட்டு கேள்விக்குப் பதிலளிக்கவும்.')}
+        </Text>
+        <View style={styles.listeningPlayerBar}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={listenPlaying ? t('Pause audio', 'இடைநிறுத்து') : t('Play audio', 'இயக்கு')}
+            onPress={() => toggleListeningAudio(false)}
+            style={({ pressed }) => [styles.listenPlayCircle, pressed && styles.btnPressed]}
+          >
+            <Text style={styles.listenPlayIcon}>{listenPlaying ? '⏸' : '▶'}</Text>
+          </Pressable>
+
+          <View style={styles.listenTrackWrap}>
+            <View style={styles.listenTrackBg}>
+              <View style={[styles.listenTrackFill, { width: `${listenPlaying ? Math.max(25, pctFill) : pctFill}%` }]} />
+            </View>
+            <Text style={styles.listenTimeTxt}>
+              {fmtSec(listenElapsed)} / {fmtSec(estimatedAudioSec)}
+            </Text>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              const nxt = listenSpeed === 1.0 ? 0.8 : listenSpeed === 0.8 ? 1.2 : 1.0;
+              setListenSpeed(nxt);
+              if (listenPlaying) toggleListeningAudio(true);
+            }}
+            style={styles.listenSpeedPill}
+          >
+            <Text style={styles.listenSpeedTxt}>{listenSpeed.toFixed(1)}x ▾</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Replay audio', 'மீண்டும் இயக்கு')}
+            onPress={() => toggleListeningAudio(true)}
+            style={styles.listenReplayCircle}
+          >
+            <Text style={styles.listenReplayIcon}>↻</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  // DEDICATED COMPACT MOBILE 3-SCREEN FLOW MATCHING REFERENCE IMAGE
+  if (!isDesktop) {
+    return (
+      <View style={styles.mobilePageWrap}>
+        <View style={styles.mobileTitleBannerRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={styles.mobileModuleTitle}>
+              {moduleEmoji} {t(moduleTitle, moduleTamilTitle || moduleTitle)}
+            </Text>
+            {mobileStep === 'rounds' ? (
+              <Text numberOfLines={1} style={styles.mobileModuleSub}>
+                ✅ {completedCount}/{rounds.length} {t('Rounds', 'சுற்றுகள்')} • ⭐ {(student?.totalXp ?? 0).toLocaleString()} XP • 🪙 {student?.coinsBalance ?? 0}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ flexShrink: 0 }}>
+            <TalkingDinoAvatar
+              size="xs"
+              accessories={equippedAccessories}
+              showControls={false}
+              showSpeechBubble={false}
+            />
+          </View>
+        </View>
+
+        {error ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>⚠️ {error}</Text>
+          </View>
+        ) : null}
+
+        {mobileStep === 'rounds' ? (
+          <View style={styles.roundsRailCardCompact}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={styles.railHeader}>🎯 {t('Select a Round', 'சுற்றைத் தேர்ந்தெடுக்கவும்')}</Text>
+              <Pressable onPress={() => setAllRoundsOpen(true)}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#15803D' }}>
+                  {t('View All ›', 'அனைத்தும் ›')}
+                </Text>
+              </Pressable>
+            </View>
+            <View style={styles.railList}>
+              {railRounds.map((r) => {
+                const isCurrent = currentRoundObj?.round_number === r.round_number;
+                const isDone = r.status === 'completed';
+                const isLocked = r.status === 'locked';
+                return (
+                  <Pressable
+                    key={r.id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      openRound(r);
+                      if (r.status !== 'locked') setMobileStep('activity');
+                    }}
+                    style={({ pressed }) => [
+                      styles.railBtn,
+                      isDone && !isCurrent && styles.railBtnDone,
+                      isCurrent && styles.railBtnActive,
+                      isLocked && styles.railBtnLocked,
+                      pressed && styles.btnPressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.railBtnText,
+                        isDone && !isCurrent && styles.railBtnDoneText,
+                        isCurrent && styles.railBtnActiveText,
+                        isLocked && styles.railBtnLockedText,
+                      ]}
+                    >
+                      {t(`Round ${r.round_number}`, `சுற்று ${r.round_number}`)}
+                    </Text>
+                    <Text style={styles.railStatusIcon}>
+                      {isDone ? '✓' : isLocked ? '🔒' : '▶'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : currentRoundObj ? (
+          <View style={styles.centerStageCard}>
+            <View style={styles.mobileRoundBar}>
+              <Text numberOfLines={1} style={styles.mobileRoundBarTitle}>
+                {currentRoundObj.title.replace(/^(Round \d+):/i, '$1 :')}
+              </Text>
+              <Text style={styles.mobileRoundBarCounter}>
+                Q {safeIdx + 1} / {totalQ}
+              </Text>
+            </View>
+
+            {renderCompactAudioBar()}
+
+            {hasMcqOrStepItems && currentItem ? (
+              <>
+                {Array.isArray(currentItem.options) ? (
+                  <>
+                    <View style={styles.questionPromptBox}>
+                      <Text style={styles.questionPromptText}>❓ {currentItem.question}</Text>
+                    </View>
+                    <View style={styles.optionsGrid}>
+                      {(currentItem.options as string[]).map((opt, optIdx) => {
+                        const chosen = selectedIndices[safeIdx] === optIdx;
+                        const locked = Boolean(currentCheck);
+                        const correctIdx = Number(currentItem.correct_option_index ?? 0);
+                        const isCorrectOption = locked && optIdx === correctIdx;
+                        const isWrongChosen = locked && chosen && !isCorrectOption;
+                        return (
+                          <Pressable
+                            key={optIdx}
+                            disabled={locked}
+                            onPress={() => {
+                              setError(null);
+                              setSelectedIndices((prev) => ({ ...prev, [safeIdx]: optIdx }));
+                            }}
+                            style={({ pressed }) => [
+                              styles.optCard,
+                              { width: '100%' },
+                              chosen && !locked && styles.optCardSelected,
+                              isCorrectOption && styles.optCardCorrect,
+                              isWrongChosen && styles.optCardWrong,
+                              pressed && !locked && { opacity: 0.9 },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.optLetterBadge,
+                                chosen && !locked && styles.optLetterSelected,
+                                isCorrectOption && styles.optLetterCorrect,
+                                isWrongChosen && styles.optLetterWrong,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.optLetterTxt,
+                                  (chosen || isCorrectOption || isWrongChosen) && { color: '#FFFFFF' },
+                                ]}
+                              >
+                                {String.fromCharCode(65 + optIdx)}
+                              </Text>
+                            </View>
+                            <Text style={styles.optLabelTxt}>{opt}</Text>
+                            {isCorrectOption ? <Text style={styles.optCheckMark}>✅</Text> : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </>
+                ) : (
+                  <View style={styles.questionPromptBox}>
+                    <Text style={styles.questionPromptText}>
+                      {moduleKey === 'word_games'
+                        ? `${t('Unscramble the Word:', 'சொல்லைச் சீராக்குக:')} ${currentItem.scrambled}`
+                        : `${t('Arrange Words:', 'சொற்களை வரிசைப்படுத்து:')} ${(currentItem.shuffled_tokens || []).join('  /  ')}`}
+                    </Text>
+                    <TextInput
+                      style={styles.textAnsInput}
+                      editable={!currentCheck}
+                      value={wordInputs[safeIdx] ?? ''}
+                      onChangeText={(val) => {
+                        setError(null);
+                        setWordInputs((prev) => ({ ...prev, [safeIdx]: val }));
+                      }}
+                      placeholder={
+                        moduleKey === 'word_games'
+                          ? t('Type the unscrambled word...', 'சரியான சொல்லை உள்ளிடவும்...')
+                          : t('Type the ordered sentence...', 'முழு வாக்கியத்தை உள்ளிடவும்...')
+                      }
+                    />
+                  </View>
+                )}
+
+                {showHint && hintForCurrent ? (
+                  <View style={styles.hintInlineBox}>
+                    <Text style={styles.hintTxt}>💡 {hintForCurrent}</Text>
+                  </View>
+                ) : null}
+
+                {currentCheck ? (
+                  <View
+                    style={[
+                      styles.feedbackPillBox,
+                      currentCheck.correct ? styles.feedbackPass : styles.feedbackFail,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.feedbackLead,
+                        { color: currentCheck.correct ? '#15803D' : '#B91C1C' },
+                      ]}
+                    >
+                      {currentCheck.correct
+                        ? `✅ ${t('Correct!', 'சரி!')}`
+                        : `❌ ${t('Not quite:', 'சரியான விடை:')} ${currentCheck.expectedLabel}`}
+                    </Text>
+                    <Text style={styles.feedbackExp}>
+                      {currentCheck.explanation || currentCheck.expectedLabel}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.centerBottomRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      stopSpeaking();
+                      setListenPlaying(false);
+                      setMobileStep('rounds');
+                    }}
+                    style={styles.backRoundsBtn}
+                  >
+                    <Text style={styles.backRoundsTxt}>← {t('Back', 'சுற்றுகள்')}</Text>
+                  </Pressable>
+
+                  {hintForCurrent ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setShowHint((h) => !h)}
+                      style={styles.hintChipBtn}
+                    >
+                      <Text style={styles.hintChipTxt}>💡 {t('Hint', 'உதவி')}</Text>
+                    </Pressable>
+                  ) : null}
+
+                  {!currentCheck ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!canSubmitStep}
+                      onPress={() => handleCheckCurrentQuestion()}
+                      style={({ pressed }) => [
+                        styles.submitPrimaryBtn,
+                        !canSubmitStep && styles.btnDisabledSoft,
+                        pressed && canSubmitStep && styles.btnPressed,
+                      ]}
+                    >
+                      <Text style={styles.submitPrimaryTxt}>✓ {t('Submit Answer', 'சமர்ப்பி')}</Text>
+                    </Pressable>
+                  ) : !isLastQuestion ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        stopSpeaking();
+                        setListenPlaying(false);
+                        setShowHint(false);
+                        setError(null);
+                        setCurrentQIdx((q) => Math.min(totalQ - 1, q + 1));
+                      }}
+                      style={({ pressed }) => [styles.nextPurpleBtn, pressed && styles.btnPressed]}
+                    >
+                      <Text style={styles.nextPurpleTxt}>{t('Next Question', 'அடுத்தது')} →</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={submitting}
+                      onPress={() => void handleSubmitRound()}
+                      style={({ pressed }) => [styles.finishGreenBtn, pressed && styles.btnPressed]}
+                    >
+                      <Text style={styles.nextPurpleTxt}>
+                        {submitting ? t('Saving...', 'சேமிக்கிறது...') : `🏆 ${t('Finish', 'முடி')}`}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+
+                <View style={styles.mobileProgressFooter}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={styles.listenTimeTxt}>{t('Progress', 'முன்னேற்றம்')}</Text>
+                    <Text style={styles.listenTimeTxt}>{answeredCount} / {totalQ}</Text>
+                  </View>
+                  <View style={styles.progressTrackMobile}>
+                    <View style={[styles.progressFillMobile, { width: `${progressPct}%` }]} />
+                  </View>
+                </View>
+              </>
+            ) : (
+              <View style={styles.questionPromptBox}>
+                <Text style={styles.questionPromptText}>🎙️ {promptTxt}</Text>
+                {targetTxt ? (
+                  <View style={styles.targetBox}>
+                    <Text style={styles.targetLabel}>{t('Model Sentence:', 'மாதிரி வாக்கியம்:')}</Text>
+                    <Text style={styles.targetText}>"{targetTxt}"</Text>
+                    <Pressable
+                      onPress={() => speakText(targetTxt, { rate: 0.9, ignoreMute: true })}
+                      style={styles.audioPlayBtn}
+                    >
+                      <Text style={styles.audioPlayBtnText}>🔊 {t('Listen', 'கேள்')}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                <TextInput
+                  style={[styles.textAnsInput, { minHeight: 68 }]}
+                  multiline
+                  value={spokenText}
+                  onChangeText={setSpokenText}
+                  placeholder={t('Your response...', 'உங்கள் பதில்...')}
+                />
+                <View style={styles.centerBottomRow}>
+                  <Pressable onPress={() => setMobileStep('rounds')} style={styles.backRoundsBtn}>
+                    <Text style={styles.backRoundsTxt}>← {t('Back', 'சுற்றுகள்')}</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={submitting}
+                    onPress={() => void handleSubmitRound()}
+                    style={styles.finishGreenBtn}
+                  >
+                    <Text style={styles.nextPurpleTxt}>
+                      {submitting ? t('Checking...', 'சரிபார்க்கிறது...') : `✓ ${t('Submit Round', 'சமர்ப்பி')}`}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        <Modal
+          visible={allRoundsOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setAllRoundsOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalCard}>
+              <View style={styles.centerTopRow}>
+                <Text style={styles.centerTitle}>
+                  📋 {t(moduleTitle, moduleTamilTitle || moduleTitle)} ({rounds.length}/100)
+                </Text>
+                <DinoButton
+                  label={t('✕ Close', '✕ மூடு')}
+                  variant="outline"
+                  onPress={() => setAllRoundsOpen(false)}
+                />
+              </View>
+              <ScrollView style={{ maxHeight: 440 }} contentContainerStyle={styles.allRoundsGrid}>
+                {Array.from({ length: Math.max(100, rounds.length) }).map((_, i) => {
+                  const rn = i + 1;
+                  const found = rounds.find((r) => r.round_number === rn);
+                  const isUnpub = !found;
+                  const isDone = found?.status === 'completed';
+                  const isLocked = found?.status === 'locked';
+                  const isCurrent = currentRoundObj?.round_number === rn;
+                  return (
+                    <Pressable
+                      key={rn}
+                      disabled={isUnpub}
+                      onPress={() => {
+                        if (found) {
+                          openRound(found);
+                          setMobileStep('activity');
+                        }
+                      }}
+                      style={[
+                        styles.allTile,
+                        isDone && styles.tileDone,
+                        isCurrent && !isDone && styles.tileCurrent,
+                        isLocked && styles.tileLocked,
+                        isUnpub && styles.tileDraftSoon,
+                      ]}
+                    >
+                      <Text style={styles.allTileNum}>R{rn}</Text>
+                      <Text style={styles.allTileIcon}>
+                        {isUnpub ? '⏳' : isDone ? '⭐' : isLocked ? '🔒' : '▶'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      </View>
+    );
+  }
+
+  // MODE 2: DESKTOP 3-COLUMN GAME LEARNING WORKSPACE
   return (
     <View style={styles.workspaceRoot}>
       {error ? (
@@ -697,37 +1203,8 @@ export function DinoModuleRoundsRunner({
                 })}
               </View>
 
-              {/* Educational Reading or Listening Audio Card */}
-              {passage ? (
-                <View style={styles.passageCard}>
-                  <View style={styles.passageTop}>
-                    <Text style={styles.passageLabel}>
-                      {moduleKey === 'listening'
-                        ? t('🎧 Listen Carefully (Audio Exercise)', '🎧 கவனமாகக் கேளுங்கள்')
-                        : t('📖 Reading Passage', '📖 வாசிப்புப் பகுதி')}
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => speakText(passage, { rate: 0.92, ignoreMute: true })}
-                      style={styles.audioPlayBtn}
-                    >
-                      <Text style={styles.audioPlayBtnText}>
-                        🔊 {t('Play Audio', 'ஒலி கேள்')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                  {moduleKey !== 'listening' ? (
-                    <Text style={styles.passageBody}>{passage}</Text>
-                  ) : (
-                    <Text style={styles.listenHint}>
-                      {t(
-                        'Tap Play Audio to hear the story cleanly, then answer below.',
-                        'கதையைக் கேட்க Play Audio-வை அழுத்தவும்.'
-                      )}
-                    </Text>
-                  )}
-                </View>
-              ) : null}
+              {/* Educational Reading or Compact Listening Audio Player */}
+              {renderCompactAudioBar()}
 
               {/* Single Active Question Content */}
               {hasMcqOrStepItems && currentItem ? (
@@ -1277,6 +1754,114 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   nextPurpleTxt: { fontSize: 14, fontWeight: '900', color: '#FFFFFF' },
+  mobilePageWrap: { gap: 10, width: '100%' },
+  mobileTitleBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 4,
+  },
+  mobileModuleTitle: { fontSize: 20, fontWeight: '900', color: '#14532D' },
+  mobileModuleSub: { fontSize: 12, fontWeight: '800', color: '#15803D', marginTop: 2 },
+  roundsRailCardCompact: {
+    width: '100%',
+    backgroundColor: 'rgba(255,255,255,0.97)',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#DCFCE7',
+    padding: 14,
+    gap: 10,
+    ...cardShadow,
+  },
+  mobileRoundBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#15803D',
+    borderRadius: 999,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+  },
+  mobileRoundBarTitle: { flex: 1, minWidth: 0, color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
+  mobileRoundBarCounter: { color: '#FEF08A', fontWeight: '900', fontSize: 13, flexShrink: 0 },
+  listeningCard: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#FDE68A',
+    padding: 12,
+    gap: 8,
+  },
+  listeningLead: { fontSize: 13, fontWeight: '800', color: '#78350F' },
+  listeningPlayerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+  },
+  listenPlayCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#16A34A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listenPlayIcon: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
+  listenTrackWrap: { flex: 1, minWidth: 60, gap: 3 },
+  listenTrackBg: {
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#DCFCE7',
+    overflow: 'hidden',
+  },
+  listenTrackFill: { height: '100%', backgroundColor: '#16A34A', borderRadius: 4 },
+  listenTimeTxt: { fontSize: 11.5, fontWeight: '800', color: '#334155' },
+  listenSpeedPill: {
+    backgroundColor: '#ECFDF5',
+    borderRadius: 999,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+  },
+  listenSpeedTxt: { fontSize: 11.5, fontWeight: '900', color: '#15803D' },
+  listenReplayCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listenReplayIcon: { fontSize: 14, fontWeight: '900', color: '#1E293B' },
+  hintChipBtn: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+  },
+  hintChipTxt: { fontSize: 12.5, fontWeight: '900', color: '#92400E' },
+  hintInlineBox: {
+    backgroundColor: '#FFFBEB',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    padding: 8,
+  },
+  btnDisabledSoft: { backgroundColor: '#86EFAC', opacity: 0.72 },
+  mobileProgressFooter: { gap: 5, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#E2E8F0' },
+  progressTrackMobile: { height: 10, borderRadius: 5, backgroundColor: '#DCFCE7', overflow: 'hidden' },
+  progressFillMobile: { height: '100%', backgroundColor: '#16A34A', borderRadius: 5 },
 
   // Right Progress & Rewards Rail
   rightWidgetsCol: {

@@ -49,9 +49,6 @@ export function DinoGrammarPracticeModule({
   const [pickedTilesByQ, setPickedTilesByQ] = useState<Record<number, number[]>>({});
   const [feedbackByQ, setFeedbackByQ] = useState<Record<number, QuestionFeedbackDetail>>({});
   const [showHint, setShowHint] = useState(false);
-  const [aiHints, setAiHints] = useState<Record<number, string>>({});
-  const [aiHintLoading, setAiHintLoading] = useState(false);
-  const [aiCoachLoading, setAiCoachLoading] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [completionResult, setCompletionResult] = useState<ModuleCompletionResult | null>(null);
 
@@ -109,7 +106,6 @@ export function DinoGrammarPracticeModule({
     setPickedTilesByQ({});
     setFeedbackByQ({});
     setShowHint(false);
-    setAiHints({});
     setCompletionResult(null);
     setActiveRound(r);
   }
@@ -207,56 +203,6 @@ export function DinoGrammarPracticeModule({
     });
   }
 
-  async function callAiCoach(action: 'hint' | 'improve') {
-    if (!activeRound || !curItem || !sessionToken) return;
-    if (action === 'hint') setAiHintLoading(true);
-    else setAiCoachLoading(true);
-    try {
-      const res = await fetch(`${apiUrl}/student/modules/grammar/ai-coach`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          round_number: activeRound.round_number,
-          question_index: safeIdx,
-          action,
-          question_text: String(curItem.question || ''),
-          student_answer:
-            curFeedback?.submittedLabel || textAnswers[safeIdx] || '',
-          expected_answer: String(curItem.answer || ''),
-          language: mode,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        if (action === 'hint') {
-          setShowHint(true);
-          setAiHints((p) => ({ ...p, [safeIdx]: data.hint_text }));
-        } else if (curFeedback) {
-          setFeedbackByQ((p) => ({
-            ...p,
-            [safeIdx]: {
-              ...curFeedback,
-              explanationEn: data.explanation_en || curFeedback.explanationEn,
-              explanationTa: data.explanation_ta || curFeedback.explanationTa,
-              extraTip: data.improved_answer
-                ? `${t('Improved Sentence:', 'மேம்பட்ட வாக்கியம்:')} ${data.improved_answer}`
-                : curFeedback.extraTip,
-              engineSource: data.engine_source,
-            },
-          }));
-        }
-      }
-    } catch {
-      // Preserve local hint/explanation cleanly on network failure
-    } finally {
-      setAiHintLoading(false);
-      setAiCoachLoading(false);
-    }
-  }
-
   async function handleCompleteRound() {
     if (!activeRound || !sessionToken || submittingRound) return;
     setError(null);
@@ -342,12 +288,11 @@ export function DinoGrammarPracticeModule({
       hintText={String(curItem?.hint || activeRound?.explanation || '')}
       showHint={showHint}
       onToggleHint={() => setShowHint((h) => !h)}
-      onRequestAiHint={() => void callAiCoach('hint')}
-      aiHintLoading={aiHintLoading}
-      aiHintLabel={aiHints[safeIdx] || null}
-      aiCoachLoading={aiCoachLoading}
-      aiCoachBtnLabel={`✨ ${t('AI Grammar Improvement', 'AI இலக்கண மேம்பாடு')}`}
-      onRequestAiCoach={() => void callAiCoach('improve')}
+      canSubmit={
+        opts.length > 0
+          ? selectedIndices[safeIdx] !== undefined
+          : (textAnswers[safeIdx] ?? '').trim().length > 0
+      }
       currentFeedback={curFeedback}
       submittingRound={submittingRound}
       completionResult={completionResult}
@@ -362,6 +307,7 @@ export function DinoGrammarPracticeModule({
       onCompleteRound={() => void handleCompleteRound()}
       onRetryRound={() => activeRound && openRound(activeRound)}
       onNextRound={openRound}
+      onBackToRounds={() => setCompletionResult(null)}
       onNavigateHome={() => onBackToDashboard?.()}
       centerBody={
         curItem ? (

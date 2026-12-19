@@ -67,12 +67,7 @@ export interface DinoThreeColPracticeShellProps {
   hintText: string;
   showHint: boolean;
   onToggleHint: () => void;
-  onRequestAiHint?: () => void;
-  aiHintLoading?: boolean;
-  aiHintLabel?: string | null;
-  aiCoachLoading?: boolean;
-  aiCoachBtnLabel?: string;
-  onRequestAiCoach?: () => void;
+  canSubmit?: boolean;
   currentFeedback?: QuestionFeedbackDetail;
   submittingRound: boolean;
   completionResult: ModuleCompletionResult | null;
@@ -83,6 +78,7 @@ export interface DinoThreeColPracticeShellProps {
   onCompleteRound: () => void;
   onRetryRound: () => void;
   onNextRound: (nextRound: StudentModuleRoundItem) => void;
+  onBackToRounds?: () => void;
   onNavigateHome: () => void;
   centerBody: React.ReactNode;
 }
@@ -115,12 +111,7 @@ export function DinoThreeColPracticeShell({
   hintText,
   showHint,
   onToggleHint,
-  onRequestAiHint,
-  aiHintLoading = false,
-  aiHintLabel = null,
-  aiCoachLoading = false,
-  aiCoachBtnLabel,
-  onRequestAiCoach,
+  canSubmit = true,
   currentFeedback,
   submittingRound,
   completionResult,
@@ -131,6 +122,7 @@ export function DinoThreeColPracticeShell({
   onCompleteRound,
   onRetryRound,
   onNextRound,
+  onBackToRounds,
   onNavigateHome,
   centerBody,
 }: DinoThreeColPracticeShellProps) {
@@ -138,6 +130,7 @@ export function DinoThreeColPracticeShell({
   const { t } = useLanguage();
   const { student } = useStudentAuth();
   const [allRoundsOpen, setAllRoundsOpen] = useState(false);
+  const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
 
   const isDesktop = width >= 960;
   const completedRoundsCount = rounds.filter((r) => r.status === 'completed').length;
@@ -299,7 +292,17 @@ export function DinoThreeColPracticeShell({
               <View style={styles.completedBtnRow}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setAllRoundsOpen(true)}
+                  onPress={() => {
+                    if (!isDesktop && onBackToRounds) {
+                      onBackToRounds();
+                      setMobileStep('rounds');
+                    } else if (!isDesktop) {
+                      setMobileStep('rounds');
+                      setAllRoundsOpen(true);
+                    } else {
+                      setAllRoundsOpen(true);
+                    }
+                  }}
                   style={({ pressed }) => [styles.actionBtnSoft, pressed && styles.pressedBtn]}
                 >
                   <Text style={styles.actionBtnDarkTxt}>← {t('Back to Rounds', 'சுற்றுகள்')}</Text>
@@ -307,7 +310,10 @@ export function DinoThreeColPracticeShell({
 
                 <Pressable
                   accessibilityRole="button"
-                  onPress={onRetryRound}
+                  onPress={() => {
+                    setMobileStep('activity');
+                    onRetryRound();
+                  }}
                   style={({ pressed }) => [styles.actionBtnOutline, pressed && styles.pressedBtn]}
                 >
                   <Text style={styles.actionBtnDarkTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
@@ -316,7 +322,10 @@ export function DinoThreeColPracticeShell({
                 {nextRoundObj && nextRoundObj.status !== 'locked' ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => onNextRound(nextRoundObj)}
+                    onPress={() => {
+                      setMobileStep('activity');
+                      onNextRound(nextRoundObj);
+                    }}
                     style={({ pressed }) => [styles.actionBtnGreen, pressed && styles.pressedBtn]}
                   >
                     <Text style={styles.actionBtnWhiteTxt}>
@@ -333,9 +342,327 @@ export function DinoThreeColPracticeShell({
   }
 
   const safeIdx = Math.min(currentIdx, Math.max(1, totalQuestions) - 1);
-  const roundProgressPct = Math.round(((safeIdx + 1) / Math.max(1, totalQuestions)) * 100);
+  // Accurate progress bar based on actual validated/submitted answers (0/5 => 0% empty bar!)
+  const roundProgressPct = Math.round((answeredCount / Math.max(1, totalQuestions)) * 100);
   const isAnswered = Boolean(currentFeedback?.answered);
   const isLast = safeIdx >= totalQuestions - 1;
+
+  function renderFeedbackDetailsCard() {
+    if (!currentFeedback?.answered) return null;
+    return (
+      <View style={styles.inlineFeedbackCard}>
+        <View
+          style={[
+            styles.feedbackTopBanner,
+            currentFeedback.correct ? styles.feedbackBannerOk : styles.feedbackBannerWrong,
+          ]}
+        >
+          <Text style={styles.feedbackTopBannerTxt}>
+            {currentFeedback.correct
+              ? `✅ ${t('Correct Answer!', 'சரியான விடை!')} 🎉`
+              : `❌ ${t('Let’s Review!', 'மீண்டும் பார்ப்போம்!')}`}
+          </Text>
+        </View>
+
+        <View style={styles.feedbackBox}>
+          <Text style={styles.expHeading}>💡 {t('Explanation:', 'விளக்கம்:')}</Text>
+          <Text style={styles.expBody}>{currentFeedback.explanationEn}</Text>
+          {!currentFeedback.correct && currentFeedback.expectedLabel ? (
+            <Text style={styles.expectedAnsTxt}>
+              ✓ {t('Correct Answer:', 'சரியான விடை:')} {currentFeedback.expectedLabel}
+            </Text>
+          ) : null}
+        </View>
+
+        {currentFeedback.explanationTa ? (
+          <View style={styles.tamilExpBox}>
+            <Text style={styles.tamilExpHeading}>💬 தமிழ் விளக்கம்:</Text>
+            <Text style={styles.tamilExpBody}>{currentFeedback.explanationTa}</Text>
+          </View>
+        ) : null}
+
+        {currentFeedback.extraTip ? (
+          <View style={styles.extraTipBox}>
+            <Text style={styles.extraTipTxt}>✨ {currentFeedback.extraTip}</Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  function renderAllRoundsModal() {
+    return (
+      <Modal
+        visible={allRoundsOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAllRoundsOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>
+                {moduleEmoji} {t(`All ${moduleTitleEn} Rounds`, `அனைத்து ${moduleTitleTa} சுற்றுகள்`)} ({rounds.length}{' '}
+                {t('Published', 'வெளியிடப்பட்டவை')} / 100)
+              </Text>
+              <DinoButton
+                label={t('✕ Close', '✕ மூடு')}
+                variant="outline"
+                onPress={() => setAllRoundsOpen(false)}
+              />
+            </View>
+            <ScrollView style={{ maxHeight: 430 }} contentContainerStyle={styles.allRoundsGrid}>
+              {Array.from({ length: Math.max(100, rounds.length) }).map((_, i) => {
+                const rn = i + 1;
+                const found = rounds.find((r) => r.round_number === rn);
+                const isUnpub = !found;
+                const isDone = found?.status === 'completed';
+                const isLocked = found?.status === 'locked';
+                return (
+                  <Pressable
+                    key={rn}
+                    disabled={isUnpub || isLocked}
+                    onPress={() => {
+                      setAllRoundsOpen(false);
+                      if (found) {
+                        onSelectRound(found);
+                        setMobileStep('activity');
+                      }
+                    }}
+                    style={[
+                      styles.roundGridCell,
+                      isDone && styles.roundGridDone,
+                      activeRound?.round_number === rn && styles.roundGridActive,
+                      (isUnpub || isLocked) && styles.roundGridMuted,
+                    ]}
+                  >
+                    <Text style={styles.roundGridNum}>R{rn}</Text>
+                    <Text style={styles.roundGridStatus}>
+                      {isUnpub ? t('Soon', 'விரைவில்') : isDone ? '✅' : isLocked ? '🔒' : '▶'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
+
+  // DEDICATED COMPACT MOBILE / TABLET 3-SCREEN FLOW (Round Selection -> Active Activity -> Completion)
+  if (!isDesktop) {
+    return (
+      <View style={styles.mobilePageWrap}>
+        {/* Single Compact Module Header Row with Corner Mascot (No 3x duplicate titles or breadcrumbs) */}
+        <View style={styles.mobileTitleBannerRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={styles.mobileModuleTitle}>
+              {moduleEmoji} {t(moduleTitleEn, moduleTitleTa)}
+            </Text>
+            {mobileStep === 'rounds' ? (
+              <Text numberOfLines={1} style={styles.mobileModuleSub}>
+                ✅ {completedRoundsCount}/{rounds.length} {t('Rounds', 'சுற்றுகள்')} • ⭐ {(student?.totalXp ?? 0).toLocaleString()} XP • 🪙 {student?.coinsBalance ?? 0}
+              </Text>
+            ) : null}
+          </View>
+          <View style={styles.mobileCornerDino}>
+            <TalkingDinoAvatar
+              size="xs"
+              accessories={equippedAccessories}
+              showControls={false}
+              showSpeechBubble={false}
+            />
+          </View>
+        </View>
+
+        {error ? (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorTxt}>⚠️ {error}</Text>
+          </View>
+        ) : null}
+
+        {mobileStep === 'rounds' ? (
+          /* MOBILE SCREEN 1: ROUND SELECTION ONLY */
+          <View style={styles.selectRoundCard}>
+            <View style={styles.selectRoundHead}>
+              <Text style={styles.selectRoundTitle}>
+                🎯 {t('Select a Round', 'சுற்றைத் தேர்ந்தெடுக்கவும்')}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => setAllRoundsOpen(true)}>
+                <Text style={styles.viewAllLink}>
+                  {t('View All Rounds ›', 'அனைத்து சுற்றுகள் ›')}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.roundRowsList}>
+              {visibleRounds.map((r) => {
+                const isActive = activeRound?.round_number === r.round_number;
+                const isDone = r.status === 'completed';
+                const isLocked = r.status === 'locked';
+                return (
+                  <Pressable
+                    key={r.id}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      onSelectRound(r);
+                      if (r.status !== 'locked') {
+                        setMobileStep('activity');
+                      }
+                    }}
+                    style={({ pressed }) => [
+                      styles.roundPillRow,
+                      isDone && !isActive && styles.roundPillDone,
+                      isActive && styles.roundPillActive,
+                      isLocked && styles.roundPillLocked,
+                      pressed && styles.pressedBtn,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.roundPlayBadge,
+                        isDone && styles.roundPlayDone,
+                        isActive && styles.roundPlayCurrent,
+                        isLocked && styles.roundPlayLocked,
+                      ]}
+                    >
+                      <Text style={styles.roundPlayTxt}>{isLocked ? '🔒' : '▶'}</Text>
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.roundRowLabel,
+                        isActive && styles.roundRowLabelActive,
+                        isLocked && styles.roundRowLabelLocked,
+                      ]}
+                    >
+                      {cleanRoundLabel(r.title)}
+                    </Text>
+                    <Text style={styles.roundRightIcon}>
+                      {isDone ? '✅' : isLocked ? '🔒' : '▶'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : (
+          /* MOBILE SCREEN 2: ACTIVE LEARNING ACTIVITY ONLY (No round list, no filler pre-submit box) */
+          <View style={styles.mobileActivityCard}>
+            {activeRound ? (
+              <>
+                <View style={styles.mobileRoundBar}>
+                  <Text numberOfLines={1} style={styles.mobileRoundBarTitle}>
+                    {cleanRoundLabel(activeRound.title)}
+                  </Text>
+                  <Text style={styles.mobileRoundBarCounter}>
+                    {counterPrefix} {safeIdx + 1} / {totalQuestions}
+                  </Text>
+                </View>
+
+                {instructionText ? (
+                  <Text style={styles.mobileInstructionTxt}>📝 {instructionText}</Text>
+                ) : null}
+
+                {centerBody}
+
+                {showHint && hintText ? (
+                  <View style={styles.hintInlineBox}>
+                    <Text style={styles.hintInlineTxt}>💡 {hintText}</Text>
+                  </View>
+                ) : null}
+
+                {renderFeedbackDetailsCard()}
+
+                {/* Reference-Matched Compact Action Row: Back | Hint | Submit / Retry / Next */}
+                <View style={styles.mobileActionRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setMobileStep('rounds')}
+                    style={({ pressed }) => [styles.bottomSoftBtn, pressed && styles.pressedBtn]}
+                  >
+                    <Text style={styles.bottomSoftTxt}>← {t('Back', 'சுற்றுகள்')}</Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={onToggleHint}
+                    style={({ pressed }) => [styles.hintChipBtn, pressed && styles.pressedBtn]}
+                  >
+                    <Text style={styles.hintChipTxt}>💡 {t('Hint', 'உதவி')}</Text>
+                  </Pressable>
+
+                  {isAnswered ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={onRetryQuestion}
+                      style={({ pressed }) => [styles.bottomRetryBtn, pressed && styles.pressedBtn]}
+                    >
+                      <Text style={styles.bottomRetryTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
+                    </Pressable>
+                  ) : null}
+
+                  {!isAnswered ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!canSubmit}
+                      onPress={onSubmitAnswer}
+                      style={({ pressed }) => [
+                        styles.bottomPrimaryGreenBtn,
+                        !canSubmit && styles.bottomPrimaryDisabled,
+                        pressed && canSubmit && styles.pressedBtn,
+                      ]}
+                    >
+                      <Text style={styles.bottomPrimaryGreenTxt}>
+                        ✓ {t('Submit Answer', 'சமர்ப்பி')}
+                      </Text>
+                    </Pressable>
+                  ) : !isLast ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={onNextQuestion}
+                      style={({ pressed }) => [styles.bottomPrimaryGreenBtn, pressed && styles.pressedBtn]}
+                    >
+                      <Text style={styles.bottomPrimaryGreenTxt}>
+                        {t(nextButtonLabelEn, nextButtonLabelTa)} →
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={submittingRound}
+                      onPress={onCompleteRound}
+                      style={({ pressed }) => [styles.bottomPrimaryGreenBtn, pressed && styles.pressedBtn]}
+                    >
+                      <Text style={styles.bottomPrimaryGreenTxt}>
+                        {submittingRound ? t('Saving...', 'சேமிக்கிறது...') : t('🏆 Finish', '🏆 முடி')}
+                      </Text>
+                    </Pressable>
+                  )}
+                </View>
+
+                {/* Bottom Compact Progress Bar matching Reference */}
+                <View style={styles.mobileProgressFooter}>
+                  <View style={styles.rightProgHead}>
+                    <Text style={styles.rightProgLbl}>{t('Progress', 'முன்னேற்றம்')}</Text>
+                    <Text style={styles.rightProgFrac}>
+                      {answeredCount} / {totalQuestions}
+                    </Text>
+                  </View>
+                  <View style={styles.progressTrack}>
+                    <View style={[styles.progressFill, { width: `${roundProgressPct}%` }]} />
+                  </View>
+                </View>
+              </>
+            ) : null}
+          </View>
+        )}
+
+        {renderAllRoundsModal()}
+      </View>
+    );
+  }
 
   return (
     <View style={styles.pageWrap}>
@@ -517,7 +844,7 @@ export function DinoThreeColPracticeShell({
 
               {centerBody}
 
-              {/* Hint Bar matching Reference Images */}
+              {/* Normal Deterministic Hint Bar Only (Zero AI Hint quota waste) */}
               <View style={styles.hintRowBar}>
                 <Pressable
                   accessibilityRole="button"
@@ -529,24 +856,9 @@ export function DinoThreeColPracticeShell({
                   </Text>
                 </Pressable>
 
-                {onRequestAiHint ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={aiHintLoading}
-                    onPress={onRequestAiHint}
-                    style={({ pressed }) => [styles.aiHintBtn, pressed && styles.pressedBtn]}
-                  >
-                    <Text style={styles.aiHintBtnTxt}>
-                      {aiHintLoading ? t('Thinking...', 'சிந்திக்கிறது...') : `✨ ${t('AI Hint', 'AI உதவி')}`}
-                    </Text>
-                  </Pressable>
-                ) : null}
-
                 {showHint ? (
                   <View style={styles.hintInlineBox}>
-                    <Text style={styles.hintInlineTxt}>
-                      {aiHintLabel || hintText}
-                    </Text>
+                    <Text style={styles.hintInlineTxt}>{hintText}</Text>
                   </View>
                 ) : null}
               </View>
@@ -554,7 +866,7 @@ export function DinoThreeColPracticeShell({
           ) : null}
         </View>
 
-        {/* RIGHT COLUMN: AI FEEDBACK + ROUND PROGRESS + REWARDS */}
+        {/* RIGHT COLUMN: GROUNDED FEEDBACK + ROUND PROGRESS + REWARDS */}
         <View style={[styles.rightFeedbackCard, !isDesktop && styles.fullWidthCol]}>
           {currentFeedback?.answered ? (
             <>
@@ -592,29 +904,6 @@ export function DinoThreeColPracticeShell({
                 <View style={styles.extraTipBox}>
                   <Text style={styles.extraTipTxt}>✨ {currentFeedback.extraTip}</Text>
                 </View>
-              ) : null}
-
-              {onRequestAiCoach ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={aiCoachLoading}
-                  onPress={onRequestAiCoach}
-                  style={({ pressed }) => [styles.aiCoachActionBtn, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.aiCoachActionTxt}>
-                    {aiCoachLoading
-                      ? t('Generating AI Feedback...', 'AI கருத்து உருவாக்குகிறது...')
-                      : aiCoachBtnLabel || `✨ ${t('Ask AI Coach', 'AI விளக்கம் கேள்')}`}
-                  </Text>
-                </Pressable>
-              ) : null}
-
-              {currentFeedback.engineSource ? (
-                <Text style={styles.engineSrcTxt}>
-                  {currentFeedback.engineSource.startsWith('gemini:')
-                    ? `✨ Gemini AI (${currentFeedback.engineSource.replace('gemini:', '')})`
-                    : `🛡️ ${t('Built-in Coach', 'உள்ளமைந்த வழிகாட்டி')}`}
-                </Text>
               ) : null}
             </>
           ) : (
@@ -682,8 +971,13 @@ export function DinoThreeColPracticeShell({
         {!isAnswered ? (
           <Pressable
             accessibilityRole="button"
+            disabled={!canSubmit}
             onPress={onSubmitAnswer}
-            style={({ pressed }) => [styles.bottomPrimaryGreenBtn, pressed && styles.pressedBtn]}
+            style={({ pressed }) => [
+              styles.bottomPrimaryGreenBtn,
+              !canSubmit && styles.bottomPrimaryDisabled,
+              pressed && canSubmit && styles.pressedBtn,
+            ]}
           >
             <Text style={styles.bottomPrimaryGreenTxt}>
               ✓ {t('Submit Answer', 'சமர்ப்பி')}
@@ -782,6 +1076,94 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 1180,
     alignSelf: 'center',
+  },
+  mobilePageWrap: {
+    gap: 10,
+    width: '100%',
+  },
+  mobileTitleBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 4,
+  },
+  mobileModuleTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  mobileModuleSub: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#15803D',
+    marginTop: 2,
+  },
+  mobileCornerDino: {
+    flexShrink: 0,
+  },
+  mobileActivityCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.98)',
+    borderRadius: radii.xl,
+    padding: 12,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    gap: 10,
+    ...cardShadow,
+  },
+  mobileRoundBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#15803D',
+    borderRadius: radii.pill,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+  },
+  mobileRoundBarTitle: {
+    flex: 1,
+    minWidth: 0,
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 13,
+  },
+  mobileRoundBarCounter: {
+    color: '#FEF08A',
+    fontWeight: '900',
+    fontSize: 13,
+    flexShrink: 0,
+  },
+  mobileInstructionTxt: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#166534',
+    backgroundColor: '#F0FDF4',
+    borderRadius: radii.md,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  inlineFeedbackCard: {
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#DCFCE7',
+    paddingTop: 10,
+  },
+  mobileActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingTop: 4,
+  },
+  mobileProgressFooter: {
+    gap: 5,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
   },
   loadingCard: {
     backgroundColor: '#FFFFFF',
@@ -1340,6 +1722,10 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     paddingVertical: 10,
     paddingHorizontal: 22,
+  },
+  bottomPrimaryDisabled: {
+    backgroundColor: '#86EFAC',
+    opacity: 0.72,
   },
   bottomPrimaryGreenTxt: {
     fontSize: 14,

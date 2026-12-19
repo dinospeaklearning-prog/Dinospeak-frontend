@@ -1272,8 +1272,8 @@ export function DinoStudentDashboardView({
                 <Text style={styles.hamburgerIcon}>☰</Text>
               </Pressable>
 
-              {!isDesktopLayout && width >= 430 ? (
-                <Text style={styles.mobileBrandTitle}>
+              {!isDesktopLayout && (width >= 430 || (activeView !== 'dashboard' && width >= 355)) ? (
+                <Text style={[styles.mobileBrandTitle, width < 400 && { fontSize: 16 }]}>
                   <Text style={styles.brandDino}>Dino</Text>
                   <Text style={styles.brandSpeak}>Speak</Text>
                 </Text>
@@ -1398,8 +1398,8 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Full-Width Mobile Subpage Title Strip (Never truncates e.g. Pronunciation Practice) */}
-          {width < 680 && activeView !== 'dashboard' ? (
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module views whose compact screen header renders title + mascot once) */}
+          {width < 680 && activeView !== 'dashboard' && activeView !== 'module' ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
                 {activeView === 'shop'
