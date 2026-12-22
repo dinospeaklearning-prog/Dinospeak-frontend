@@ -7,6 +7,7 @@ import {
   colors,
   LanguageProvider,
   StudentAuthProvider,
+  TeacherAuthProvider,
 } from '@dinospeak/ui';
 import { resolveWebApiUrl } from '../src/apiConfig';
 
@@ -64,14 +65,16 @@ export default function WebRootLayout() {
     <SafeAreaProvider>
       <LanguageProvider>
         <AdminAuthProvider apiUrl={apiUrl}>
-          <StudentAuthProvider apiUrl={apiUrl}>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: colors.background },
-              }}
-            />
-          </StudentAuthProvider>
+          <TeacherAuthProvider apiUrl={apiUrl}>
+            <StudentAuthProvider apiUrl={apiUrl}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.background },
+                }}
+              />
+            </StudentAuthProvider>
+          </TeacherAuthProvider>
         </AdminAuthProvider>
       </LanguageProvider>
     </SafeAreaProvider>
