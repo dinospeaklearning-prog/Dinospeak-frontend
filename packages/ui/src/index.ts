@@ -22,6 +22,7 @@ export * from './components/DinoFoundationDashboard';
 export * from './components/DinoTextInput';
 export * from './components/DinoRegistrationScreen';
 export * from './components/DinoAdminDashboardScreen';
+export * from './components/DinoAdminTeachersPanel';
 export * from './components/DinoAdminClassesPanel';
 export * from './components/DinoAdminOverviewCharts';
 export * from './components/DinoAdminStudentModal';

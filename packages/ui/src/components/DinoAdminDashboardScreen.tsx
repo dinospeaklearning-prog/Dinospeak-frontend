@@ -24,6 +24,7 @@ import { DinoAdminEngagementPanel } from './DinoAdminEngagementPanel';
 import { DinoAdminLearningPanel } from './DinoAdminLearningPanel';
 import { DinoAdminNotesPanel } from './DinoAdminNotesPanel';
 import { DinoAdminRoundsPanel } from './DinoAdminRoundsPanel';
+import { DinoAdminTeachersPanel } from './DinoAdminTeachersPanel';
 import { DinoAdminFunZonePanel } from './fun_zone/DinoAdminFunZonePanel';
 import { DinoAdminAcademyPanel } from './academy/DinoAdminAcademyPanel';
 import {
@@ -44,8 +45,10 @@ import { DinoTextInput } from './DinoTextInput';
 export interface DinoAdminDashboardScreenProps {
   apiUrl: string;
   platformLabel: string;
+  initialSection?: AdminSection;
   onNavigateHome?: () => void;
   onRequireAdminLogin?: () => void;
+  onOpenTeacherPortal?: () => void;
 }
 
 interface StudentRecord {
@@ -154,9 +157,10 @@ interface AdminSecuritySettingsData {
   }[];
 }
 
-type AdminSection =
+export type AdminSection =
   | 'dashboard'
   | 'students'
+  | 'teachers'
   | 'classes'
   | 'materials'
   | 'direct_pdf'
@@ -180,7 +184,9 @@ type SortByKey =
 
 export function DinoAdminDashboardScreen({
   apiUrl,
+  initialSection = 'dashboard',
   onRequireAdminLogin,
+  onOpenTeacherPortal,
 }: DinoAdminDashboardScreenProps) {
   const { width } = useResponsive();
   const { t, mode: lang } = useLanguage();
@@ -196,7 +202,7 @@ export function DinoAdminDashboardScreen({
   const isCompact = width < 640;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
+  const [activeSection, setActiveSection] = useState<AdminSection>(initialSection);
 
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
@@ -446,6 +452,7 @@ export function DinoAdminDashboardScreen({
   const navItems: { id: AdminSection; icon: string; label: string }[] = [
     { id: 'dashboard', icon: '📊', label: t('Dashboard', 'டாஷ்போர்டு') },
     { id: 'students', icon: '👩‍🎓', label: t('Students', 'மாணவர்கள்') },
+    { id: 'teachers', icon: '👩‍🏫', label: t('Teachers', 'ஆசிரியர்கள்') },
     { id: 'classes', icon: '🏫', label: t('Class Management', 'வகுப்பு மேலாண்மை') },
     { id: 'direct_pdf', icon: '📄', label: t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்') },
     { id: 'notes', icon: '📒', label: t('My Smart Notes', 'என் ஸ்மார்ட் குறிப்புகள்') },
@@ -1293,6 +1300,15 @@ export function DinoAdminDashboardScreen({
                 authToken={authToken}
                 onSessionExpired={handleAuthFail}
                 onSelectStudent={(id) => void openStudentDetails(id)}
+              />
+            ) : null}
+
+            {activeSection === 'teachers' ? (
+              <DinoAdminTeachersPanel
+                apiUrl={apiUrl}
+                authToken={authToken}
+                onSessionExpired={handleAuthFail}
+                onOpenTeacherPortal={onOpenTeacherPortal}
               />
             ) : null}
 
