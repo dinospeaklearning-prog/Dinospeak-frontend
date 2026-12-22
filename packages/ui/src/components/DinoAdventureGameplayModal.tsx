@@ -12,7 +12,9 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useLanguage } from '../theme/LanguageContext';
+import { useStudentAuth } from '../theme/StudentAuthContext';
 import { accentTones, AccentTone, colors, radii, spacing } from '../theme/tokens';
 import { ADVENTURE_PROPS, getWorldVisual } from './DinoAdventureArtwork';
 import { DinoBadge } from './DinoBadge';
@@ -108,6 +110,7 @@ export interface AdventureSubmitResult {
 }
 
 export interface DinoAdventureGameplayModalProps {
+  apiUrl?: string;
   visible: boolean;
   loading: boolean;
   roundData: AdventureRoundDetail | null;
@@ -168,6 +171,7 @@ function playSuccessChime(enabled: boolean) {
 }
 
 export function DinoAdventureGameplayModal({
+  apiUrl = 'https://dinospeak-backend.vercel.app/api/v1',
   visible,
   loading,
   roundData,
@@ -185,6 +189,7 @@ export function DinoAdventureGameplayModal({
   onCloseToMap,
 }: DinoAdventureGameplayModalProps) {
   const { t } = useLanguage();
+  const { sessionToken } = useStudentAuth();
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [showHint, setShowHint] = useState(false);
@@ -192,6 +197,25 @@ export function DinoAdventureGameplayModal({
   const [usedTileIndices, setUsedTileIndices] = useState<Record<string, number[]>>({});
   const [listeningSpoken, setListeningSpoken] = useState(false);
   const [micStatus, setMicStatus] = useState<string | null>(null);
+  const micTargetQuestionRef = useRef<string | null>(null);
+
+  const adaptiveMic = useAdaptiveSpeechRecorder({
+    apiUrl,
+    authToken: sessionToken,
+    silenceMode: 'sentence',
+    maxDurationSec: 30,
+    onSilentAttempt: (msg) => setMicStatus(msg),
+    onAutoResult: (res) => {
+      const qid = micTargetQuestionRef.current;
+      if (res.transcript.trim() && qid) {
+        const cleanTxt = res.transcript.trim();
+        setAnswers((prev) => ({ ...prev, [qid]: cleanTxt }));
+        setMicStatus(`You Said: "${cleanTxt}"`);
+      } else if (res.sttMessage) {
+        setMicStatus(res.sttMessage);
+      }
+    },
+  });
 
   const celebrateScale = useRef(new Animated.Value(0.95)).current;
   const dinoJumpAnim = useRef(new Animated.Value(0)).current;
@@ -262,43 +286,13 @@ export function DinoAdventureGameplayModal({
 
   function startMicInput(questionId: string) {
     if (Platform.OS !== 'web') return;
-    const g = globalThis as unknown as {
-      SpeechRecognition?: new () => {
-        lang: string;
-        onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void;
-        onerror: () => void;
-        start: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        lang: string;
-        onresult: (e: { results: { [k: number]: { [k: number]: { transcript: string } } } }) => void;
-        onerror: () => void;
-        start: () => void;
-      };
-    };
-    const Rec = g.SpeechRecognition || g.webkitSpeechRecognition;
-    if (!Rec) {
-      setMicStatus('Microphone recognition unavailable in this browser; please type your sentence below.');
+    if (adaptiveMic.isListeningOrRecording) {
+      adaptiveMic.stopRecording();
       return;
     }
-    try {
-      const rec = new Rec();
-      rec.lang = 'en-US';
-      setMicStatus('Listening... speak clearly now.');
-      rec.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript ?? '';
-        if (transcript) {
-          setAnswers((prev) => ({ ...prev, [questionId]: transcript }));
-          setMicStatus(`Captured: "${transcript}"`);
-        }
-      };
-      rec.onerror = () => {
-        setMicStatus('Could not capture voice; please type your spoken sentence below.');
-      };
-      rec.start();
-    } catch {
-      setMicStatus('Microphone unavailable; type your spoken sentence below.');
-    }
+    micTargetQuestionRef.current = questionId;
+    setMicStatus('Listening to you...');
+    void adaptiveMic.startRecording();
   }
 
   const questions = roundData?.questions ?? [];
@@ -924,7 +918,14 @@ export function DinoAdventureGameplayModal({
                               onPress={() => speakText(activeQ.target_sentence, true)}
                             />
                             <DinoButton
-                              label="🎙️ Speak Now"
+                              label={
+                                adaptiveMic.phase === 'processing'
+                                  ? '⏳ Checking...'
+                                  : adaptiveMic.isListeningOrRecording
+                                    ? '⏹️ Done Speaking'
+                                    : '🎙️ Speak Now'
+                              }
+                              disabled={adaptiveMic.phase === 'processing'}
                               onPress={() => startMicInput(activeQ.id)}
                             />
                           </View>

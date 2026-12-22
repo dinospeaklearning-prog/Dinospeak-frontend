@@ -2,14 +2,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import dinoSpeaking from '../assets/dino-speaking.jpg';
+import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useLanguage } from '../theme/LanguageContext';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import {
-  SpeechRecognitionInstance,
-  isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
-  requestMicAndStartRecognition,
   speakText,
   stopSpeaking,
 } from '../utils/speechSupport';
@@ -151,7 +149,7 @@ export function DinoSpeakingScreen({
     null | 'pronunciation' | 'listening' | 'conversation'
   >(null);
   const [micNotice, setMicNotice] = useState<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const activeMicTargetRef = useRef<null | 'pronunciation' | 'listening' | 'conversation'>(null);
 
   // Pronunciation state
   const [selectedPromptId, setSelectedPromptId] = useState<string | null>(null);
@@ -179,19 +177,46 @@ export function DinoSpeakingScreen({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const adaptiveRecorder = useAdaptiveSpeechRecorder({
+    apiUrl,
+    authToken: sessionToken,
+    silenceMode: 'sentence',
+    maxDurationSec: 45,
+    onSilentAttempt: (msg) => {
+      setMicNotice(msg);
+      setListeningTarget(null);
+      activeMicTargetRef.current = null;
+    },
+    onAutoResult: (res) => {
+      const target = activeMicTargetRef.current;
+      setListeningTarget(null);
+      activeMicTargetRef.current = null;
+      if (res.transcript.trim()) {
+        const cleanTxt = res.transcript.trim();
+        setMicNotice(null);
+        if (target === 'pronunciation') {
+          setPronInput(cleanTxt);
+          setPronInputMode('voice');
+        } else if (target === 'listening') {
+          setListeningSpokenAnswer(cleanTxt);
+          setSelectedOption(null);
+        } else if (target === 'conversation') {
+          setChatInput(cleanTxt);
+          setChatInputMode('voice');
+        }
+      } else if (res.sttMessage) {
+        setMicNotice(res.sttMessage);
+      }
+    },
+  });
+
   const stopAllAudioAndMic = useCallback(() => {
     stopSpeaking();
     setIsSpeaking(false);
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch {
-        // ignore
-      }
-      recognitionRef.current = null;
-    }
+    adaptiveRecorder.resetForRetry();
+    activeMicTargetRef.current = null;
     setListeningTarget(null);
-  }, []);
+  }, [adaptiveRecorder.resetForRetry]);
 
   useEffect(() => {
     return () => {
@@ -292,53 +317,16 @@ export function DinoSpeakingScreen({
     setMicNotice(null);
     setActionError(null);
 
-    if (listeningTarget === target && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-      recognitionRef.current = null;
-      setListeningTarget(null);
+    if (listeningTarget === target && adaptiveRecorder.isListeningOrRecording) {
+      adaptiveRecorder.stopRecording();
       return;
     }
 
-    // Stop any previous mic or AI voice cleanly
-    stopAllAudioAndMic();
-
-    const startRes = await requestMicAndStartRecognition({
-      onTranscript: (text) => {
-        if (target === 'pronunciation') {
-          setPronInput(text);
-          setPronInputMode('voice');
-        } else if (target === 'listening') {
-          setListeningSpokenAnswer(text);
-          setSelectedOption(null);
-        } else {
-          setChatInput(text);
-          setChatInputMode('voice');
-        }
-      },
-      onError: (_status, msg) => {
-        setMicNotice(msg);
-        setListeningTarget(null);
-        recognitionRef.current = null;
-      },
-      onEnd: () => {
-        setListeningTarget(null);
-        recognitionRef.current = null;
-      },
-    });
-
-    if (startRes.status === 'started' && startRes.recognition) {
-      recognitionRef.current = startRes.recognition;
-      setListeningTarget(target);
-    } else {
-      setMicNotice(
-        startRes.message ||
-          'Microphone unavailable. You can type your response in the text box below.'
-      );
-    }
+    stopSpeaking();
+    setIsSpeaking(false);
+    activeMicTargetRef.current = target;
+    setListeningTarget(target);
+    await adaptiveRecorder.startRecording();
   }
 
   async function handleEvaluatePronunciation() {
@@ -482,7 +470,7 @@ export function DinoSpeakingScreen({
     overview?.conversation_scenarios.find((s) => s.id === selectedScenarioId) ?? null;
 
   const ttsAvailable = isSpeechSynthesisSupported();
-  const micAvailable = isSpeechRecognitionSupported();
+  const micAvailable = true;
 
   return (
     <DinoScreenContainer>

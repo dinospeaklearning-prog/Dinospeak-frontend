@@ -15,7 +15,6 @@ import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, radii } from '../theme/tokens';
 import {
-  isSpeechRecognitionSupported,
   speakText,
   stopSpeaking,
 } from '../utils/speechSupport';
@@ -140,11 +139,13 @@ export function DinoSpeakingPracticeModule({
   const [evalByQ, setEvalByQ] = useState<Record<number, SpeakingEvalResult>>({});
   const [recordedUrlsByQ, setRecordedUrlsByQ] = useState<Record<number, string>>({});
   const [recordedSecsByQ, setRecordedSecsByQ] = useState<Record<number, number>>({});
-  const [sttFallbackNoticeByQ, setSttFallbackNoticeByQ] = useState<Record<number, string>>({});
+  const [sttFailStateByQ, setSttFailStateByQ] = useState<
+    Record<number, { status: 'quota_exceeded' | 'unavailable'; message: string }>
+  >({});
   const [checkingAnswer, setCheckingAnswer] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [roundResult, setRoundResult] = useState<RoundSubmitResult | null>(null);
-  const [showTextFallback, setShowTextFallback] = useState(!isSpeechRecognitionSupported());
+  const [showTextFallback, setShowTextFallback] = useState(false);
 
   const exercises = normalizeExercises(activeRound);
   const totalQ = Math.max(1, exercises.length);
@@ -154,6 +155,7 @@ export function DinoSpeakingPracticeModule({
   const currentEval = evalByQ[safeQIdx];
   const currentRecordingUrl = recordedUrlsByQ[safeQIdx];
   const currentRecordedSec = recordedSecsByQ[safeQIdx] ?? 0;
+  const currentSttFail = sttFailStateByQ[safeQIdx];
 
   const evaluateSpokenText = useCallback(
     async (qIdx: number, textVal: string, ex: SpeakingExerciseItem | undefined, rnd: StudentModuleRoundItem | null) => {
@@ -214,6 +216,11 @@ export function DinoSpeakingPracticeModule({
         delete next[safeQIdx];
         return next;
       });
+      setSttFailStateByQ((prev) => {
+        const next = { ...prev };
+        delete next[safeQIdx];
+        return next;
+      });
     },
     onAutoResult: async (res) => {
       if (res.isSilent) return;
@@ -224,22 +231,22 @@ export function DinoSpeakingPracticeModule({
 
       if (res.transcript.trim()) {
         setAnswersByQ((prev) => ({ ...prev, [safeQIdx]: res.transcript.trim() }));
-        setSttFallbackNoticeByQ((prev) => {
+        setSttFailStateByQ((prev) => {
           const next = { ...prev };
           delete next[safeQIdx];
           return next;
         });
         await evaluateSpokenText(safeQIdx, res.transcript.trim(), currentEx, activeRound);
       } else {
-        setShowTextFallback(true);
-        setSttFallbackNoticeByQ((prev) => ({
+        // Technical transcription issue: never treat as incorrect or increment progress
+        setSttFailStateByQ((prev) => ({
           ...prev,
-          [safeQIdx]:
-            res.sttMessage ||
-            t(
-              'Voice recording saved! Speech-to-text could not catch clear words — replay your voice, try again, or type what you said below.',
-              'குரல் பதிவானது! சொற்கள் தெளிவாகப் பதிவாகவில்லை — மீண்டும் பேசவும் அல்லது கீழே தட்டச்சு செய்யவும்.'
-            ),
+          [safeQIdx]: {
+            status: res.sttStatus === 'quota_exceeded' ? 'quota_exceeded' : 'unavailable',
+            message:
+              res.sttMessage ||
+              t("Couldn't check your voice. Let's try again!", 'உங்கள் குரலைச் சரிபார்க்க முடியவில்லை. மீண்டும் முயற்சிக்கலாம்!'),
+          },
         }));
       }
     },
@@ -318,7 +325,7 @@ export function DinoSpeakingPracticeModule({
     setEvalByQ({});
     setRecordedUrlsByQ({});
     setRecordedSecsByQ({});
-    setSttFallbackNoticeByQ({});
+    setSttFailStateByQ({});
     setRoundResult(null);
     setActiveRound(r);
     if (!isDesktop) {
@@ -350,7 +357,7 @@ export function DinoSpeakingPracticeModule({
       delete next[safeQIdx];
       return next;
     });
-    setSttFallbackNoticeByQ((prev) => {
+    setSttFailStateByQ((prev) => {
       const next = { ...prev };
       delete next[safeQIdx];
       return next;
@@ -490,21 +497,21 @@ export function DinoSpeakingPracticeModule({
     switch (recorder.phase) {
       case 'listening':
         return {
-          label: t('Listening... start speaking anytime', 'கேட்கிறது... எப்போது வேண்டுமானாலும் பேசலாம்'),
+          label: t('Listening to you...', 'உங்களைக் கேட்கிறது...'),
           bg: '#FEF3C7',
           border: '#F59E0B',
           fg: '#92400E',
         };
       case 'recording':
         return {
-          label: t('Recording... pauses naturally allowed', 'பதிவு செய்கிறது... இயல்பாக நிறுத்திப் பேசலாம்'),
+          label: t('Recording... speak naturally', 'பதிவு செய்கிறது... இயல்பாகப் பேசுங்கள்'),
           bg: '#FEE2E2',
           border: '#EF4444',
           fg: '#991B1B',
         };
       case 'processing':
         return {
-          label: t('Processing your speech...', 'உங்கள் பேச்சைச் சரிபார்க்கிறது...'),
+          label: t('Checking your answer...', 'உங்கள் பதிலைச் சரிபார்க்கிறது...'),
           bg: '#E0F2FE',
           border: '#0EA5E9',
           fg: '#075985',
@@ -513,10 +520,10 @@ export function DinoSpeakingPracticeModule({
         return {
           label: currentEval
             ? t('Feedback Ready', 'கருத்து தயார்')
-            : t('Recording Complete', 'பதிவு முடிந்தது'),
-          bg: '#DCFCE7',
-          border: '#16A34A',
-          fg: '#14532D',
+            : t('Voice Recorded', 'குரல் பதிவானது'),
+          bg: currentEval ? '#DCFCE7' : '#FEF3C7',
+          border: currentEval ? '#16A34A' : '#F59E0B',
+          fg: currentEval ? '#14532D' : '#92400E',
         };
       default:
         return {
@@ -541,7 +548,7 @@ export function DinoSpeakingPracticeModule({
       recorder.phase === 'processing' ||
       checkingAnswer ||
       recorder.notice ||
-      sttFallbackNoticeByQ[safeQIdx]
+      currentSttFail
   );
 
   const activityCard = activeRound && currentEx ? (
@@ -721,31 +728,50 @@ export function DinoSpeakingPracticeModule({
         ) : null}
 
         {currentRecordingUrl ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              if (recorder.recordedUrl === currentRecordingUrl) {
-                recorder.toggleReplay();
-              } else if (Platform.OS === 'web') {
-                stopSpeaking();
-                const el = new Audio(currentRecordingUrl);
-                void el.play().catch(() => {});
-              }
-            }}
-            style={({ pressed }) => [styles.replayBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.replayBtnTxt}>
-              {recorder.isReplaying
-                ? `⏹️ ${t('Stop Replay', 'நிறுத்து')}`
-                : `▶️ ${t('Replay My Voice', 'என் குரலைக் கேள்')}`}
-            </Text>
-          </Pressable>
+          <View style={styles.listenBtnsRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (recorder.recordedUrl === currentRecordingUrl) {
+                  recorder.toggleReplay();
+                } else if (Platform.OS === 'web') {
+                  stopSpeaking();
+                  const el = new Audio(currentRecordingUrl);
+                  void el.play().catch(() => {});
+                }
+              }}
+              style={({ pressed }) => [styles.replayBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.replayBtnTxt}>
+                {recorder.isReplaying
+                  ? `⏹️ ${t('Stop Replay', 'நிறுத்து')}`
+                  : `▶️ ${t('Replay My Voice', 'என் குரலைக் கேள்')}`}
+              </Text>
+            </Pressable>
+
+            {currentSttFail && recorder.hasSavedRecording && recorder.recordedUrl === currentRecordingUrl ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={recorder.phase === 'processing'}
+                onPress={() => void recorder.retryTranscription()}
+                style={({ pressed }) => [
+                  styles.listenExampleBtn,
+                  recorder.phase === 'processing' && styles.btnDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.listenExampleTxt}>
+                  ↻ {t('Check Voice Again', 'மீண்டும் சரிபார்')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
 
-        {recorder.notice || sttFallbackNoticeByQ[safeQIdx] ? (
+        {recorder.notice || currentSttFail?.message ? (
           <View style={styles.noticeBox}>
             <Text style={styles.noticeTxt}>
-              {recorder.notice || sttFallbackNoticeByQ[safeQIdx]}
+              {currentSttFail?.message || recorder.notice}
             </Text>
           </View>
         ) : null}

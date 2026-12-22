@@ -140,6 +140,9 @@ export function DinoPronunciationPracticeModule({
   const [evalByW, setEvalByW] = useState<Record<number, PronunciationEvalResult>>({});
   const [recordedUrlsByW, setRecordedUrlsByW] = useState<Record<number, string>>({});
   const [recordedSecsByW, setRecordedSecsByW] = useState<Record<number, number>>({});
+  const [sttFailStateByW, setSttFailStateByW] = useState<
+    Record<number, { status: 'quota_exceeded' | 'unavailable'; message: string }>
+  >({});
   const [checkingWord, setCheckingWord] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [roundResult, setRoundResult] = useState<RoundSubmitResult | null>(null);
@@ -152,6 +155,7 @@ export function DinoPronunciationPracticeModule({
   const currentEval = evalByW[safeWIdx];
   const currentRecordingUrl = recordedUrlsByW[safeWIdx];
   const currentRecSec = recordedSecsByW[safeWIdx] ?? 0;
+  const currentSttFail = sttFailStateByW[safeWIdx];
 
   const evaluateRecognizedWord = useCallback(
     async (
@@ -217,6 +221,11 @@ export function DinoPronunciationPracticeModule({
         delete next[safeWIdx];
         return next;
       });
+      setSttFailStateByW((prev) => {
+        const next = { ...prev };
+        delete next[safeWIdx];
+        return next;
+      });
     },
     onAutoResult: async (res) => {
       if (res.isSilent) return;
@@ -225,6 +234,24 @@ export function DinoPronunciationPracticeModule({
       }
       setRecordedSecsByW((prev) => ({ ...prev, [safeWIdx]: res.durationSec }));
       const cleanRec = res.transcript.trim();
+      if (!cleanRec) {
+        // Technical speech-to-text failure: never evaluate as incorrect pronunciation or advance progress
+        setSttFailStateByW((prev) => ({
+          ...prev,
+          [safeWIdx]: {
+            status: res.sttStatus === 'quota_exceeded' ? 'quota_exceeded' : 'unavailable',
+            message:
+              res.sttMessage ||
+              t("Couldn't check your voice. Let's try again!", 'உங்கள் குரலைச் சரிபார்க்க முடியவில்லை. மீண்டும் முயற்சிக்கலாம்!'),
+          },
+        }));
+        return;
+      }
+      setSttFailStateByW((prev) => {
+        const next = { ...prev };
+        delete next[safeWIdx];
+        return next;
+      });
       setRecognizedByW((prev) => ({ ...prev, [safeWIdx]: cleanRec }));
       await evaluateRecognizedWord(safeWIdx, cleanRec, Boolean(res.audioUrl), currentWord, activeRound);
     },
@@ -301,6 +328,7 @@ export function DinoPronunciationPracticeModule({
     setEvalByW({});
     setRecordedUrlsByW({});
     setRecordedSecsByW({});
+    setSttFailStateByW({});
     setRoundResult(null);
     setActiveRound(r);
     if (!isDesktop) {
@@ -328,6 +356,11 @@ export function DinoPronunciationPracticeModule({
       return next;
     });
     setRecordedSecsByW((prev) => {
+      const next = { ...prev };
+      delete next[safeWIdx];
+      return next;
+    });
+    setSttFailStateByW((prev) => {
       const next = { ...prev };
       delete next[safeWIdx];
       return next;
@@ -471,31 +504,33 @@ export function DinoPronunciationPracticeModule({
     switch (recorder.phase) {
       case 'listening':
         return {
-          label: t('Listening... say the word anytime', 'கேட்கிறது... சொல்லைக் கூறுங்கள்'),
+          label: t('Listening to you...', 'உங்களைக் கேட்கிறது...'),
           bg: '#FEF3C7',
           border: '#F59E0B',
           fg: '#92400E',
         };
       case 'recording':
         return {
-          label: t('Recording word... auto-stops after you finish', 'பதிவு செய்கிறது... முடிந்ததும் தானாக நிற்கும்'),
+          label: t('Recording word...', 'சொல்லைப் பதிவு செய்கிறது...'),
           bg: '#FEE2E2',
           border: '#EF4444',
           fg: '#991B1B',
         };
       case 'processing':
         return {
-          label: t('Checking recognized word...', 'சொல்லைச் சரிபார்க்கிறது...'),
+          label: t('Checking your answer...', 'உங்கள் பதிலைச் சரிபார்க்கிறது...'),
           bg: '#E0F2FE',
           border: '#0EA5E9',
           fg: '#075985',
         };
       case 'feedback':
         return {
-          label: t('Feedback Ready', 'கருத்து தயார்'),
-          bg: '#DCFCE7',
-          border: '#16A34A',
-          fg: '#14532D',
+          label: currentEval
+            ? t('Feedback Ready', 'கருத்து தயார்')
+            : t('Voice Recorded', 'குரல் பதிவானது'),
+          bg: currentEval ? '#DCFCE7' : '#FEF3C7',
+          border: currentEval ? '#16A34A' : '#F59E0B',
+          fg: currentEval ? '#14532D' : '#92400E',
         };
       default:
         return {
@@ -518,7 +553,8 @@ export function DinoPronunciationPracticeModule({
       recorder.phase === 'recording' ||
       recorder.phase === 'processing' ||
       checkingWord ||
-      recorder.notice
+      recorder.notice ||
+      currentSttFail
   );
 
   const activityCard = activeRound && currentWord ? (
@@ -690,30 +726,51 @@ export function DinoPronunciationPracticeModule({
         </Text>
 
         {currentRecordingUrl ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              if (recorder.recordedUrl === currentRecordingUrl) {
-                recorder.toggleReplay();
-              } else if (Platform.OS === 'web') {
-                stopSpeaking();
-                const el = new Audio(currentRecordingUrl);
-                void el.play().catch(() => {});
-              }
-            }}
-            style={({ pressed }) => [styles.replayBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.replayBtnTxt}>
-              {recorder.isReplaying
-                ? `⏹️ ${t('Stop Replay', 'நிறுத்து')}`
-                : `▶️ ${t('Replay My Voice', 'என் குரலைக் கேள்')}`}
-            </Text>
-          </Pressable>
+          <View style={styles.audioRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                if (recorder.recordedUrl === currentRecordingUrl) {
+                  recorder.toggleReplay();
+                } else if (Platform.OS === 'web') {
+                  stopSpeaking();
+                  const el = new Audio(currentRecordingUrl);
+                  void el.play().catch(() => {});
+                }
+              }}
+              style={({ pressed }) => [styles.replayBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.replayBtnTxt}>
+                {recorder.isReplaying
+                  ? `⏹️ ${t('Stop Replay', 'நிறுத்து')}`
+                  : `▶️ ${t('Replay My Voice', 'என் குரலைக் கேள்')}`}
+              </Text>
+            </Pressable>
+
+            {currentSttFail && recorder.hasSavedRecording && recorder.recordedUrl === currentRecordingUrl ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={recorder.phase === 'processing'}
+                onPress={() => void recorder.retryTranscription()}
+                style={({ pressed }) => [
+                  styles.replayBtn,
+                  recorder.phase === 'processing' && styles.btnDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.replayBtnTxt}>
+                  ↻ {t('Check Voice Again', 'மீண்டும் சரிபார்')}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
 
-        {recorder.notice ? (
+        {recorder.notice || currentSttFail?.message ? (
           <View style={styles.noticeBox}>
-            <Text style={styles.noticeTxt}>{recorder.notice}</Text>
+            <Text style={styles.noticeTxt}>
+              {currentSttFail?.message || recorder.notice}
+            </Text>
           </View>
         ) : null}
       </View>
@@ -721,29 +778,27 @@ export function DinoPronunciationPracticeModule({
       {/* Progressive Disclosure: show Recognized Word + Feedback + Next Word after attempt */}
       {hasPronResultArea ? (
         <>
-          <View style={styles.youSaidCard}>
-            <Text style={styles.youSaidTitle}>💬 {t('You Said:', 'நீங்கள் சொன்னது:')}</Text>
-            {recorder.phase === 'recording' && recorder.liveTranscript ? (
-              <Text style={styles.youSaidLive}>"{recorder.liveTranscript}"</Text>
-            ) : currentSpoken ? (
-              <Text
-                style={[
-                  styles.youSaidFinal,
-                  currentEval && !currentEval.matched && { color: '#991B1B' },
-                ]}
-              >
-                "{currentSpoken}"
-              </Text>
-            ) : currentEval?.match_status === 'audio_only' ? (
-              <Text style={styles.youSaidPlaceholder}>
-                {t('No clear word recognized from audio — tap Replay My Voice or Try Again.', 'தெளிவான சொல் கேட்கவில்லை — மீண்டும் முயற்சிக்கவும்.')}
-              </Text>
-            ) : (
-              <Text style={styles.youSaidPlaceholder}>
-                {t('Listening for your word...', 'உங்கள் சொல்லைக் கேட்கிறது...')}
-              </Text>
-            )}
-          </View>
+          {(recorder.liveTranscript || currentSpoken || currentEval) ? (
+            <View style={styles.youSaidCard}>
+              <Text style={styles.youSaidTitle}>💬 {t('You Said:', 'நீங்கள் சொன்னது:')}</Text>
+              {recorder.phase === 'recording' && recorder.liveTranscript ? (
+                <Text style={styles.youSaidLive}>"{recorder.liveTranscript}"</Text>
+              ) : currentSpoken ? (
+                <Text
+                  style={[
+                    styles.youSaidFinal,
+                    currentEval && !currentEval.matched && { color: '#991B1B' },
+                  ]}
+                >
+                  "{currentSpoken}"
+                </Text>
+              ) : (
+                <Text style={styles.youSaidPlaceholder}>
+                  {t('Checking your spoken word...', 'நீங்கள் சொன்ன சொல்லைச் சரிபார்க்கிறது...')}
+                </Text>
+              )}
+            </View>
+          ) : null}
 
           {currentEval ? (
             <View

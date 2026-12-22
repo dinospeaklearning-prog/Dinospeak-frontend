@@ -575,19 +575,19 @@ export async function openSafeMicrophoneStream(deviceId?: string): Promise<
     };
   }
   if (!window.isSecureContext) {
+    console.warn('[DinoSpeak Mic] Blocked: insecure context (requires HTTPS or localhost).');
     return {
       ok: false,
       reason: 'insecure',
-      message:
-        'Microphone access requires HTTPS or http://localhost. Open DinoSpeak on localhost or HTTPS, or type your response below.',
+      message: 'Voice recording needs HTTPS or localhost. Try typing your answer below!',
     };
   }
   if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    console.warn('[DinoSpeak Mic] navigator.mediaDevices.getUserMedia unavailable.');
     return {
       ok: false,
       reason: 'unsupported',
-      message:
-        'Browser media capture (MediaDevices) is unavailable. Update your browser or use the text input below.',
+      message: 'Microphone is not supported on this browser. You can type your answer below!',
     };
   }
 
@@ -609,35 +609,33 @@ export async function openSafeMicrophoneStream(deviceId?: string): Promise<
       }
     }
 
-    const errName = err instanceof Error ? err.name : '';
+    const errName = err instanceof Error ? err.name : 'UnknownError';
+    console.warn('[DinoSpeak Mic] getUserMedia failed:', errName, err);
     if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
       return {
         ok: false,
         reason: 'denied',
-        message:
-          'Microphone permission was denied. Click the lock/camera icon in your browser address bar, set Microphone to Allow, and retry — or type below!',
+        message: 'Please allow microphone access in your browser, then tap Try Again!',
       };
     }
     if (errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError') {
       return {
         ok: false,
         reason: 'busy',
-        message:
-          'Your microphone appears busy in another tab/app or blocked by OS privacy settings. Close other mic apps and retry, or type your response below.',
+        message: 'Microphone is busy in another app. Close other mic apps and tap Try Again!',
       };
     }
     return {
       ok: false,
       reason: 'not_found',
-      message:
-        'No microphone input device detected ("No input devices found" in OS sound settings). Troubleshooting: (1) Plug in a headset/USB microphone, (2) Enable it under Windows Settings → System → Sound → Input & Privacy → Microphone, (3) Click Refresh Mics — or type your response in the text fallback below!',
+      message: 'No microphone was found on this device. Connect a mic or type below!',
     };
   }
 }
 
 export async function requestMicAndStartRecognition(callbacks: {
   onTranscript: (text: string, isFinal: boolean) => void;
-  onError: (status: MicStartStatus, message: string) => void;
+  onError: (status: MicStartStatus, message: string, rawCode?: string) => void;
   onEnd: () => void;
   skipMicPrecheck?: boolean;
   continuous?: boolean;
@@ -650,8 +648,7 @@ export async function requestMicAndStartRecognition(callbacks: {
   if (!Ctor) {
     return {
       status: 'unsupported',
-      message:
-        'Voice recognition is not supported in this browser. Your audio still records cleanly, or type in the box below!',
+      message: 'Using audio recording check for your voice.',
     };
   }
 
@@ -692,20 +689,25 @@ export async function requestMicAndStartRecognition(callbacks: {
     };
 
     recognition.onerror = (event) => {
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      const code = String(event?.error || 'unknown');
+      console.warn('[DinoSpeak SpeechRec] error:', code, event?.message || '');
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
         callbacks.onError(
           'denied',
-          'Microphone permission was denied. Use the text box below anytime!'
+          'Please allow microphone access in your browser, then tap Try Again!',
+          code
         );
-      } else if (event.error === 'no-speech') {
+      } else if (code === 'no-speech') {
         callbacks.onError(
           'error',
-          'I did not hear anything. Tap the microphone again or type your sentence below.'
+          "We couldn't hear you clearly. Let's try again!",
+          code
         );
       } else {
         callbacks.onError(
           'error',
-          'Voice capture stopped. You can retry the mic or type your answer below.'
+          "Couldn't check your voice automatically. Let's try again!",
+          code
         );
       }
     };
@@ -713,11 +715,11 @@ export async function requestMicAndStartRecognition(callbacks: {
     recognition.onend = () => callbacks.onEnd();
     recognition.start();
     return { status: 'started', recognition };
-  } catch {
+  } catch (err) {
+    console.warn('[DinoSpeak SpeechRec] start exception:', err);
     return {
       status: 'error',
-      message:
-        'Could not start voice recognition. Use the text fallback input below to continue!',
+      message: "Couldn't start voice capture. Let's try again!",
     };
   }
 }
@@ -731,8 +733,10 @@ export function getPreferredAudioRecorderMimeType(): string | undefined {
   const candidates = [
     'audio/webm;codecs=opus',
     'audio/webm',
+    'audio/mp4;codecs=mp4a.40.2',
     'audio/mp4',
     'audio/ogg;codecs=opus',
+    'audio/wav',
   ];
   for (const mime of candidates) {
     try {

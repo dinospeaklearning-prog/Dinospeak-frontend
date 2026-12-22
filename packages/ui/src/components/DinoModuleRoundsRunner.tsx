@@ -9,15 +9,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, colors, radii } from '../theme/tokens';
 import {
-  isSpeechRecognitionSupported,
-  requestMicAndStartRecognition,
   speakText,
-  SpeechRecognitionInstance,
   stopSpeaking,
 } from '../utils/speechSupport';
 import { DinoButton } from './DinoButton';
@@ -122,7 +120,6 @@ export function DinoModuleRoundsRunner({
   const [selectedIndices, setSelectedIndices] = useState<Record<number, number>>({});
   const [wordInputs, setWordInputs] = useState<Record<number, string>>({});
   const [spokenText, setSpokenText] = useState('');
-  const [micActive, setMicActive] = useState(false);
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
@@ -133,7 +130,21 @@ export function DinoModuleRoundsRunner({
   const [listenElapsed, setListenElapsed] = useState(0);
   const [listenMuted, setListenMuted] = useState(false);
 
-  const micRef = React.useRef<SpeechRecognitionInstance | null>(null);
+  const recorder = useAdaptiveSpeechRecorder({
+    apiUrl,
+    authToken: sessionToken,
+    silenceMode: 'sentence',
+    maxDurationSec: 45,
+    onSilentAttempt: (msg) => setMicNotice(msg),
+    onAutoResult: (res) => {
+      if (res.transcript.trim()) {
+        setSpokenText(res.transcript.trim());
+        setMicNotice(null);
+      } else if (res.sttMessage) {
+        setMicNotice(res.sttMessage);
+      }
+    },
+  });
 
   const loadRounds = useCallback(async () => {
     if (!sessionToken) return;
@@ -177,7 +188,6 @@ export function DinoModuleRoundsRunner({
     void loadRounds();
     return () => {
       stopSpeaking();
-      micRef.current?.abort();
     };
   }, [loadRounds]);
 
@@ -218,27 +228,13 @@ export function DinoModuleRoundsRunner({
     setActiveRound(r);
   }
 
-  async function handleStartMic() {
-    if (micActive) {
-      micRef.current?.stop();
-      setMicActive(false);
+  function handleStartMic() {
+    if (recorder.isListeningOrRecording) {
+      recorder.stopRecording();
       return;
     }
     setMicNotice(null);
-    const out = await requestMicAndStartRecognition({
-      onTranscript: (txt) => setSpokenText(txt),
-      onError: (_, msg) => {
-        setMicNotice(msg);
-        setMicActive(false);
-      },
-      onEnd: () => setMicActive(false),
-    });
-    if (out.status === 'started' && out.recognition) {
-      micRef.current = out.recognition;
-      setMicActive(true);
-    } else if (out.message) {
-      setMicNotice(out.message);
-    }
+    void recorder.startRecording();
   }
 
   function handleCheckCurrentQuestion(overrideOptionIdx?: number) {
@@ -1471,17 +1467,28 @@ export function DinoModuleRoundsRunner({
 
                   <View style={styles.micRow}>
                     <DinoButton
-                      label={micActive ? t('⏹️ Stop Mic', '⏹️ நிறுத்து') : t('🎙️ Speak Answer', '🎙️ பேசுங்கள்')}
-                      variant={micActive ? 'secondary' : 'outline'}
-                      onPress={() => void handleStartMic()}
+                      label={
+                        recorder.phase === 'processing'
+                          ? t('Checking voice...', 'சரிபார்க்கிறது...')
+                          : recorder.isListeningOrRecording
+                            ? t('⏹️ Done Speaking', '⏹️ முடிந்தது')
+                            : t('🎙️ Speak Answer', '🎙️ பேசுங்கள்')
+                      }
+                      variant={recorder.isListeningOrRecording ? 'secondary' : 'outline'}
+                      disabled={recorder.phase === 'processing'}
+                      onPress={handleStartMic}
                     />
-                    {!isSpeechRecognitionSupported() ? (
-                      <Text style={styles.micWarn}>
-                        {t('Speech mic unavailable in browser — type below.', 'கீழே தட்டச்சு செய்யலாம்.')}
-                      </Text>
+                    {recorder.hasSavedRecording ? (
+                      <DinoButton
+                        label={recorder.isReplaying ? t('⏹️ Stop', '⏹️ நிறுத்து') : t('▶️ Replay', '▶️ கேள்')}
+                        variant="outline"
+                        onPress={recorder.toggleReplay}
+                      />
                     ) : null}
                   </View>
-                  {micNotice ? <Text style={styles.micWarn}>{micNotice}</Text> : null}
+                  {micNotice || recorder.notice ? (
+                    <Text style={styles.micWarn}>{micNotice || recorder.notice}</Text>
+                  ) : null}
 
                   <TextInput
                     style={[styles.textAnsInput, { minHeight: 74 }]}

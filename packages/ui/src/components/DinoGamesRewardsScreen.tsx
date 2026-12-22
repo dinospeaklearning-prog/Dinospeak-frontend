@@ -1310,6 +1310,7 @@ export function DinoGamesRewardsScreen({
       )}
 
       <DinoAdventureGameplayModal
+        apiUrl={apiUrl}
         visible={playModalOpen}
         loading={loadingRound}
         roundData={activeRoundData}

@@ -1,13 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useLanguage } from '../theme/LanguageContext';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { colors, radii } from '../theme/tokens';
 import {
-  isSpeechRecognitionSupported,
-  requestMicAndStartRecognition,
   speakText,
-  SpeechRecognitionInstance,
   stopSpeaking,
 } from '../utils/speechSupport';
 import { DinoButton } from './DinoButton';
@@ -40,11 +38,27 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
   const [inputMode, setInputMode] = useState<'text' | 'voice'>('text');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [micActive, setMicActive] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [lastTurnFeedback, setLastTurnFeedback] = useState<{ score: number; stars: number } | null>(null);
 
-  const micRef = useRef<SpeechRecognitionInstance | null>(null);
+  const recorder = useAdaptiveSpeechRecorder({
+    apiUrl,
+    authToken: sessionToken,
+    silenceMode: 'sentence',
+    maxDurationSec: 45,
+    onSilentAttempt: (msg) => {
+      setNotice(msg);
+    },
+    onAutoResult: (res) => {
+      if (res.transcript.trim()) {
+        setChatInput(res.transcript.trim());
+        setInputMode('voice');
+        setNotice(null);
+      } else if (res.sttMessage) {
+        setNotice(res.sttMessage);
+      }
+    },
+  });
 
   const loadScenarios = useCallback(async () => {
     if (!sessionToken) return;
@@ -87,7 +101,6 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
     void loadScenarios();
     return () => {
       stopSpeaking();
-      micRef.current?.abort();
     };
   }, [loadScenarios]);
 
@@ -97,31 +110,13 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
     }
   }, [selectedScenarioId, loadHistory]);
 
-  async function handleToggleMic() {
-    if (micActive) {
-      micRef.current?.stop();
-      setMicActive(false);
+  function handleToggleMic() {
+    if (recorder.isListeningOrRecording) {
+      recorder.stopRecording();
       return;
     }
     setNotice(null);
-    stopSpeaking();
-    const out = await requestMicAndStartRecognition({
-      onTranscript: (txt) => {
-        setChatInput(txt);
-        setInputMode('voice');
-      },
-      onError: (_, msg) => {
-        setNotice(msg);
-        setMicActive(false);
-      },
-      onEnd: () => setMicActive(false),
-    });
-    if (out.status === 'started' && out.recognition) {
-      micRef.current = out.recognition;
-      setMicActive(true);
-    } else if (out.message) {
-      setNotice(out.message);
-    }
+    void recorder.startRecording();
   }
 
   async function handleSend() {
@@ -244,7 +239,9 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
           ✅ {t('Reply Clarity', 'தெளிவு')}: {lastTurnFeedback.score}% • {'⭐'.repeat(lastTurnFeedback.stars)}
         </Text>
       ) : null}
-      {notice ? <Text style={styles.noticeTxt}>⚠️ {notice}</Text> : null}
+      {notice || recorder.notice ? (
+        <Text style={styles.noticeTxt}>⚠️ {notice || recorder.notice}</Text>
+      ) : null}
 
       {/* Quick Tutoring Starter Prompts */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
@@ -278,11 +275,23 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
       />
 
       <View style={styles.actionsRow}>
-        {isSpeechRecognitionSupported() ? (
+        <DinoButton
+          label={
+            recorder.phase === 'processing'
+              ? t('Checking voice...', 'சரிபார்க்கிறது...')
+              : recorder.isListeningOrRecording
+                ? t('⏹️ Done Speaking', '⏹️ முடிந்தது')
+                : t('🎙️ Speak Reply', '🎙️ பேசு')
+          }
+          variant={recorder.isListeningOrRecording ? 'secondary' : 'outline'}
+          disabled={recorder.phase === 'processing'}
+          onPress={handleToggleMic}
+        />
+        {recorder.hasSavedRecording ? (
           <DinoButton
-            label={micActive ? t('⏹️ Stop Mic', '⏹️ நிறுத்து') : t('🎙️ Speak Reply', '🎙️ பேசு')}
+            label={recorder.isReplaying ? t('⏹️ Stop', '⏹️ நிறுத்து') : t('▶️ Replay', '▶️ கேள்')}
             variant="outline"
-            onPress={() => void handleToggleMic()}
+            onPress={recorder.toggleReplay}
           />
         ) : null}
         <DinoButton

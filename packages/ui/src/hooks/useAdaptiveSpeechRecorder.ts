@@ -19,12 +19,14 @@ export type AdaptiveRecorderPhase =
   | 'processing'
   | 'feedback';
 
+export type SttResultStatus = 'ok' | 'silent' | 'quota_exceeded' | 'unavailable';
+
 export interface AdaptiveSpeechFinishResult {
   transcript: string;
   audioUrl: string | null;
   durationSec: number;
   isSilent: boolean;
-  sttStatus: 'ok' | 'silent' | 'unavailable';
+  sttStatus: SttResultStatus;
   sttMessage: string;
 }
 
@@ -38,6 +40,16 @@ export interface UseAdaptiveSpeechRecorderOptions {
 }
 
 const IDLE_BARS = [6, 10, 14, 18, 14, 10, 8, 12, 16, 12, 8, 6];
+
+function extensionForMime(mime: string): string {
+  const lower = mime.toLowerCase();
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  if (lower.includes('aac')) return 'aac';
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('wav')) return 'wav';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  return 'webm';
+}
 
 export function useAdaptiveSpeechRecorder({
   apiUrl,
@@ -69,7 +81,10 @@ export function useAdaptiveSpeechRecorder({
   const peakRmsRef = useRef(0);
   const speechFramesRef = useRef(0);
   const ambientSamplesRef = useRef<number[]>([]);
-  const noiseFloorRef = useRef(0.012);
+  const noiseFloorRef = useRef(0.011);
+  const speechRecDisabledForSessionRef = useRef(false);
+  const speechRecRestartsRef = useRef(0);
+  const speechRecLangRef = useRef<'en-IN' | 'en-US'>('en-IN');
 
   const committedTextRef = useRef('');
   const currentSegmentTextRef = useRef('');
@@ -77,9 +92,13 @@ export function useAdaptiveSpeechRecorder({
 
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<any>(null);
+  const preferredMimeRef = useRef<string>('audio/webm');
   const audioChunksRef = useRef<Blob[]>([]);
+  const lastRecordedBlobRef = useRef<Blob | null>(null);
+  const lastDurationSecRef = useRef<number>(1);
   const speechRecRef = useRef<SpeechRecognitionInstance | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioCtxWorkingRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const playbackAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -116,6 +135,7 @@ export function useAdaptiveSpeechRecorder({
     }
     if (!urlToRevoke) {
       recordedUrlRef.current = null;
+      lastRecordedBlobRef.current = null;
       setRecordedUrl(null);
     }
   }, []);
@@ -138,6 +158,7 @@ export function useAdaptiveSpeechRecorder({
       }
       audioCtxRef.current = null;
     }
+    audioCtxWorkingRef.current = false;
     if (speechRecRef.current) {
       try {
         speechRecRef.current.onend = null;
@@ -169,23 +190,110 @@ export function useAdaptiveSpeechRecorder({
     });
   }, [selectedMicId]);
 
+  const requestBackendTranscription = useCallback(
+    async (
+      blob: Blob,
+      runId: number
+    ): Promise<{
+      transcript: string;
+      status: SttResultStatus;
+      message: string;
+    }> => {
+      if (!authToken) {
+        console.warn('[DinoSpeak STT] Skipping backend STT: missing student auth token.');
+        return {
+          transcript: '',
+          status: 'unavailable',
+          message: "Couldn't check your voice. Let's try again!",
+        };
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        console.warn('[DinoSpeak STT] Device browser reports navigator.onLine === false.');
+        return {
+          transcript: '',
+          status: 'unavailable',
+          message: 'No internet connection. Connect to the internet and try again!',
+        };
+      }
+
+      try {
+        const cleanMime = (blob.type || preferredMimeRef.current || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+        const ext = extensionForMime(cleanMime);
+        const formData = new FormData();
+        formData.append('file', blob, `voice.${ext}`);
+
+        const res = await fetch(`${apiUrl}/student/modules/transcribe-audio`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}` },
+          body: formData,
+        });
+        if (runId !== sessionTokenIdRef.current) {
+          return { transcript: '', status: 'unavailable', message: '' };
+        }
+        if (!res.ok) {
+          console.warn(`[DinoSpeak STT] Endpoint HTTP ${res.status} (${cleanMime}, ${blob.size} bytes)`);
+          return {
+            transcript: '',
+            status: res.status === 429 ? 'quota_exceeded' : 'unavailable',
+            message:
+              res.status === 429
+                ? 'Voice helper is resting right now. Wait a moment and tap Retry!'
+                : "Couldn't check your voice. Let's try again!",
+          };
+        }
+        const payload = await res.json().catch(() => null);
+        if (!payload) {
+          console.warn('[DinoSpeak STT] Invalid JSON response from /transcribe-audio');
+          return {
+            transcript: '',
+            status: 'unavailable',
+            message: "Couldn't check your voice. Let's try again!",
+          };
+        }
+        if (payload.status && payload.status !== 'ok') {
+          console.warn('[DinoSpeak STT] Backend status:', payload.status, payload.error_code || '', payload.engine_source || '');
+        }
+        const parsedTxt = String(payload.transcript || '').trim();
+        const st: SttResultStatus =
+          payload.status === 'ok' || payload.status === 'silent' || payload.status === 'quota_exceeded' || payload.status === 'unavailable'
+            ? payload.status
+            : parsedTxt
+              ? 'ok'
+              : 'unavailable';
+        return {
+          transcript: parsedTxt,
+          status: st,
+          message: String(payload.message || ''),
+        };
+      } catch (err) {
+        console.warn('[DinoSpeak STT] Network fetch exception:', err);
+        return {
+          transcript: '',
+          status: 'unavailable',
+          message: "Couldn't check your voice. Let's try again!",
+        };
+      }
+    },
+    [apiUrl, authToken]
+  );
+
   const finishCapturePipeline = useCallback(
     async (recordedBlob: Blob | null, runId: number) => {
       if (runId !== sessionTokenIdRef.current) return;
 
       const liveTxt = combinedTranscriptRef.current.trim();
-      const durSec = speechStartedRef.current
+      const rawDur = speechStartedRef.current
         ? Math.max(1, Math.round((Date.now() - speechStartWallMsRef.current) / 1000))
-        : 0;
-      const hadVoiceEnergy = peakRmsRef.current >= 0.018 && speechFramesRef.current >= 2;
-      const hasAnySpeech = Boolean(liveTxt) || hadVoiceEnergy;
+        : Math.max(1, Math.round((Date.now() - listenStartWallMsRef.current) / 1000));
+      const hadVoiceEnergy = peakRmsRef.current >= 0.012 && speechFramesRef.current >= 2;
+      const hasRecordedAudio = Boolean(recordedBlob && recordedBlob.size >= 1600);
+      // Allow server STT to verify whenever we captured substantial audio (even if mobile AudioContext was quiet/suspended)
+      const hasAnySpeech = Boolean(liveTxt) || hadVoiceEnergy || (!audioCtxWorkingRef.current && hasRecordedAudio) || Boolean(recordedBlob && recordedBlob.size >= 3600);
 
-      // Silent recording guard: never save bogus audio or allow passing with empty silence
       if (!hasAnySpeech) {
         releaseAudioUrl();
         setPhase('ready');
-        const msg =
-          'No clear voice detected (silent recording). Speak slightly louder closer to your microphone and try again!';
+        const msg = "We couldn't hear you clearly. Let's try again!";
         setNotice(msg);
         onSilentAttemptRef.current?.(msg);
         return;
@@ -196,38 +304,22 @@ export function useAdaptiveSpeechRecorder({
         releaseAudioUrl();
         nextBlobUrl = URL.createObjectURL(recordedBlob);
         recordedUrlRef.current = nextBlobUrl;
+        lastRecordedBlobRef.current = recordedBlob;
+        lastDurationSecRef.current = rawDur;
         setRecordedUrl(nextBlobUrl);
       }
 
       let resolvedTranscript = liveTxt;
-      let sttStatus: 'ok' | 'silent' | 'unavailable' = liveTxt ? 'ok' : 'unavailable';
+      let sttStatus: SttResultStatus = liveTxt ? 'ok' : 'unavailable';
       let sttMessage = '';
 
-      // If browser SpeechRecognition missed/unavailable, try free backend speech fallback from in-memory audio blob
-      if (!resolvedTranscript && recordedBlob && recordedBlob.size > 900 && authToken) {
+      if (!resolvedTranscript && recordedBlob && recordedBlob.size >= 700) {
         setPhase('processing');
-        try {
-          const formData = new FormData();
-          const mime = recordedBlob.type || 'audio/webm';
-          const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-          formData.append('file', recordedBlob, `voice.${ext}`);
-          const res = await fetch(`${apiUrl}/student/modules/transcribe-audio`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${authToken}` },
-            body: formData,
-          });
-          if (runId !== sessionTokenIdRef.current) return;
-          if (res.ok) {
-            const payload = await res.json().catch(() => null);
-            if (payload) {
-              resolvedTranscript = String(payload.transcript || '').trim();
-              sttStatus = payload.status || (resolvedTranscript ? 'ok' : 'unavailable');
-              sttMessage = String(payload.message || '');
-            }
-          }
-        } catch {
-          // Keep graceful unavailable notice below
-        }
+        const sttRes = await requestBackendTranscription(recordedBlob, runId);
+        if (runId !== sessionTokenIdRef.current) return;
+        resolvedTranscript = sttRes.transcript;
+        sttStatus = sttRes.status;
+        sttMessage = sttRes.message;
       }
 
       if (runId !== sessionTokenIdRef.current) return;
@@ -235,9 +327,7 @@ export function useAdaptiveSpeechRecorder({
       if (sttStatus === 'silent' && !resolvedTranscript) {
         releaseAudioUrl();
         setPhase('ready');
-        const msg =
-          sttMessage ||
-          'Only silence or background noise was heard. Please speak clearly near your microphone and try again!';
+        const msg = sttMessage || "We couldn't hear you clearly. Let's try again!";
         setNotice(msg);
         onSilentAttemptRef.current?.(msg);
         return;
@@ -246,25 +336,66 @@ export function useAdaptiveSpeechRecorder({
       if (resolvedTranscript) {
         combinedTranscriptRef.current = resolvedTranscript;
         setLiveTranscript(resolvedTranscript);
-      } else if (sttMessage) {
-        setNotice(sttMessage);
+        setNotice(null);
+      } else {
+        setNotice(sttMessage || "Couldn't check your voice. Let's try again!");
       }
 
       setPhase('processing');
       await onAutoResultRef.current({
         transcript: resolvedTranscript,
         audioUrl: nextBlobUrl,
-        durationSec: Math.max(1, durSec),
+        durationSec: Math.max(1, rawDur),
         isSilent: false,
         sttStatus,
-        sttMessage,
+        sttMessage: sttMessage || "Couldn't check your voice. Let's try again!",
       });
       if (runId === sessionTokenIdRef.current) {
         setPhase('feedback');
       }
     },
-    [apiUrl, authToken, releaseAudioUrl]
+    [releaseAudioUrl, requestBackendTranscription]
   );
+
+  const retryTranscription = useCallback(async () => {
+    const blob = lastRecordedBlobRef.current;
+    const url = recordedUrlRef.current;
+    if (!blob || !url || activeSessionRef.current) return;
+
+    const runId = sessionTokenIdRef.current;
+    setNotice(null);
+    setPhase('processing');
+    const sttRes = await requestBackendTranscription(blob, runId);
+    if (runId !== sessionTokenIdRef.current) return;
+
+    if (sttRes.status === 'silent' && !sttRes.transcript) {
+      const msg = sttRes.message || "We couldn't hear you clearly. Let's try again!";
+      setNotice(msg);
+      setPhase('ready');
+      onSilentAttemptRef.current?.(msg);
+      return;
+    }
+
+    if (sttRes.transcript) {
+      combinedTranscriptRef.current = sttRes.transcript;
+      setLiveTranscript(sttRes.transcript);
+      setNotice(null);
+    } else {
+      setNotice(sttRes.message || "Couldn't check your voice. Let's try again!");
+    }
+
+    await onAutoResultRef.current({
+      transcript: sttRes.transcript,
+      audioUrl: url,
+      durationSec: lastDurationSecRef.current,
+      isSilent: false,
+      sttStatus: sttRes.status,
+      sttMessage: sttRes.message || "Couldn't check your voice. Let's try again!",
+    });
+    if (runId === sessionTokenIdRef.current) {
+      setPhase('feedback');
+    }
+  }, [requestBackendTranscription]);
 
   const stopRecording = useCallback(() => {
     if (!activeSessionRef.current) return;
@@ -281,8 +412,14 @@ export function useAdaptiveSpeechRecorder({
     if (recorder && recorder.state !== 'inactive') {
       setPhase('processing');
       try {
+        if (typeof recorder.requestData === 'function') {
+          try {
+            recorder.requestData();
+          } catch {
+            // Ignore optional flush
+          }
+        }
         recorder.stop();
-        // recorder.onstop releases resources and triggers finishCapturePipeline(blob, runId)
         return;
       } catch {
         // Fallback below if stop threw
@@ -313,7 +450,12 @@ export function useAdaptiveSpeechRecorder({
     peakRmsRef.current = 0;
     speechFramesRef.current = 0;
     ambientSamplesRef.current = [];
-    noiseFloorRef.current = 0.012;
+    noiseFloorRef.current = 0.011;
+    speechRecDisabledForSessionRef.current = false;
+    speechRecRestartsRef.current = 0;
+    speechRecLangRef.current = 'en-IN';
+    audioCtxWorkingRef.current = false;
+
     committedTextRef.current = '';
     currentSegmentTextRef.current = '';
     combinedTranscriptRef.current = '';
@@ -326,7 +468,7 @@ export function useAdaptiveSpeechRecorder({
       activeSessionRef.current = false;
       setMicrophoneActiveGuard(false);
       setPhase('ready');
-      setNotice('Voice recording works best in the web browser or native mic update. Type your response below anytime!');
+      setNotice('Voice recording works in the web browser. Type your response below anytime!');
       return;
     }
 
@@ -350,11 +492,12 @@ export function useAdaptiveSpeechRecorder({
       if (list.length > 0) setAvailableMics(list);
     });
 
-    // 1. Setup MediaRecorder
+    // 1. Setup MediaRecorder for reliable audio capture & server transcription fallback
     if (typeof window !== 'undefined' && typeof (window as any).MediaRecorder === 'function') {
       try {
         const RecorderCtor = (window as any).MediaRecorder;
         const mime = getPreferredAudioRecorderMimeType();
+        preferredMimeRef.current = (mime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
         const recorder = mime ? new RecorderCtor(stream, { mimeType: mime }) : new RecorderCtor(stream);
         audioChunksRef.current = [];
         recorder.ondataavailable = (ev: any) => {
@@ -363,16 +506,17 @@ export function useAdaptiveSpeechRecorder({
           }
         };
         recorder.onstop = () => {
-          const blob =
-            audioChunksRef.current.length > 0
-              ? new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' })
-              : null;
+          const recMime = (recorder.mimeType || preferredMimeRef.current || 'audio/webm').split(';')[0].trim();
+          const chunks = audioChunksRef.current.slice();
+          audioChunksRef.current = [];
+          const blob = chunks.length > 0 ? new Blob(chunks, { type: recMime || 'audio/webm' }) : null;
           releaseMicResources();
           void finishCapturePipeline(blob, runId);
         };
         mediaRecorderRef.current = recorder;
-        recorder.start(200);
-      } catch {
+        recorder.start(250);
+      } catch (recErr) {
+        console.warn('[DinoSpeak MediaRecorder] failed to start:', recErr);
         mediaRecorderRef.current = null;
       }
     }
@@ -407,17 +551,19 @@ export function useAdaptiveSpeechRecorder({
             sumSq += norm * norm;
           }
           const rms = Math.sqrt(sumSq / timeData.length);
+          if (rms > 0.0005) {
+            audioCtxWorkingRef.current = true;
+          }
           const now = Date.now();
 
-          // Calibrate ambient room floor during initial 300ms while waiting
           if (!speechStartedRef.current && now - listenStartWallMsRef.current < 320) {
             ambientSamplesRef.current.push(rms);
             const avg =
               ambientSamplesRef.current.reduce((a, b) => a + b, 0) /
               Math.max(1, ambientSamplesRef.current.length);
-            noiseFloorRef.current = Math.min(0.035, Math.max(0.008, avg));
+            noiseFloorRef.current = Math.min(0.032, Math.max(0.006, avg));
           } else {
-            const speechThreshold = Math.max(noiseFloorRef.current * 2.3, 0.02);
+            const speechThreshold = Math.max(noiseFloorRef.current * 1.9, 0.012);
             if (rms > speechThreshold) {
               lastVoiceWallMsRef.current = now;
               peakRmsRef.current = Math.max(peakRmsRef.current, rms);
@@ -441,8 +587,8 @@ export function useAdaptiveSpeechRecorder({
           rafIdRef.current = requestAnimationFrame(tick);
         };
         rafIdRef.current = requestAnimationFrame(tick);
-      } catch {
-        // Ignore AudioContext setup failures
+      } catch (ctxErr) {
+        console.warn('[DinoSpeak AudioContext] unavailable:', ctxErr);
       }
     }
 
@@ -456,21 +602,32 @@ export function useAdaptiveSpeechRecorder({
         if (elapsed >= maxDurationSec || now - lastVoiceWallMsRef.current >= silenceStopMs) {
           stopRecording();
         }
-      } else if (now - listenStartWallMsRef.current >= maxPreSpeechWaitMs) {
-        // Child didn't speak after 15 seconds — stop cleanly without forcing wrong answer
-        stopRecording();
+      } else {
+        // Show elapsed wait timer if AudioContext is quiet/suspended while user speaks
+        const waitSec = Math.floor((now - listenStartWallMsRef.current) / 1000);
+        if (waitSec >= 1) {
+          setElapsedSec(waitSec);
+        }
+        if (now - listenStartWallMsRef.current >= maxPreSpeechWaitMs) {
+          stopRecording();
+        }
       }
     }, 200);
 
-    // 4. Start Browser Web Speech API with multi-segment pause accumulation
+    // 4. Optional Native Browser SpeechRecognition alongside MediaRecorder (guarded against Android/mobile error loops)
     const launchRecognition = () => {
-      if (!activeSessionRef.current || runId !== sessionTokenIdRef.current || !isSpeechRecognitionSupported()) {
+      if (
+        !activeSessionRef.current ||
+        runId !== sessionTokenIdRef.current ||
+        speechRecDisabledForSessionRef.current ||
+        !isSpeechRecognitionSupported()
+      ) {
         return;
       }
       void requestMicAndStartRecognition({
         skipMicPrecheck: true,
         continuous: silenceMode === 'sentence',
-        lang: 'en-IN',
+        lang: speechRecLangRef.current,
         onTranscript: (segText, isFinal) => {
           if (!activeSessionRef.current || runId !== sessionTokenIdRef.current) return;
           const cleanSeg = segText.trim();
@@ -491,10 +648,20 @@ export function useAdaptiveSpeechRecorder({
             currentSegmentTextRef.current = '';
           }
         },
-        onError: (status, msg) => {
+        onError: (status, msg, rawCode) => {
           if (status === 'denied') {
+            speechRecDisabledForSessionRef.current = true;
             setNotice(msg);
             stopRecording();
+            return;
+          }
+          if (rawCode === 'language-not-supported' && speechRecLangRef.current === 'en-IN') {
+            speechRecLangRef.current = 'en-US';
+            return;
+          }
+          if (rawCode === 'audio-capture' || rawCode === 'aborted' || rawCode === 'network' || rawCode === 'service-not-allowed') {
+            // Let MediaRecorder continue recording uninterrupted and transcribe via backend on stop
+            speechRecDisabledForSessionRef.current = true;
           }
         },
         onEnd: () => {
@@ -505,13 +672,18 @@ export function useAdaptiveSpeechRecorder({
             combinedTranscriptRef.current = committedTextRef.current;
             setLiveTranscript(committedTextRef.current);
           }
-          // If still within active recording window (e.g. pausing between sentences), restart seamlessly
-          if (activeSessionRef.current && runId === sessionTokenIdRef.current) {
+          if (
+            activeSessionRef.current &&
+            runId === sessionTokenIdRef.current &&
+            !speechRecDisabledForSessionRef.current &&
+            speechRecRestartsRef.current < 4
+          ) {
+            speechRecRestartsRef.current += 1;
             setTimeout(() => {
-              if (activeSessionRef.current && runId === sessionTokenIdRef.current) {
+              if (activeSessionRef.current && runId === sessionTokenIdRef.current && !speechRecDisabledForSessionRef.current) {
                 launchRecognition();
               }
-            }, 120);
+            }, 150);
           }
         },
       }).then((res) => {
@@ -591,6 +763,7 @@ export function useAdaptiveSpeechRecorder({
     liveTranscript,
     setLiveTranscript,
     recordedUrl,
+    hasSavedRecording: Boolean(recordedUrl && lastRecordedBlobRef.current),
     notice,
     setNotice,
     waveLevels,
@@ -601,6 +774,7 @@ export function useAdaptiveSpeechRecorder({
     isListeningOrRecording: phase === 'listening' || phase === 'recording',
     startRecording,
     stopRecording,
+    retryTranscription,
     toggleReplay,
     resetForRetry,
   };
