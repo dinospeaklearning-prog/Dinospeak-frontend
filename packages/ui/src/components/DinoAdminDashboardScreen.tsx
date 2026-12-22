@@ -116,8 +116,6 @@ interface AdminDashboardData {
   total_speaking_attempts?: number;
   total_game_attempts?: number;
   total_xp_earned?: number;
-  gemini_configured?: boolean;
-  gemini_model?: string;
   ai_status?: string;
   ai_status_label?: string;
   ai_status_detail?: string;
@@ -144,8 +142,6 @@ interface AdminSecuritySettingsData {
   inactive_admin_count: number;
   active_sessions_count: number;
   last_login_at: string | null;
-  gemini_configured: boolean;
-  gemini_model: string;
   ai_status?: string;
   ai_status_label?: string;
   ai_status_detail?: string;
@@ -226,16 +222,6 @@ export function DinoAdminDashboardScreen({
   const [showLearningStudio, setShowLearningStudio] = useState(false);
   const [settingsData, setSettingsData] = useState<AdminSecuritySettingsData | null>(null);
   const [loadingSettings, setLoadingSettings] = useState(false);
-  const [aiStatusState, setAiStatusState] = useState<{
-    ai_status: string;
-    ai_status_label: string;
-    ai_status_detail: string;
-    gemini_configured: boolean;
-    gemini_model: string;
-    fallback_active: boolean;
-    cooldown_seconds_remaining?: number;
-  } | null>(null);
-  const [verifyingAi, setVerifyingAi] = useState(false);
 
   const handleAuthFail = useCallback(() => {
     setDashboard(null);
@@ -266,16 +252,6 @@ export function DinoAdminDashboardScreen({
         }
         const parsedDash = body as AdminDashboardData;
         setDashboard(parsedDash);
-        if (parsedDash.ai_status) {
-          setAiStatusState({
-            ai_status: parsedDash.ai_status,
-            ai_status_label: parsedDash.ai_status_label || 'Configuration Required',
-            ai_status_detail: parsedDash.ai_status_detail || '',
-            gemini_configured: Boolean(parsedDash.gemini_configured),
-            gemini_model: parsedDash.gemini_model || 'auto',
-            fallback_active: parsedDash.fallback_active ?? true,
-          });
-        }
       } catch {
         setDataError(
           t(
@@ -483,68 +459,6 @@ export function DinoAdminDashboardScreen({
 
   const populatedClassesCount = (dashboard?.class_counts ?? []).filter((c) => c.count > 0).length;
   const recent7DaysRegs = (dashboard?.registration_trends ?? []).reduce((s, d) => s + d.count, 0);
-
-  async function handleVerifyGeminiStatus() {
-    if (!authToken || verifyingAi) return;
-    setVerifyingAi(true);
-    try {
-      const res = await fetch(`${apiUrl}/admin/ai-status/verify`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
-      if (res.status === 401 || res.status === 403) {
-        handleAuthFail();
-        return;
-      }
-      const body = await res.json().catch(() => null);
-      if (res.ok && body) {
-        setAiStatusState(body);
-        setDashboard((prev) =>
-          prev
-            ? {
-                ...prev,
-                gemini_configured: body.gemini_configured,
-                gemini_model: body.gemini_model,
-                ai_status: body.ai_status,
-                ai_status_label: body.ai_status_label,
-                ai_status_detail: body.ai_status_detail,
-                fallback_active: body.fallback_active,
-              }
-            : prev
-        );
-      }
-    } finally {
-      setVerifyingAi(false);
-    }
-  }
-
-  const effectiveAiStatus =
-    aiStatusState?.ai_status ||
-    dashboard?.ai_status ||
-    (dashboard?.gemini_configured ? 'gemini_connected' : 'configuration_required');
-  const effectiveAiLabel =
-    aiStatusState?.ai_status_label ||
-    dashboard?.ai_status_label ||
-    (effectiveAiStatus === 'gemini_connected'
-      ? 'Gemini Connected'
-      : 'Configuration Required');
-  const effectiveAiDetail =
-    aiStatusState?.ai_status_detail || dashboard?.ai_status_detail || '';
-  const effectiveAiModel = aiStatusState?.gemini_model || dashboard?.gemini_model || 'auto';
-  const effectiveAiTone: 'green' | 'amber' | 'coral' =
-    effectiveAiStatus === 'gemini_connected'
-      ? 'green'
-      : effectiveAiStatus === 'api_temporarily_unavailable'
-        ? 'coral'
-        : 'amber';
-  const effectiveAiEmoji =
-    effectiveAiStatus === 'gemini_connected'
-      ? '🟢'
-      : effectiveAiStatus === 'api_temporarily_unavailable'
-        ? '🔴'
-        : effectiveAiStatus === 'local_fallback_active'
-          ? '🟡'
-          : '🟠';
 
   return (
     <SafeAreaView style={styles.rootBg}>
@@ -1628,8 +1542,8 @@ export function DinoAdminDashboardScreen({
                     />
                     <DinoBody muted>
                       {t(
-                        'All student learning modules, speech recognition, and PDF study materials run completely free without Gemini or any paid AI APIs.',
-                        'அனைத்து கற்றல் தொகுதிகளும் Gemini அல்லது கட்டண AI இன்றி முற்றிலும் இலவசமாக இயங்குகின்றன.'
+                        'All student learning modules, speech recognition, and PDF study materials run completely free on built-in open-source engines without any paid AI APIs.',
+                        'அனைத்து கற்றல் தொகுதிகளும் கட்டண AI இன்றி முற்றிலும் இலவச திறந்த மூல இயந்திரங்களில் இயங்குகின்றன.'
                       )}
                     </DinoBody>
                   </View>

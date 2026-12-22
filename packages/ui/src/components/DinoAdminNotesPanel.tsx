@@ -42,8 +42,6 @@ export interface DinoAdminNotesPanelProps {
   apiUrl: string;
   authToken: string;
   onSessionExpired: () => void;
-  geminiConfigured?: boolean;
-  geminiModel?: string;
   aiStatus?: string;
   aiStatusLabel?: string;
   aiStatusDetail?: string;
@@ -390,8 +388,6 @@ export function DinoAdminNotesPanel({
   apiUrl,
   authToken,
   onSessionExpired,
-  geminiConfigured = false,
-  geminiModel = 'auto',
   aiStatus,
   aiStatusLabel,
   focusSection = 'all',
@@ -673,8 +669,8 @@ export function DinoAdminNotesPanel({
             setErrorMessage(
               st.processing_error ||
                 t(
-                  'Gemini Free-Tier quota paused processing. Resume when quota resets or finish with Local Extractive Fallback.',
-                  'Gemini இலவச வரம்பு முடிந்ததால் நிறுத்தப்பட்டது. மீண்டும் தொடரவும் அல்லது உள்ளூர் இயந்திரத்தைப் பயன்படுத்தவும்.'
+                  'Processing paused at partial progress. Resume or finish with the Local Extractive Engine.',
+                  'செயலாக்கம் இடைநிறுத்தப்பட்டது. மீண்டும் தொடரவும் அல்லது உள்ளூர் இயந்திரத்தைப் பயன்படுத்தவும்.'
                 )
             );
           } else if (st.processing_error) {
@@ -1411,8 +1407,6 @@ export function DinoAdminNotesPanel({
       ? activeMaterial.generation_stage_label
       : null);
 
-  const isActiveGemini =
-    (activeMaterial?.ai_engine_used ?? '').toLowerCase().startsWith('gemini');
   const activeStatusIsReady =
     Boolean(activeMaterial) &&
     activeMaterial!.notes_count > 0 &&
@@ -2478,19 +2472,6 @@ const styles = StyleSheet.create({
   },
   statsCoverageWarn: {
     color: '#D97706',
-  },
-  geminiBadgePill: {
-    backgroundColor: '#EDE9FE',
-    borderWidth: 1,
-    borderColor: '#C4B5FD',
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 4,
-  },
-  geminiBadgeText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#5B21B6',
   },
   fallbackBadgePill: {
     backgroundColor: '#FEF3C7',
