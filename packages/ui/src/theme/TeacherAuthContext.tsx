@@ -10,13 +10,16 @@ import { Platform } from 'react-native';
 
 export interface TeacherSessionUser {
   id: number;
+  teacher_code?: string;
   username: string;
   email: string;
   full_name: string;
   subject_specialty: string;
+  eligible_classes?: number[];
   assigned_classes_label: string;
   board_preference: string;
   phone_number?: string | null;
+  photo_url?: string | null;
   bio: string;
   preferred_language: 'en' | 'ta';
   is_active: boolean;

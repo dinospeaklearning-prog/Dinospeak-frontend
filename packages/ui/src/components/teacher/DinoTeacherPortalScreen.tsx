@@ -44,21 +44,41 @@ export interface TeacherAssignedClassItem {
   class_level: number;
   class_label: string;
   subject: string;
+  chapter?: string;
   topic: string;
+  description?: string;
   board: string;
+  language?: string;
   class_type: string;
   status: string;
+  display_status?: string;
+  is_today?: boolean;
+  is_published?: boolean;
   scheduled_at?: string | null;
+  end_at?: string | null;
+  scheduled_date_ist?: string | null;
+  start_time_ist?: string | null;
+  end_time_ist?: string | null;
   duration_minutes: number;
+  max_participants?: number;
   student_count: number;
+  teacher_id?: number | null;
+  teacher_code?: string | null;
+  teacher_name?: string | null;
+  teacher_photo_url?: string | null;
+  cancel_reason?: string | null;
+  live_classroom_available?: boolean;
+  live_classroom_note?: string | null;
 }
 
 interface TeacherDashboardPayload {
   teacher: TeacherSessionUser;
   stats: {
+    total_assigned_classes?: number;
     todays_classes_count: number;
     upcoming_classes_count: number;
     completed_classes_count: number;
+    cancelled_classes_count?: number;
     assigned_classes_count: number;
     my_students_count: number;
     attendance_percent: number | null;
@@ -93,6 +113,69 @@ function getInitials(name?: string | null): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function buildTeacherMediaUri(apiUrl: string, photoUrl?: string | null): string | null {
+  if (!photoUrl) return null;
+  if (photoUrl.startsWith('http://') || photoUrl.startsWith('https://')) {
+    return photoUrl;
+  }
+  const cleanBase = apiUrl.replace(/\/+$/, '');
+  const cleanPath = photoUrl.startsWith('/') ? photoUrl : `/${photoUrl}`;
+  return `${cleanBase}${cleanPath}`;
+}
+
+function formatDurationLabel(minutes: number, t: (en: string, ta: string) => string): string {
+  if (!minutes || minutes <= 0) return t('45 min', '45 நிமிடம்');
+  if (minutes === 60) return t('1 Hour', '1 மணி நேரம்');
+  if (minutes % 60 === 0) {
+    const hrs = minutes / 60;
+    return t(`${hrs} Hours`, `${hrs} மணி நேரம்`);
+  }
+  return t(`${minutes} min`, `${minutes} நிமிடம்`);
+}
+
+function getSubjectVisual(subject: string): { icon: string; bg: string; pillBg: string; pillColor: string } {
+  const s = (subject || '').toLowerCase();
+  if (s.includes('science') || s.includes('physics') || s.includes('chem') || s.includes('bio')) {
+    return { icon: '🧪', bg: '#E0F2FE', pillBg: '#4F46E5', pillColor: '#FFFFFF' };
+  }
+  if (s.includes('math')) {
+    return { icon: '📐', bg: '#FEF3C7', pillBg: '#7C3AED', pillColor: '#FFFFFF' };
+  }
+  if (s.includes('tamil')) {
+    return { icon: '🌺', bg: '#FCE7F3', pillBg: '#DB2777', pillColor: '#FFFFFF' };
+  }
+  if (s.includes('social') || s.includes('history') || s.includes('geo')) {
+    return { icon: '🌍', bg: '#DCFCE7', pillBg: '#0D9488', pillColor: '#FFFFFF' };
+  }
+  if (s.includes('comp')) {
+    return { icon: '💻', bg: '#EDE9FE', pillBg: '#6366F1', pillColor: '#FFFFFF' };
+  }
+  return { icon: '📚', bg: '#EDE9FE', pillBg: '#6366F1', pillColor: '#FFFFFF' };
+}
+
+function getTeacherStatusMeta(
+  cls: TeacherAssignedClassItem,
+  t: (en: string, ta: string) => string
+): { label: string; icon: string; bg: string; border: string; text: string } {
+  const ds = (cls.display_status || cls.status || 'scheduled').toLowerCase();
+  if (ds === 'cancelled') {
+    return { label: t('Cancelled', 'ரத்து செய்யப்பட்டது'), icon: '❌', bg: '#FEE2E2', border: '#FCA5A5', text: '#DC2626' };
+  }
+  if (ds === 'completed') {
+    return { label: t('Completed', 'முடிந்தது'), icon: '✅', bg: '#D1FAE5', border: '#6EE7B7', text: '#047857' };
+  }
+  if (ds === 'ready_to_start') {
+    return { label: t('Ready to Start', 'தொடங்கத் தயார்'), icon: '🔔', bg: '#FEF3C7', border: '#FCD34D', text: '#B45309' };
+  }
+  if (ds === 'todays_class' || cls.is_today) {
+    return { label: t("Today's Class", 'இன்றைய வகுப்பு'), icon: '📅', bg: '#E0F2FE', border: '#7DD3FC', text: '#0369A1' };
+  }
+  if (ds === 'upcoming') {
+    return { label: t('Upcoming', 'வரவிருக்கும்'), icon: '🗓️', bg: '#DCFCE7', border: '#86EFAC', text: '#15803D' };
+  }
+  return { label: t('Scheduled', 'திட்டமிடப்பட்டது'), icon: '🗓️', bg: '#F3E8FF', border: '#D8B4FE', text: '#7C3AED' };
+}
+
 export function DinoTeacherPortalScreen({
   apiUrl,
   onRequireTeacherLogin,
@@ -114,13 +197,19 @@ export function DinoTeacherPortalScreen({
   const [activeSection, setActiveSection] = useState<TeacherNavKey>('dashboard');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [classTab, setClassTab] = useState<'assigned' | 'completed'>('assigned');
   const [selectedClassDetail, setSelectedClassDetail] =
     useState<TeacherAssignedClassItem | null>(null);
 
   const [loadingDash, setLoadingDash] = useState(false);
   const [dashError, setDashError] = useState<string | null>(null);
   const [dashboard, setDashboard] = useState<TeacherDashboardPayload | null>(null);
+  const [classesCatalog, setClassesCatalog] = useState<TeacherAssignedClassItem[]>([]);
+  const [loadingClasses, setLoadingClasses] = useState(false);
+  const [filterClassLevel, setFilterClassLevel] = useState<number | null>(null);
+  const [filterSubject, setFilterSubject] = useState<string>('all');
+  const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [classSearch, setClassSearch] = useState('');
+  const [openFilterMenu, setOpenFilterMenu] = useState<'class' | 'subject' | 'status' | null>(null);
 
   // Profile form states
   const [editFullName, setEditFullName] = useState('');
@@ -138,11 +227,110 @@ export function DinoTeacherPortalScreen({
     null
   );
 
+  // First-login mandatory password change states
+  const [firstCurrPw, setFirstCurrPw] = useState('');
+  const [firstNewPw, setFirstNewPw] = useState('');
+  const [firstConfirmPw, setFirstConfirmPw] = useState('');
+  const [firstShowPw, setFirstShowPw] = useState(false);
+  const [firstPwError, setFirstPwError] = useState<string | null>(null);
+  const [savingFirstPw, setSavingFirstPw] = useState(false);
+
+  async function handleFirstLoginPasswordChange() {
+    if (!teacherToken || savingFirstPw) return;
+    setFirstPwError(null);
+    if (!firstCurrPw) {
+      setFirstPwError(t('Enter your temporary password.', 'தற்காலிக கடவுச்சொல்லை உள்ளிடவும்.'));
+      return;
+    }
+    if (
+      firstNewPw.length < 8 ||
+      !/[A-Za-z]/.test(firstNewPw) ||
+      !/\d/.test(firstNewPw)
+    ) {
+      setFirstPwError(
+        t(
+          'New password must be 8+ characters with both letters and numbers.',
+          'புதிய கடவுச்சொல் 8+ எழுத்துக்கள் மற்றும் எண்களைக் கொண்டிருக்க வேண்டும்.'
+        )
+      );
+      return;
+    }
+    if (firstNewPw !== firstConfirmPw) {
+      setFirstPwError(
+        t('New passwords do not match.', 'புதிய கடவுச்சொற்கள் பொருந்தவில்லை.')
+      );
+      return;
+    }
+    setSavingFirstPw(true);
+    try {
+      const res = await fetch(`${apiUrl}/teacher/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${teacherToken}`,
+        },
+        body: JSON.stringify({
+          current_password: firstCurrPw,
+          new_password: firstNewPw,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setFirstPwError(
+          body?.error?.message ||
+            body?.detail ||
+            t('Could not update temporary password.', 'கடவுச்சொல்லை மாற்ற முடியவில்லை.')
+        );
+        return;
+      }
+      setFirstCurrPw('');
+      setFirstNewPw('');
+      setFirstConfirmPw('');
+      const currentProf = dashboard?.teacher ?? teacher;
+      if (currentProf) {
+        const nextProf: TeacherSessionUser = {
+          ...currentProf,
+          must_change_password: false,
+        };
+        updateLocalTeacher(nextProf);
+        setDashboard((prev) => (prev ? { ...prev, teacher: nextProf } : prev));
+      }
+    } finally {
+      setSavingFirstPw(false);
+    }
+  }
+
   useEffect(() => {
     if (hydrated && !teacherToken) {
       onRequireTeacherLogin();
     }
   }, [hydrated, teacherToken, onRequireTeacherLogin]);
+
+  const fetchClassesCatalog = useCallback(
+    async (tok: string) => {
+      setLoadingClasses(true);
+      try {
+        const res = await fetch(`${apiUrl}/teacher/classes`, {
+          headers: { Authorization: `Bearer ${tok}` },
+        });
+        if (res.ok) {
+          const body = await res.json().catch(() => null);
+          if (body) {
+            const combined: TeacherAssignedClassItem[] = [
+              ...(body.assigned_classes || []),
+              ...(body.completed_classes || []),
+            ];
+            setClassesCatalog(combined);
+          }
+        }
+      } catch {
+        // fallback to dashboard arrays cleanly
+      } finally {
+        setLoadingClasses(false);
+      }
+    },
+    [apiUrl]
+  );
 
   const fetchDashboard = useCallback(
     async (tok: string) => {
@@ -177,6 +365,7 @@ export function DinoTeacherPortalScreen({
         setEditFullName(parsed.teacher.full_name || '');
         setEditPhone(parsed.teacher.phone_number || '');
         setEditBio(parsed.teacher.bio || '');
+        void fetchClassesCatalog(tok);
       } catch {
         setDashError(
           t(
@@ -188,7 +377,7 @@ export function DinoTeacherPortalScreen({
         setLoadingDash(false);
       }
     },
-    [apiUrl, handleTeacherUnauthorized, onRequireTeacherLogin, t, updateLocalTeacher]
+    [apiUrl, fetchClassesCatalog, handleTeacherUnauthorized, onRequireTeacherLogin, t, updateLocalTeacher]
   );
 
   useEffect(() => {
@@ -359,9 +548,39 @@ export function DinoTeacherPortalScreen({
   const todaysList = dashboard?.todays_classes ?? [];
   const upcomingList = dashboard?.upcoming_classes ?? [];
   const completedList = dashboard?.completed_classes ?? [];
-  const allAssignedActive = [...todaysList, ...upcomingList];
+  const combinedFallback = [...todaysList, ...upcomingList, ...completedList];
+  const mergedAssignedList = classesCatalog.length > 0 ? classesCatalog : combinedFallback;
+  const cancelledCount =
+    stats.cancelled_classes_count ??
+    mergedAssignedList.filter((c) => (c.display_status || c.status) === 'cancelled').length;
+  const totalAssignedCount = stats.total_assigned_classes ?? mergedAssignedList.length;
+  const availableClassLevels = Array.from(
+    new Set(mergedAssignedList.map((c) => c.class_level))
+  ).sort((a, b) => a - b);
+  const availableSubjects = Array.from(
+    new Set(mergedAssignedList.map((c) => c.subject).filter(Boolean))
+  ).sort();
+  const filteredAssignedClasses = mergedAssignedList.filter((cls) => {
+    if (filterClassLevel !== null && cls.class_level !== filterClassLevel) return false;
+    if (filterSubject !== 'all' && cls.subject !== filterSubject) return false;
+    const ds = (cls.display_status || cls.status || '').toLowerCase();
+    if (filterStatus === 'today' && !cls.is_today && ds !== 'todays_class' && ds !== 'ready_to_start') {
+      return false;
+    }
+    if (filterStatus === 'upcoming' && ds !== 'upcoming' && ds !== 'scheduled') return false;
+    if (filterStatus === 'completed' && ds !== 'completed') return false;
+    if (filterStatus === 'cancelled' && ds !== 'cancelled') return false;
+    if (classSearch.trim()) {
+      const q = classSearch.trim().toLowerCase();
+      const hay = `${cls.title} ${cls.subject} ${cls.chapter || ''} ${cls.topic || ''} ${cls.board || ''} ${cls.class_label || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
   const teacherName = profile?.full_name || 'Teacher';
+  const teacherPhotoUri = buildTeacherMediaUri(apiUrl, profile?.photo_url);
+  const teacherCodeLabel = profile?.teacher_code || (profile?.id ? `TEA${String(profile.id).padStart(3, '0')}` : '');
   const subjectText =
     profile?.subject_specialty?.trim() || t('Subject Pending', 'பாடம் ஒதுக்கப்படவில்லை');
   const classesText =
@@ -524,11 +743,19 @@ export function DinoTeacherPortalScreen({
                   onPress={() => handleSelectNav('profile')}
                   style={styles.headerProfileChip}
                 >
-                  <View style={styles.avatarCircleSmall}>
-                    <Text style={styles.avatarInitialsSmall}>
-                      {getInitials(teacherName)}
-                    </Text>
-                  </View>
+                  {teacherPhotoUri ? (
+                    <Image
+                      source={{ uri: teacherPhotoUri }}
+                      style={styles.headerAvatarImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View style={styles.avatarCircleSmall}>
+                      <Text style={styles.avatarInitialsSmall}>
+                        {getInitials(teacherName)}
+                      </Text>
+                    </View>
+                  )}
                 </Pressable>
               </View>
             </View>
@@ -609,14 +836,25 @@ export function DinoTeacherPortalScreen({
 
                     <View style={[styles.profileSummaryCard, isDesktop && styles.profileSummaryFlex]}>
                       <View style={styles.profileSummaryTop}>
-                        <View style={styles.avatarCircleLarge}>
-                          <Text style={styles.avatarInitialsLarge}>
-                            {getInitials(teacherName)}
-                          </Text>
-                        </View>
+                        {teacherPhotoUri ? (
+                          <Image
+                            source={{ uri: teacherPhotoUri }}
+                            style={styles.avatarPhotoLarge}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.avatarCircleLarge}>
+                            <Text style={styles.avatarInitialsLarge}>
+                              {getInitials(teacherName)}
+                            </Text>
+                          </View>
+                        )}
                         <View style={styles.profileMetaCol}>
                           <Text style={styles.profileCardName} numberOfLines={1}>
-                            {teacherName}
+                            {teacherName} {teacherCodeLabel ? `(${teacherCodeLabel})` : ''}
+                          </Text>
+                          <Text style={styles.profileCardLine} numberOfLines={1}>
+                            ✉️ {profile?.email || '—'}
                           </Text>
                           <Text style={styles.profileCardLine}>
                             🎓 {subjectText}
@@ -721,34 +959,38 @@ export function DinoTeacherPortalScreen({
                       </View>
 
                       {todaysList.length > 0 ? (
-                        todaysList.map((cls) => (
-                          <View key={cls.id} style={styles.classItemRow}>
-                            <View style={styles.classBookBadge}>
-                              <Text style={styles.classBookIcon}>📚</Text>
-                            </View>
-                            <View style={styles.classItemInfo}>
-                              <View style={styles.classStatusPill}>
-                                <Text style={styles.classStatusText}>
-                                  {cls.status.toUpperCase()}
+                        todaysList.map((cls) => {
+                          const stMeta = getTeacherStatusMeta(cls, t);
+                          return (
+                            <View key={cls.id} style={styles.classItemRow}>
+                              <View style={styles.classBookBadge}>
+                                <Text style={styles.classBookIcon}>📚</Text>
+                              </View>
+                              <View style={styles.classItemInfo}>
+                                <View style={[styles.classStatusPill, { backgroundColor: stMeta.bg, borderColor: stMeta.border, borderWidth: 1 }]}>
+                                  <Text style={[styles.classStatusText, { color: stMeta.text }]}>
+                                    {stMeta.icon} {stMeta.label}
+                                  </Text>
+                                </View>
+                                <Text style={styles.classItemTitle} numberOfLines={1}>
+                                  {cls.subject} — {cls.chapter || cls.topic || cls.title}
+                                </Text>
+                                <Text style={styles.classItemMeta}>
+                                  {cls.class_label} • {cls.scheduled_date_ist || formatShortSchedule(cls.scheduled_at)} • {cls.start_time_ist || ''}
+                                  {cls.end_time_ist ? ` – ${cls.end_time_ist}` : ''}
                                 </Text>
                               </View>
-                              <Text style={styles.classItemTitle} numberOfLines={1}>
-                                {cls.subject} — {cls.topic || cls.title}
-                              </Text>
-                              <Text style={styles.classItemMeta}>
-                                {cls.class_label} • {formatShortSchedule(cls.scheduled_at)}
-                              </Text>
+                              <Pressable
+                                onPress={() => setSelectedClassDetail(cls)}
+                                style={styles.detailsBtn}
+                              >
+                                <Text style={styles.detailsBtnText}>
+                                  {t('View Details', 'விவரம்')}
+                                </Text>
+                              </Pressable>
                             </View>
-                            <Pressable
-                              onPress={() => setSelectedClassDetail(cls)}
-                              style={styles.detailsBtn}
-                            >
-                              <Text style={styles.detailsBtnText}>
-                                {t('View Details', 'விவரம்')}
-                              </Text>
-                            </Pressable>
-                          </View>
-                        ))
+                          );
+                        })
                       ) : (
                         <View style={styles.emptyBox}>
                           <Text style={styles.emptyEmoji}>🌿</Text>
@@ -779,29 +1021,38 @@ export function DinoTeacherPortalScreen({
                       </View>
 
                       {upcomingList.length > 0 ? (
-                        upcomingList.map((cls) => (
-                          <View key={cls.id} style={styles.classItemRow}>
-                            <View style={styles.classBookBadge}>
-                              <Text style={styles.classBookIcon}>📖</Text>
+                        upcomingList.map((cls) => {
+                          const stMeta = getTeacherStatusMeta(cls, t);
+                          return (
+                            <View key={cls.id} style={styles.classItemRow}>
+                              <View style={styles.classBookBadge}>
+                                <Text style={styles.classBookIcon}>📖</Text>
+                              </View>
+                              <View style={styles.classItemInfo}>
+                                <View style={[styles.classStatusPill, { backgroundColor: stMeta.bg, borderColor: stMeta.border, borderWidth: 1 }]}>
+                                  <Text style={[styles.classStatusText, { color: stMeta.text }]}>
+                                    {stMeta.icon} {stMeta.label}
+                                  </Text>
+                                </View>
+                                <Text style={styles.classItemTitle} numberOfLines={1}>
+                                  {cls.subject} — {cls.chapter || cls.topic || cls.title}
+                                </Text>
+                                <Text style={styles.classItemMeta}>
+                                  {cls.class_label} • {cls.scheduled_date_ist || formatShortSchedule(cls.scheduled_at)} • {cls.start_time_ist || ''}
+                                  {cls.end_time_ist ? ` – ${cls.end_time_ist}` : ''}
+                                </Text>
+                              </View>
+                              <Pressable
+                                onPress={() => setSelectedClassDetail(cls)}
+                                style={styles.detailsBtn}
+                              >
+                                <Text style={styles.detailsBtnText}>
+                                  {t('View Details', 'விவரம்')}
+                                </Text>
+                              </Pressable>
                             </View>
-                            <View style={styles.classItemInfo}>
-                              <Text style={styles.classItemTitle} numberOfLines={1}>
-                                {cls.subject} — {cls.topic || cls.title}
-                              </Text>
-                              <Text style={styles.classItemMeta}>
-                                {cls.class_label} • {formatShortSchedule(cls.scheduled_at)}
-                              </Text>
-                            </View>
-                            <Pressable
-                              onPress={() => setSelectedClassDetail(cls)}
-                              style={styles.detailsBtn}
-                            >
-                              <Text style={styles.detailsBtnText}>
-                                {t('View Details', 'விவரம்')}
-                              </Text>
-                            </Pressable>
-                          </View>
-                        ))
+                          );
+                        })
                       ) : (
                         <View style={styles.emptyBox}>
                           <Text style={styles.emptyEmoji}>📆</Text>
@@ -898,103 +1149,405 @@ export function DinoTeacherPortalScreen({
                     ) : null}
                   </View>
                 </>
-              ) : activeSection === 'classes' ? (
-                /* MY CLASSES VIEW (Reference Image 3) */
-                <View style={styles.sectionCard}>
-                  <View style={styles.subPageHeader}>
-                    <Pressable
-                      onPress={() => handleSelectNav('dashboard')}
-                      style={styles.backArrowBtn}
-                    >
-                      <Text style={styles.backArrowText}>←</Text>
-                    </Pressable>
-                    <Text style={styles.subPageTitle}>
-                      {t('My Classes', 'என் வகுப்புகள்')}
-                    </Text>
-                  </View>
-
-                  <View style={styles.tabSwitchRow}>
-                    <Pressable
-                      onPress={() => setClassTab('assigned')}
+              ) : activeSection === 'classes' || activeSection === 'live' ? (
+                /* MY ASSIGNED CLASSES VIEW (Step 4 Reference Image 2) */
+                <View style={styles.assignedWrapper}>
+                  {/* WOODEN SIGN BANNER + ORIGINAL DINOSPEAK TEACHER MASCOT */}
+                  <View style={styles.assignedHeroBanner}>
+                    <Image
+                      source={dinoTeacherPointing}
                       style={[
-                        styles.tabPill,
-                        classTab === 'assigned' && styles.tabPillActive,
+                        styles.assignedHeroMascot,
+                        isCompact && styles.assignedHeroMascotCompact,
                       ]}
-                    >
-                      <Text
-                        style={[
-                          styles.tabPillText,
-                          classTab === 'assigned' && styles.tabPillTextActive,
-                        ]}
-                      >
-                        {t(
-                          `Assigned (${allAssignedActive.length})`,
-                          `ஒதுக்கப்பட்டது (${allAssignedActive.length})`
-                        )}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setClassTab('completed')}
-                      style={[
-                        styles.tabPill,
-                        classTab === 'completed' && styles.tabPillActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.tabPillText,
-                          classTab === 'completed' && styles.tabPillTextActive,
-                        ]}
-                      >
-                        {t(
-                          `Completed (${completedList.length})`,
-                          `முடிந்தது (${completedList.length})`
-                        )}
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  {(classTab === 'assigned' ? allAssignedActive : completedList).length > 0 ? (
-                    (classTab === 'assigned' ? allAssignedActive : completedList).map((cls) => (
-                      <View key={cls.id} style={styles.classItemRow}>
-                        <View style={styles.classBookBadge}>
-                          <Text style={styles.classBookIcon}>📘</Text>
-                        </View>
-                        <View style={styles.classItemInfo}>
-                          <Text style={styles.classItemTitle}>
-                            {cls.class_label} — {cls.subject}
-                          </Text>
-                          <Text style={styles.classItemMeta}>
-                            {cls.topic || cls.title} • 👥 {cls.student_count}{' '}
-                            {t('Students', 'மாணவர்கள்')} • {formatShortSchedule(cls.scheduled_at)}
-                          </Text>
-                        </View>
-                        <Pressable
-                          onPress={() => setSelectedClassDetail(cls)}
-                          style={styles.detailsBtn}
-                        >
-                          <Text style={styles.detailsBtnText}>
-                            {t('View Details', 'விவரம்')}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    ))
-                  ) : (
-                    <View style={styles.emptyBox}>
-                      <Text style={styles.emptyEmoji}>📚</Text>
-                      <Text style={styles.emptyTitle}>
-                        {classTab === 'assigned'
-                          ? t('No classes assigned yet', 'இன்னும் வகுப்புகள் ஒதுக்கப்படவில்லை')
-                          : t('No completed classes yet', 'முடிந்த வகுப்புகள் இன்னும் இல்லை')}
-                      </Text>
-                      <Text style={styles.emptySub}>
-                        {t(
-                          'Classes are created and assigned by the DinoSpeak Admin in the next integration step.',
-                          'அடுத்த நிலையில் DinoSpeak நிர்வாகி வகுப்புகளை உருவாக்கி ஒதுக்குவார்.'
-                        )}
+                      resizeMode="contain"
+                      accessibilityLabel="DinoSpeak Teacher Mascot"
+                    />
+                    <View style={styles.woodenSignPlaque}>
+                      <Text style={styles.woodenSignText}>
+                        {activeSection === 'live'
+                          ? t('Live Classes Schedule', 'நேரலை வகுப்பு அட்டவணை')
+                          : t('My Assigned Classes', 'என் ஒதுக்கப்பட்ட வகுப்புகள்')}
                       </Text>
                     </View>
-                  )}
+                    {!isCompact ? (
+                      <Pressable
+                        onPress={() => void (teacherToken && fetchDashboard(teacherToken))}
+                        style={styles.refreshChipBtn}
+                      >
+                        <Text style={styles.refreshChipText}>
+                          🔄 {t('Refresh', 'புதுப்பி')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {/* 5 KPI CARDS ROW (Reference Image 2) */}
+                  <View style={styles.statsGrid}>
+                    {[
+                      {
+                        id: 'total',
+                        label: t('Total Assigned Classes', 'மொத்த ஒதுக்கப்பட்ட வகுப்புகள்'),
+                        val: String(totalAssignedCount),
+                        icon: '📚',
+                        bg: '#F3E8FF',
+                        border: '#D8B4FE',
+                        color: '#6D28D9',
+                      },
+                      {
+                        id: 'today',
+                        label: t("Today's Classes", 'இன்றைய வகுப்புகள்'),
+                        val: String(stats.todays_classes_count),
+                        icon: '📅',
+                        bg: '#FEF3C7',
+                        border: '#FCD34D',
+                        color: '#B45309',
+                      },
+                      {
+                        id: 'upcoming',
+                        label: t('Upcoming Classes', 'வரவிருக்கும் வகுப்புகள்'),
+                        val: String(stats.upcoming_classes_count),
+                        icon: '🗓️',
+                        bg: '#E0F2FE',
+                        border: '#7DD3FC',
+                        color: '#0369A1',
+                      },
+                      {
+                        id: 'completed',
+                        label: t('Completed Classes', 'முடிந்த வகுப்புகள்'),
+                        val: String(stats.completed_classes_count),
+                        icon: '✅',
+                        bg: '#DCFCE7',
+                        border: '#86EFAC',
+                        color: '#15803D',
+                      },
+                      {
+                        id: 'cancelled',
+                        label: t('Cancelled Classes', 'ரத்து செய்யப்பட்ட வகுப்புகள்'),
+                        val: String(cancelledCount),
+                        icon: '❌',
+                        bg: '#FFE4E6',
+                        border: '#FDA4AF',
+                        color: '#DC2626',
+                      },
+                    ].map((st) => (
+                      <View
+                        key={st.id}
+                        style={[
+                          styles.statCard,
+                          {
+                            backgroundColor: st.bg,
+                            borderColor: st.border,
+                            minWidth: isCompact ? '47%' : 155,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 22 }}>{st.icon}</Text>
+                        <View style={styles.statTextWrap}>
+                          <Text style={styles.statLabel} numberOfLines={2}>
+                            {st.label}
+                          </Text>
+                          <Text style={[styles.statValue, { color: st.color }]}>{st.val}</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* FILTER BAR & ASSIGNED CLASSES LIST CARD */}
+                  <View style={styles.sectionCard}>
+                    <View style={styles.assignedFilterBar}>
+                      <Text style={styles.sectionCardTitle}>
+                        📅 {t('Assigned Classes', 'ஒதுக்கப்பட்ட வகுப்புகள்')} ({filteredAssignedClasses.length})
+                      </Text>
+
+                      <View style={styles.filterControlsRow}>
+                        {/* Class dropdown pill */}
+                        <View style={{ position: 'relative' }}>
+                          <Pressable
+                            onPress={() =>
+                              setOpenFilterMenu((prev) => (prev === 'class' ? null : 'class'))
+                            }
+                            style={styles.filterDropdownBtn}
+                          >
+                            <Text style={styles.filterDropdownText}>
+                              {filterClassLevel !== null
+                                ? `${t('Class', 'வகுப்பு')} ${filterClassLevel}`
+                                : t('All Classes', 'அனைத்து வகுப்புகள்')}{' '}
+                              ▾
+                            </Text>
+                          </Pressable>
+                          {openFilterMenu === 'class' ? (
+                            <View style={styles.dropdownMenuCard}>
+                              <Pressable
+                                onPress={() => {
+                                  setFilterClassLevel(null);
+                                  setOpenFilterMenu(null);
+                                }}
+                                style={styles.dropdownMenuItem}
+                              >
+                                <Text style={styles.dropdownMenuItemText}>
+                                  {t('All Classes', 'அனைத்து வகுப்புகள்')}
+                                </Text>
+                              </Pressable>
+                              {(availableClassLevels.length > 0
+                                ? availableClassLevels
+                                : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+                              ).map((lv) => (
+                                <Pressable
+                                  key={lv}
+                                  onPress={() => {
+                                    setFilterClassLevel(lv);
+                                    setOpenFilterMenu(null);
+                                  }}
+                                  style={styles.dropdownMenuItem}
+                                >
+                                  <Text style={styles.dropdownMenuItemText}>
+                                    {t(`Class ${lv}`, `வகுப்பு ${lv}`)}
+                                  </Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {/* Subject dropdown pill */}
+                        <View style={{ position: 'relative' }}>
+                          <Pressable
+                            onPress={() =>
+                              setOpenFilterMenu((prev) => (prev === 'subject' ? null : 'subject'))
+                            }
+                            style={styles.filterDropdownBtn}
+                          >
+                            <Text style={styles.filterDropdownText}>
+                              {filterSubject === 'all'
+                                ? t('All Subjects', 'அனைத்து பாடங்கள்')
+                                : filterSubject}{' '}
+                              ▾
+                            </Text>
+                          </Pressable>
+                          {openFilterMenu === 'subject' ? (
+                            <View style={styles.dropdownMenuCard}>
+                              <Pressable
+                                onPress={() => {
+                                  setFilterSubject('all');
+                                  setOpenFilterMenu(null);
+                                }}
+                                style={styles.dropdownMenuItem}
+                              >
+                                <Text style={styles.dropdownMenuItemText}>
+                                  {t('All Subjects', 'அனைத்து பாடங்கள்')}
+                                </Text>
+                              </Pressable>
+                              {availableSubjects.map((sub) => (
+                                <Pressable
+                                  key={sub}
+                                  onPress={() => {
+                                    setFilterSubject(sub);
+                                    setOpenFilterMenu(null);
+                                  }}
+                                  style={styles.dropdownMenuItem}
+                                >
+                                  <Text style={styles.dropdownMenuItemText}>{sub}</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {/* Status dropdown pill */}
+                        <View style={{ position: 'relative' }}>
+                          <Pressable
+                            onPress={() =>
+                              setOpenFilterMenu((prev) => (prev === 'status' ? null : 'status'))
+                            }
+                            style={styles.filterDropdownBtn}
+                          >
+                            <Text style={styles.filterDropdownText}>
+                              {filterStatus === 'all'
+                                ? t('All Status', 'அனைத்து நிலை')
+                                : filterStatus === 'today'
+                                  ? t("Today's Class", 'இன்றைய வகுப்பு')
+                                  : filterStatus === 'upcoming'
+                                    ? t('Upcoming', 'வரவிருக்கும்')
+                                    : filterStatus === 'completed'
+                                      ? t('Completed', 'முடிந்தது')
+                                      : t('Cancelled', 'ரத்து')}{' '}
+                              ▾
+                            </Text>
+                          </Pressable>
+                          {openFilterMenu === 'status' ? (
+                            <View style={styles.dropdownMenuCard}>
+                              {[
+                                { k: 'all', lbl: t('All Status', 'அனைத்து நிலை') },
+                                { k: 'today', lbl: t("Today's Class", 'இன்றைய வகுப்பு') },
+                                { k: 'upcoming', lbl: t('Upcoming', 'வரவிருக்கும்') },
+                                { k: 'completed', lbl: t('Completed', 'முடிந்தது') },
+                                { k: 'cancelled', lbl: t('Cancelled', 'ரத்து') },
+                              ].map((opt) => (
+                                <Pressable
+                                  key={opt.k}
+                                  onPress={() => {
+                                    setFilterStatus(opt.k);
+                                    setOpenFilterMenu(null);
+                                  }}
+                                  style={styles.dropdownMenuItem}
+                                >
+                                  <Text style={styles.dropdownMenuItemText}>{opt.lbl}</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          ) : null}
+                        </View>
+
+                        <TextInput
+                          value={classSearch}
+                          onChangeText={setClassSearch}
+                          placeholder={t('Search classes...', 'வகுப்புகளைத் தேடு...')}
+                          placeholderTextColor="#64748B"
+                          style={styles.assignedSearchInput}
+                        />
+                      </View>
+                    </View>
+
+                    {loadingClasses ? (
+                      <ActivityIndicator size="small" color="#16A34A" style={{ marginVertical: 14 }} />
+                    ) : null}
+
+                    {filteredAssignedClasses.length > 0 ? (
+                      <View style={{ gap: 12 }}>
+                        {filteredAssignedClasses.map((cls) => {
+                          const subVis = getSubjectVisual(cls.subject);
+                          const stMeta = getTeacherStatusMeta(cls, t);
+                          const lessonTitle =
+                            cls.chapter && cls.topic
+                              ? `${cls.chapter} – ${cls.topic}`
+                              : cls.chapter || cls.topic || cls.title;
+                          return (
+                            <View
+                              key={cls.id}
+                              style={[
+                                styles.assignedClassCard,
+                                !isCompact && styles.assignedClassCardWide,
+                              ]}
+                            >
+                              {/* Left: Subject icon + Class Pill + Subject */}
+                              <View style={styles.assignedCardLeft}>
+                                <View style={[styles.subjectStickerBox, { backgroundColor: subVis.bg }]}>
+                                  <Text style={{ fontSize: 28 }}>{subVis.icon}</Text>
+                                </View>
+                                <View style={{ alignItems: isCompact ? 'flex-start' : 'center', gap: 4 }}>
+                                  <View style={[styles.classLevelPill, { backgroundColor: subVis.pillBg }]}>
+                                    <Text style={[styles.classLevelPillText, { color: subVis.pillColor }]}>
+                                      {cls.class_label}
+                                    </Text>
+                                  </View>
+                                  <Text style={styles.subjectNameBold}>{cls.subject}</Text>
+                                </View>
+                              </View>
+
+                              {/* Middle: Key-Value Schedule Specs */}
+                              <View style={styles.assignedCardMid}>
+                                <View style={styles.kvLine}>
+                                  <Text style={styles.kvKey}>🎓 {t('Education Board', 'கல்வி வாரியம்')} :</Text>
+                                  <Text style={styles.kvVal}>{cls.board}</Text>
+                                </View>
+                                <View style={styles.kvLine}>
+                                  <Text style={styles.kvKey}>📖 {t('Lesson / Topic', 'பாடம் / தலைப்பு')} :</Text>
+                                  <Text style={styles.kvValStrong} numberOfLines={2}>
+                                    {lessonTitle}
+                                  </Text>
+                                </View>
+                                <View style={styles.kvLine}>
+                                  <Text style={styles.kvKey}>📅 {t('Scheduled Date', 'திட்டமிட்ட தேதி')} :</Text>
+                                  <Text style={styles.kvVal}>
+                                    {cls.scheduled_date_ist || formatShortSchedule(cls.scheduled_at)}
+                                  </Text>
+                                </View>
+                                <View style={styles.kvLine}>
+                                  <Text style={styles.kvKey}>🕒 {t('Start Time', 'தொடக்க நேரம்')} :</Text>
+                                  <Text style={styles.kvVal}>{cls.start_time_ist || '—'}</Text>
+                                </View>
+                                <View style={styles.kvLine}>
+                                  <Text style={styles.kvKey}>🕔 {t('End Time', 'முடிவு நேரம்')} :</Text>
+                                  <Text style={styles.kvVal}>{cls.end_time_ist || '—'}</Text>
+                                </View>
+                                <View style={styles.kvLine}>
+                                  <Text style={styles.kvKey}>⏳ {t('Duration', 'கால அளவு')} :</Text>
+                                  <Text style={styles.kvVal}>
+                                    {formatDurationLabel(cls.duration_minutes, t)}
+                                  </Text>
+                                </View>
+                              </View>
+
+                              {/* Right: Status Badge, Disabled Start Live Class + Step 5 Note, View Details */}
+                              <View
+                                style={[
+                                  styles.assignedCardRight,
+                                  isCompact && styles.assignedCardRightCompact,
+                                ]}
+                              >
+                                <View style={{ alignItems: isCompact ? 'flex-start' : 'center', gap: 6 }}>
+                                  <Text style={styles.classStatusHeading}>
+                                    {t('Class Status', 'வகுப்பு நிலை')}
+                                  </Text>
+                                  <View
+                                    style={[
+                                      styles.statusBadgeLarge,
+                                      { backgroundColor: stMeta.bg, borderColor: stMeta.border },
+                                    ]}
+                                  >
+                                    <Text style={[styles.statusBadgeLargeText, { color: stMeta.text }]}>
+                                      {stMeta.icon} {stMeta.label}
+                                    </Text>
+                                  </View>
+
+                                  <Pressable
+                                    disabled
+                                    accessibilityRole="button"
+                                    accessibilityState={{ disabled: true }}
+                                    style={styles.disabledStartBtn}
+                                  >
+                                    <Text style={styles.disabledStartBtnText}>
+                                      ▶ {t('Start Live Class', 'நேரலை வகுப்பைத் தொடங்கு')}
+                                    </Text>
+                                  </Pressable>
+                                  <Text style={styles.step5HintText}>
+                                    ℹ️{' '}
+                                    {t(
+                                      cls.live_classroom_note || 'Live classroom will be available in Step 5',
+                                      'நேரலை வகுப்பறை படி 5-ல் கிடைக்கும்'
+                                    )}
+                                  </Text>
+                                </View>
+
+                                <Pressable
+                                  onPress={() => setSelectedClassDetail(cls)}
+                                  style={styles.viewDetailsOutlineBtn}
+                                >
+                                  <Text style={styles.viewDetailsOutlineText}>
+                                    {t('View Details →', 'விவரம் காண்க →')}
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : (
+                      <View style={styles.emptyBox}>
+                        <Text style={styles.emptyEmoji}>📚</Text>
+                        <Text style={styles.emptyTitle}>
+                          {t('No assigned classes match this filter', 'ஒதுக்கப்பட்ட வகுப்புகள் இல்லை')}
+                        </Text>
+                        <Text style={styles.emptySub}>
+                          {t(
+                            'Classes assigned and published by the DinoSpeak Admin appear here immediately.',
+                            'DinoSpeak நிர்வாகி ஒதுக்கி வெளியிட்ட வகுப்புகள் இங்கே தோன்றும்.'
+                          )}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                 </View>
               ) : activeSection === 'profile' ? (
                 /* PROFILE VIEW */
@@ -1013,6 +1566,10 @@ export function DinoTeacherPortalScreen({
 
                   <View style={styles.readonlyGrid}>
                     <View style={styles.readonlyChip}>
+                      <Text style={styles.readonlyLabel}>{t('Teacher ID', 'ஆசிரியர் எண்')}</Text>
+                      <Text style={styles.readonlyVal}>{teacherCodeLabel || '—'}</Text>
+                    </View>
+                    <View style={styles.readonlyChip}>
                       <Text style={styles.readonlyLabel}>{t('Username', 'பயனர்பெயர்')}</Text>
                       <Text style={styles.readonlyVal}>{profile?.username}</Text>
                     </View>
@@ -1025,8 +1582,12 @@ export function DinoTeacherPortalScreen({
                       <Text style={styles.readonlyVal}>{subjectText}</Text>
                     </View>
                     <View style={styles.readonlyChip}>
-                      <Text style={styles.readonlyLabel}>{t('Assigned Classes', 'வகுப்புகள்')}</Text>
+                      <Text style={styles.readonlyLabel}>{t('Eligible Classes', 'வகுப்புகள்')}</Text>
                       <Text style={styles.readonlyVal}>{classesText}</Text>
+                    </View>
+                    <View style={styles.readonlyChip}>
+                      <Text style={styles.readonlyLabel}>{t('Education Board', 'வாரியம்')}</Text>
+                      <Text style={styles.readonlyVal}>{boardText}</Text>
                     </View>
                   </View>
 
@@ -1199,9 +1760,7 @@ export function DinoTeacherPortalScreen({
                               'Attendance data not available yet',
                               'வருகைப் பதிவுத் தரவு இன்னும் இல்லை'
                             )
-                          : activeSection === 'live'
-                            ? t('No live classes scheduled yet', 'நேரலை வகுப்புகள் இன்னும் இல்லை')
-                            : activeSection === 'recorded'
+                          : activeSection === 'recorded'
                               ? t(
                                   'No recorded classes assigned yet',
                                   'பதிவு வகுப்புகள் இன்னும் ஒதுக்கப்படவில்லை'
@@ -1272,11 +1831,19 @@ export function DinoTeacherPortalScreen({
               </View>
 
               <View style={styles.drawerTeacherProfile}>
-                <View style={styles.avatarCircleSmall}>
-                  <Text style={styles.avatarInitialsSmall}>
-                    {getInitials(teacherName)}
-                  </Text>
-                </View>
+                {teacherPhotoUri ? (
+                  <Image
+                    source={{ uri: teacherPhotoUri }}
+                    style={styles.headerAvatarImg}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={styles.avatarCircleSmall}>
+                    <Text style={styles.avatarInitialsSmall}>
+                      {getInitials(teacherName)}
+                    </Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.drawerTeacherName} numberOfLines={1}>
                     {teacherName}
@@ -1337,6 +1904,81 @@ export function DinoTeacherPortalScreen({
           </View>
         </Modal>
 
+        {/* FIRST-LOGIN MANDATORY PASSWORD CHANGE MODAL (Step 3 Security) */}
+        <Modal
+          visible={Boolean(profile?.must_change_password)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => {}}
+        >
+          <View style={styles.detailOverlay}>
+            <View style={styles.detailCard}>
+              <Text style={styles.detailTitle}>
+                🔐 {t('Set Your New Password', 'உங்கள் புதிய கடவுச்சொல்லை அமைக்கவும்')}
+              </Text>
+              <Text style={styles.emptySub}>
+                {t(
+                  'A temporary password was issued by Admin. Please set a new personal password (8+ chars, letters & numbers) before continuing.',
+                  'நிர்வாகியால் தற்காலிக கடவுச்சொல் வழங்கப்பட்டுள்ளது. தொடர்வதற்கு முன் புதிய கடவுச்சொல்லை அமைக்கவும்.'
+                )}
+              </Text>
+              <TextInput
+                value={firstCurrPw}
+                onChangeText={setFirstCurrPw}
+                secureTextEntry={!firstShowPw}
+                placeholder={t('Current Temporary Password', 'தற்போதைய தற்காலிக கடவுச்சொல்')}
+                placeholderTextColor="#64748B"
+                style={[styles.formInput, { marginTop: 8, marginBottom: 8 }]}
+              />
+              <TextInput
+                value={firstNewPw}
+                onChangeText={setFirstNewPw}
+                secureTextEntry={!firstShowPw}
+                placeholder={t('New Password (8+ chars, letters + numbers)', 'புதிய கடவுச்சொல்')}
+                placeholderTextColor="#64748B"
+                style={[styles.formInput, { marginBottom: 8 }]}
+              />
+              <TextInput
+                value={firstConfirmPw}
+                onChangeText={setFirstConfirmPw}
+                secureTextEntry={!firstShowPw}
+                placeholder={t('Confirm New Password', 'புதிய கடவுச்சொல் உறுதிப்படுத்தல்')}
+                placeholderTextColor="#64748B"
+                style={[styles.formInput, { marginBottom: 8 }]}
+              />
+              <Pressable onPress={() => setFirstShowPw((s) => !s)} style={{ marginBottom: 6 }}>
+                <Text style={styles.viewAllLink}>
+                  {firstShowPw
+                    ? `🙈 ${t('Hide Passwords', 'கடவுச்சொற்களை மறை')}`
+                    : `👁️ ${t('Show Passwords', 'கடவுச்சொற்களைக் காட்டு')}`}
+                </Text>
+              </Pressable>
+              {firstPwError ? (
+                <Text style={styles.feedbackErr}>{firstPwError}</Text>
+              ) : null}
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
+                <Pressable
+                  onPress={() => void handleLogout()}
+                  style={[styles.backArrowBtn, { width: 'auto', paddingHorizontal: 14 }]}
+                >
+                  <Text style={styles.viewAllLink}>{t('Logout', 'வெளியேறு')}</Text>
+                </Pressable>
+                <Pressable
+                  disabled={savingFirstPw}
+                  onPress={() => void handleFirstLoginPasswordChange()}
+                  style={styles.primaryGreenBtn}
+                >
+                  <Text style={styles.primaryGreenBtnText}>
+                    {savingFirstPw
+                      ? t('Updating...', 'புதுப்பிக்கிறது...')
+                      : t('Save & Continue', 'சேமித்துத் தொடர்')}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
         {/* CLASS DETAILS MODAL */}
         <Modal
           visible={Boolean(selectedClassDetail)}
@@ -1345,7 +1987,7 @@ export function DinoTeacherPortalScreen({
           onRequestClose={() => setSelectedClassDetail(null)}
         >
           <View style={styles.detailOverlay}>
-            <View style={styles.detailCard}>
+            <View style={[styles.detailCard, { maxWidth: 480 }]}>
               <Text style={styles.detailTitle}>
                 📚 {selectedClassDetail?.title}
               </Text>
@@ -1356,20 +1998,62 @@ export function DinoTeacherPortalScreen({
                 📘 {t('Subject:', 'பாடம்:')} {selectedClassDetail?.subject}
               </Text>
               <Text style={styles.detailLine}>
+                🏛️ {t('Board:', 'வாரியம்:')} {selectedClassDetail?.board}
+              </Text>
+              {selectedClassDetail?.language ? (
+                <Text style={styles.detailLine}>
+                  🌐 {t('Medium:', 'பயிற்று மொழி:')} {selectedClassDetail.language}
+                </Text>
+              ) : null}
+              {selectedClassDetail?.chapter ? (
+                <Text style={styles.detailLine}>
+                  📖 {t('Chapter / Lesson:', 'பாடம்:')} {selectedClassDetail.chapter}
+                </Text>
+              ) : null}
+              <Text style={styles.detailLine}>
                 📝 {t('Topic:', 'தலைப்பு:')}{' '}
                 {selectedClassDetail?.topic || t('General', 'பொது')}
               </Text>
+              {selectedClassDetail?.description ? (
+                <Text style={styles.detailLine}>
+                  ℹ️ {t('Description:', 'விளக்கம்:')} {selectedClassDetail.description}
+                </Text>
+              ) : null}
               <Text style={styles.detailLine}>
-                🗓️ {t('Schedule:', 'நேரம்:')}{' '}
-                {formatShortSchedule(selectedClassDetail?.scheduled_at)}
+                🗓️ {t('Scheduled Date:', 'தேதி:')}{' '}
+                {selectedClassDetail?.scheduled_date_ist ||
+                  formatShortSchedule(selectedClassDetail?.scheduled_at)}
               </Text>
               <Text style={styles.detailLine}>
-                👥 {t('Enrolled Students:', 'மாணவர்கள்:')}{' '}
+                🕒 {t('Time (IST):', 'நேரம் (IST):')}{' '}
+                {selectedClassDetail?.start_time_ist || '—'} –{' '}
+                {selectedClassDetail?.end_time_ist || '—'} (
+                {selectedClassDetail
+                  ? formatDurationLabel(selectedClassDetail.duration_minutes, t)
+                  : ''}
+                )
+              </Text>
+              <Text style={styles.detailLine}>
+                👥 {t('Max Participants:', 'அதிகபட்ச மாணவர்கள்:')}{' '}
+                {selectedClassDetail?.max_participants ?? 50} • {t('Enrolled:', 'சேர்ந்தவர்:')}{' '}
                 {selectedClassDetail?.student_count ?? 0}
+              </Text>
+              {selectedClassDetail?.cancel_reason ? (
+                <Text style={[styles.detailLine, { color: '#DC2626', fontWeight: '800' }]}>
+                  ❌ {t('Cancel Reason:', 'ரத்து காரணம்:')} {selectedClassDetail.cancel_reason}
+                </Text>
+              ) : null}
+              <Text style={[styles.step5HintText, { marginTop: 6, textAlign: 'left' }]}>
+                ℹ️{' '}
+                {t(
+                  selectedClassDetail?.live_classroom_note ||
+                    'Live classroom will be available in Step 5',
+                  'நேரலை வகுப்பறை படி 5-ல் கிடைக்கும்'
+                )}
               </Text>
               <Pressable
                 onPress={() => setSelectedClassDetail(null)}
-                style={[styles.primaryGreenBtn, { marginTop: 14 }]}
+                style={[styles.primaryGreenBtn, { marginTop: 12 }]}
               >
                 <Text style={styles.primaryGreenBtnText}>
                   {t('Close', 'மூடு')}
@@ -1777,6 +2461,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  headerAvatarImg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2,
+    borderColor: '#22C55E',
+  },
+  avatarPhotoLarge: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 2.5,
+    borderColor: '#22C55E',
   },
   avatarCircleLarge: {
     width: 54,
@@ -2341,5 +3039,250 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#334155',
+  },
+  assignedWrapper: {
+    gap: 14,
+  },
+  assignedHeroBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#DCFCE7',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  assignedHeroMascot: {
+    width: 72,
+    height: 72,
+  },
+  assignedHeroMascotCompact: {
+    width: 54,
+    height: 54,
+  },
+  woodenSignPlaque: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FDE68A',
+    borderRadius: 16,
+    borderWidth: 3,
+    borderColor: '#B45309',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  woodenSignText: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#451A03',
+    textAlign: 'center',
+  },
+  refreshChipBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    borderColor: '#16A34A',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  refreshChipText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  assignedFilterBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 14,
+    zIndex: 20,
+  },
+  filterControlsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    zIndex: 20,
+  },
+  filterDropdownBtn: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  filterDropdownText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  dropdownMenuCard: {
+    position: 'absolute',
+    top: 38,
+    left: 0,
+    minWidth: 165,
+    maxHeight: 240,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingVertical: 4,
+    zIndex: 50,
+    shadowColor: '#000',
+    shadowOpacity: 0.14,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  dropdownMenuItem: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  dropdownMenuItemText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  assignedSearchInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    fontSize: 12.5,
+    color: '#0F172A',
+    minWidth: 160,
+  },
+  assignedClassCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    padding: 14,
+    gap: 12,
+  },
+  assignedClassCardWide: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  assignedCardLeft: {
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 112,
+  },
+  subjectStickerBox: {
+    width: 60,
+    height: 60,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+  },
+  classLevelPill: {
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+  },
+  classLevelPillText: {
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  subjectNameBold: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  assignedCardMid: {
+    flex: 1,
+    gap: 4,
+  },
+  kvLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  kvKey: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#475569',
+    minWidth: 145,
+  },
+  kvVal: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F172A',
+    flexShrink: 1,
+  },
+  kvValStrong: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#064E3B',
+    flexShrink: 1,
+  },
+  assignedCardRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  assignedCardRightCompact: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+  },
+  classStatusHeading: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#475569',
+  },
+  statusBadgeLarge: {
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  statusBadgeLargeText: {
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  disabledStartBtn: {
+    backgroundColor: '#CBD5E1',
+    borderRadius: radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    opacity: 0.9,
+  },
+  disabledStartBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#475569',
+  },
+  step5HintText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#64748B',
+    textAlign: 'center',
+    maxWidth: 190,
+  },
+  viewDetailsOutlineBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    borderColor: '#16A34A',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  viewDetailsOutlineText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#15803D',
   },
 });

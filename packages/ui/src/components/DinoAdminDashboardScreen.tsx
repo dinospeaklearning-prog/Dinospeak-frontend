@@ -46,6 +46,7 @@ export interface DinoAdminDashboardScreenProps {
   apiUrl: string;
   platformLabel: string;
   initialSection?: AdminSection;
+  initialAcademySubTab?: 'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments';
   onNavigateHome?: () => void;
   onRequireAdminLogin?: () => void;
   onOpenTeacherPortal?: () => void;
@@ -185,6 +186,7 @@ type SortByKey =
 export function DinoAdminDashboardScreen({
   apiUrl,
   initialSection = 'dashboard',
+  initialAcademySubTab,
   onRequireAdminLogin,
   onOpenTeacherPortal,
 }: DinoAdminDashboardScreenProps) {
@@ -1345,6 +1347,7 @@ export function DinoAdminDashboardScreen({
                 apiUrl={apiUrl}
                 adminToken={authToken}
                 lang={lang}
+                initialSubTab={initialAcademySubTab}
               />
             ) : null}
 

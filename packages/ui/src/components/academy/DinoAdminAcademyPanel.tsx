@@ -20,6 +20,7 @@ import {
   getTopicsForSubjectAndChapter,
 } from './AcademyCurriculumCatalog';
 import { DinoAcademyLiveRoom } from './DinoAcademyLiveRoom';
+import { DinoAdminClassSchedulingPanel } from './DinoAdminClassSchedulingPanel';
 import {
   AcademyAssignmentOut,
   AcademyClassOut,
@@ -161,15 +162,23 @@ export function DinoAdminAcademyPanel({
   apiUrl,
   adminToken,
   lang,
+  initialSubTab = 'classes',
 }: {
   apiUrl: string;
   adminToken: string;
   lang: 'en' | 'ta';
+  initialSubTab?: 'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments';
 }) {
   const { width } = useResponsive();
   const isTwoColDesktop = width >= 1020;
 
-  const [subTab, setSubTab] = useState<'classes' | 'live_host' | 'tasks' | 'enrollments'>('classes');
+  const [subTab, setSubTab] = useState<'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments'>(
+    initialSubTab
+  );
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [classes, setClasses] = useState<AcademyClassOut[]>([]);
   const [assignments, setAssignments] = useState<AcademyAssignmentOut[]>([]);
@@ -897,10 +906,11 @@ export function DinoAdminAcademyPanel({
         ))}
       </View>
 
-      {/* 4 ROUNDED NAVIGATION TABS */}
+      {/* 5 ROUNDED NAVIGATION TABS */}
       <View style={styles.tabsRow}>
         {(
           [
+            { k: 'scheduling', icon: '📅', lbl: lang === 'ta' ? 'வகுப்பு அட்டவணை' : 'Class Scheduling' },
             { k: 'classes', icon: '🎬', lbl: lang === 'ta' ? 'வகுப்புகள் & வீடியோக்கள்' : 'Classes & Videos' },
             { k: 'live_host', icon: '📡', lbl: lang === 'ta' ? 'நேரலை ஆசிரியர் அறை' : 'Live Classroom Host' },
             { k: 'tasks', icon: '📝', lbl: lang === 'ta' ? 'வீட்டுப்பாடம் & வினாடி வினா' : 'Homework & Quizzes' },
@@ -942,7 +952,18 @@ export function DinoAdminAcademyPanel({
         </View>
       ) : null}
 
-      {loading && classes.length === 0 ? <ActivityIndicator size="small" color="#16A34A" /> : null}
+      {loading && classes.length === 0 && subTab !== 'scheduling' ? (
+        <ActivityIndicator size="small" color="#16A34A" />
+      ) : null}
+
+      {/* TAB 0: CLASS SCHEDULING & TEACHER ALLOTMENT (Step 4) */}
+      {subTab === 'scheduling' ? (
+        <DinoAdminClassSchedulingPanel
+          apiUrl={apiUrl}
+          authToken={adminToken}
+          onSessionExpired={() => {}}
+        />
+      ) : null}
 
       {/* TAB 1: TWO-COLUMN CLASSES & VIDEOS WORKSPACE */}
       {subTab === 'classes' ? (

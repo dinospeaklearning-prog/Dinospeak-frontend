@@ -20,6 +20,8 @@ import jungleBackdrop from '../assets/jungle-backdrop.webp';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { radii } from '../theme/tokens';
+import { DinoAdminAssignClassModal } from './DinoAdminAssignClassModal';
+import type { TeacherAssignedClassItem } from './teacher/DinoTeacherPortalScreen';
 
 export interface AdminTeacherSummary {
   id: number;
@@ -67,22 +69,16 @@ interface AdminTeacherDetailPayload {
   bio: string;
   stats: {
     assigned_classes_count: number;
+    todays_classes_count?: number;
+    upcoming_classes_count?: number;
+    completed_classes_count?: number;
+    cancelled_classes_count?: number;
     total_students_count: number;
     attendance_avg_percent: number | null;
     classes_conducted_count: number;
     quizzes_created_count: number;
   };
-  assigned_classes: {
-    id: number;
-    code: string;
-    title: string;
-    class_label: string;
-    subject: string;
-    topic: string;
-    status: string;
-    scheduled_at?: string | null;
-    student_count: number;
-  }[];
+  assigned_classes: TeacherAssignedClassItem[];
   recent_activity: AdminTeacherAuditItem[];
 }
 
@@ -188,6 +184,11 @@ export function DinoAdminTeachersPanel({
   const [resetShowPw, setResetShowPw] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
+
+  // Step 4 Assign Class Modal (locked to current teacher profile)
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignModalMode, setAssignModalMode] = useState<'create' | 'edit' | 'reschedule'>('create');
+  const [assignModalClass, setAssignModalClass] = useState<TeacherAssignedClassItem | null>(null);
 
   const profilePhotoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1645,6 +1646,19 @@ export function DinoAdminTeachersPanel({
 
                   <View style={styles.profileActionBtnsWrap}>
                     <Pressable
+                      onPress={() => {
+                        setAssignModalMode('create');
+                        setAssignModalClass(null);
+                        setAssignModalOpen(true);
+                      }}
+                      style={styles.solidGreenBtnSmall}
+                    >
+                      <Text style={styles.solidGreenBtnSmallTxt}>
+                        📅 + {t('Assign Class', 'வகுப்பு ஒதுக்கு')}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
                       onPress={() =>
                         openEditForm(profileDetail.teacher, profileDetail.bio)
                       }
@@ -1693,7 +1707,7 @@ export function DinoAdminTeachersPanel({
               </View>
             </View>
 
-            {/* 5 Pastel Profile Statistics Cards (Real DB Stats Only) */}
+            {/* 6 Pastel Profile Statistics Cards (Real DB Stats Only) */}
             <View style={styles.kpiRow}>
               {[
                 {
@@ -1703,31 +1717,34 @@ export function DinoAdminTeachersPanel({
                   border: '#86EFAC',
                 },
                 {
-                  label: t('Total Assigned Students', 'மொத்த மாணவர்கள்'),
-                  val: String(profileDetail.stats.total_students_count),
-                  bg: '#E0F2FE',
-                  border: '#7DD3FC',
-                },
-                {
-                  label: t('Average Attendance', 'சராசரி வருகை'),
-                  val:
-                    profileDetail.stats.attendance_avg_percent !== null
-                      ? `${profileDetail.stats.attendance_avg_percent}%`
-                      : t('N/A', 'இல்லை'),
-                  bg: '#F3E8FF',
-                  border: '#D8B4FE',
-                },
-                {
-                  label: t('Classes Conducted', 'நடத்தப்பட்ட வகுப்புகள்'),
-                  val: String(profileDetail.stats.classes_conducted_count),
+                  label: t("Today's Classes", 'இன்றைய வகுப்புகள்'),
+                  val: String(profileDetail.stats.todays_classes_count ?? 0),
                   bg: '#FEF3C7',
                   border: '#FCD34D',
                 },
                 {
-                  label: t('Quizzes Created', 'உருவாக்கிய வினாடி வினா'),
-                  val: String(profileDetail.stats.quizzes_created_count),
-                  bg: '#FCE7F3',
-                  border: '#F9A8D4',
+                  label: t('Upcoming Classes', 'வரவிருக்கும் வகுப்புகள்'),
+                  val: String(profileDetail.stats.upcoming_classes_count ?? 0),
+                  bg: '#E0F2FE',
+                  border: '#7DD3FC',
+                },
+                {
+                  label: t('Completed', 'முடிந்தவை'),
+                  val: String(profileDetail.stats.completed_classes_count ?? profileDetail.stats.classes_conducted_count),
+                  bg: '#D1FAE5',
+                  border: '#6EE7B7',
+                },
+                {
+                  label: t('Cancelled', 'ரத்து'),
+                  val: String(profileDetail.stats.cancelled_classes_count ?? 0),
+                  bg: '#FFE4E6',
+                  border: '#FDA4AF',
+                },
+                {
+                  label: t('Assigned Students', 'மாணவர்கள்'),
+                  val: String(profileDetail.stats.total_students_count),
+                  bg: '#F3E8FF',
+                  border: '#D8B4FE',
                 },
               ].map((st) => (
                 <View
@@ -1837,19 +1854,65 @@ export function DinoAdminTeachersPanel({
                   ))
                 )
               ) : profileTab === 'assigned' && profileDetail.assigned_classes.length > 0 ? (
-                profileDetail.assigned_classes.map((cls) => (
-                  <View key={cls.id} style={styles.auditRow}>
-                    <Text style={styles.auditBadge}>{cls.class_label}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.auditDetail}>
-                        {cls.subject} — {cls.topic || cls.title}
+                <View style={{ gap: 10 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: '#064E3B' }}>
+                      📚 {t('Assigned Classes', 'ஒதுக்கப்பட்ட வகுப்புகள்')} ({profileDetail.assigned_classes.length})
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        setAssignModalMode('create');
+                        setAssignModalClass(null);
+                        setAssignModalOpen(true);
+                      }}
+                      style={styles.solidGreenBtnSmall}
+                    >
+                      <Text style={styles.solidGreenBtnSmallTxt}>
+                        + {t('Assign New Class', 'புதிய வகுப்பு ஒதுக்கு')}
                       </Text>
-                      <Text style={styles.auditMeta}>
-                        {cls.status} • {cls.student_count} Students
-                      </Text>
-                    </View>
+                    </Pressable>
                   </View>
-                ))
+                  {profileDetail.assigned_classes.map((cls) => {
+                    const locked = ['completed', 'ended', 'cancelled'].includes((cls.status || '').toLowerCase());
+                    return (
+                      <View key={cls.id} style={styles.auditRow}>
+                        <Text style={styles.auditBadge}>{cls.class_label}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.auditDetail}>
+                            {cls.subject} — {cls.chapter ? `${cls.chapter}: ` : ''}{cls.topic || cls.title}
+                          </Text>
+                          <Text style={styles.auditMeta}>
+                            {cls.display_status || cls.status} {!cls.is_published ? `(${t('Draft', 'வரைவு')})` : ''} • {cls.scheduled_date_ist || '—'} {cls.start_time_ist ? `${cls.start_time_ist}–${cls.end_time_ist || ''}` : ''} • {cls.duration_minutes || 45}m • {cls.board}
+                          </Text>
+                        </View>
+                        {!locked ? (
+                          <View style={{ flexDirection: 'row', gap: 6 }}>
+                            <Pressable
+                              onPress={() => {
+                                setAssignModalMode('edit');
+                                setAssignModalClass(cls);
+                                setAssignModalOpen(true);
+                              }}
+                              style={styles.outlineGreenBtn}
+                            >
+                              <Text style={styles.outlineGreenBtnTxt}>✏️</Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => {
+                                setAssignModalMode('reschedule');
+                                setAssignModalClass(cls);
+                                setAssignModalOpen(true);
+                              }}
+                              style={styles.outlineBlueBtn}
+                            >
+                              <Text style={styles.outlineBlueBtnTxt}>🔄</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
               ) : (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyIcon}>📋</Text>
@@ -1993,6 +2056,27 @@ export function DinoAdminTeachersPanel({
           </View>
         </View>
       </Modal>
+
+      <DinoAdminAssignClassModal
+        visible={assignModalOpen}
+        mode={assignModalMode}
+        apiUrl={apiUrl}
+        authToken={authToken}
+        teachers={profileDetail?.teacher ? [profileDetail.teacher] : []}
+        lockedTeacher={profileDetail?.teacher ?? null}
+        initialClass={assignModalClass}
+        availableSubjects={listData?.available_subjects}
+        availableBoards={listData?.available_boards}
+        onClose={() => setAssignModalOpen(false)}
+        onSessionExpired={onSessionExpired}
+        onSuccess={(_saved, msg) => {
+          setAssignModalOpen(false);
+          setBannerSuccess(msg);
+          if (profileDetail?.teacher?.id) {
+            void openTeacherProfile(profileDetail.teacher.id);
+          }
+        }}
+      />
     </View>
   );
 }
