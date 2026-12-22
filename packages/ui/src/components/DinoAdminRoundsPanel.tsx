@@ -53,7 +53,7 @@ interface AdminRoundItem {
 }
 
 const LEARNING_MODULES = [
-  { key: 'ai_tutor', label: '🤖 AI Tutor' },
+  { key: 'ai_tutor', label: '🎓 English Tutor' },
   { key: 'speaking', label: '🎤 Speaking' },
   { key: 'pronunciation', label: '🗣️ Pronunciation' },
   { key: 'listening', label: '🎧 Listening' },

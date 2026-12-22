@@ -13,7 +13,7 @@ import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, radii } from '../theme/tokens';
 import { DinoButton } from './DinoButton';
-import { formatRoundCardText } from './DinoModuleRoundSelector';
+import { DinoModuleRoundSelector, formatRoundCardText } from './DinoModuleRoundSelector';
 import { DinoRoundCompletionCard } from './DinoRoundCompletionCard';
 import { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
@@ -382,70 +382,19 @@ export function DinoThreeColPracticeShell({
         ) : null}
 
         {mobileStep === 'rounds' ? (
-          /* MOBILE SCREEN 1: ROUND SELECTION ONLY */
-          <View style={styles.selectRoundCard}>
-            <View style={styles.selectRoundHead}>
-              <Text style={styles.selectRoundTitle}>
-                🎯 {t('Select a Round', 'சுற்றைத் தேர்ந்தெடுக்கவும்')}
-              </Text>
-              <Pressable accessibilityRole="button" onPress={() => setAllRoundsOpen(true)}>
-                <Text style={styles.viewAllLink}>
-                  {t(`View All Rounds (${rounds.length})`, `அனைத்து சுற்றுகள் (${rounds.length})`)} ›
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.roundRowsList}>
-              {visibleRounds.map((r) => {
-                const isActive = activeRound?.round_number === r.round_number;
-                const isDone = r.status === 'completed';
-                const isLocked = r.status === 'locked';
-                return (
-                  <Pressable
-                    key={r.id}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      onSelectRound(r);
-                      if (r.status !== 'locked') {
-                        setMobileStep('activity');
-                      }
-                    }}
-                    style={({ pressed }) => [
-                      styles.roundPillRow,
-                      isDone && !isActive && styles.roundPillDone,
-                      isActive && styles.roundPillActive,
-                      isLocked && styles.roundPillLocked,
-                      pressed && styles.pressedBtn,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.roundPlayBadge,
-                        isDone && styles.roundPlayDone,
-                        isActive && styles.roundPlayCurrent,
-                        isLocked && styles.roundPlayLocked,
-                      ]}
-                    >
-                      <Text style={styles.roundPlayTxt}>{isLocked ? '🔒' : '▶'}</Text>
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.roundRowLabel,
-                        isActive && styles.roundRowLabelActive,
-                        isLocked && styles.roundRowLabelLocked,
-                      ]}
-                    >
-                      {cleanRoundLabel(r.title)}
-                    </Text>
-                    <Text style={styles.roundRightIcon}>
-                      {isDone ? '✅' : isLocked ? '🔒' : '▶'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          /* MOBILE SCREEN 1: UNIFIED ROUND SELECTION MATCHING PRONUNCIATION PRACTICE */
+          <DinoModuleRoundSelector
+            moduleTitleEn={moduleTitleEn}
+            moduleTitleTa={moduleTitleTa}
+            rounds={rounds}
+            activeRoundNumber={activeRound?.round_number ?? null}
+            onSelectRound={(r) => {
+              onSelectRound(r);
+              if (r.status !== 'locked') {
+                setMobileStep('activity');
+              }
+            }}
+          />
         ) : (
           /* MOBILE SCREEN 2: ACTIVE LEARNING ACTIVITY ONLY (Reference-Matched Compact Layout) */
           <View style={styles.mobileActivityCard}>
@@ -639,66 +588,16 @@ export function DinoThreeColPracticeShell({
 
       {/* Main 3-Column Learning Workspace matching Reference Images */}
       <View style={[styles.workspaceGrid, !isDesktop && styles.workspaceStack]}>
-        {/* LEFT COLUMN: SELECT A ROUND + STATIC MASCOT */}
+        {/* LEFT COLUMN: UNIFIED ROUND SELECTOR MATCHING PRONUNCIATION PRACTICE */}
         <View style={[styles.leftColumn, !isDesktop && styles.fullWidthCol]}>
-          <View style={styles.selectRoundCard}>
-            <View style={styles.selectRoundHead}>
-              <Text style={styles.selectRoundTitle}>
-                🎯 {t('Select a Round', 'சுற்றைத் தேர்ந்தெடுக்கவும்')}
-              </Text>
-              <Pressable accessibilityRole="button" onPress={() => setAllRoundsOpen(true)}>
-                <Text style={styles.viewAllLink}>
-                  {t(`View All Rounds (${rounds.length})`, `அனைத்து சுற்றுகள் (${rounds.length})`)} ›
-                </Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.roundRowsList}>
-              {visibleRounds.map((r) => {
-                const isActive = activeRound?.round_number === r.round_number;
-                const isDone = r.status === 'completed';
-                const isLocked = r.status === 'locked';
-                return (
-                  <Pressable
-                    key={r.id}
-                    accessibilityRole="button"
-                    onPress={() => onSelectRound(r)}
-                    style={({ pressed }) => [
-                      styles.roundPillRow,
-                      isDone && !isActive && styles.roundPillDone,
-                      isActive && styles.roundPillActive,
-                      isLocked && styles.roundPillLocked,
-                      pressed && styles.pressedBtn,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.roundPlayBadge,
-                        isDone && styles.roundPlayDone,
-                        isActive && styles.roundPlayCurrent,
-                        isLocked && styles.roundPlayLocked,
-                      ]}
-                    >
-                      <Text style={styles.roundPlayTxt}>{isLocked ? '🔒' : '▶'}</Text>
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.roundRowLabel,
-                        isActive && styles.roundRowLabelActive,
-                        isLocked && styles.roundRowLabelLocked,
-                      ]}
-                    >
-                      {cleanRoundLabel(r.title)}
-                    </Text>
-                    <Text style={styles.roundRightIcon}>
-                      {isDone ? '✅' : isLocked ? '🔒' : ''}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          <DinoModuleRoundSelector
+            moduleTitleEn={moduleTitleEn}
+            moduleTitleTa={moduleTitleTa}
+            rounds={rounds}
+            activeRoundNumber={activeRound?.round_number ?? null}
+            onSelectRound={onSelectRound}
+            compactLimit={6}
+          />
 
           {isDesktop ? (
             <View style={styles.mascotCornerBox}>

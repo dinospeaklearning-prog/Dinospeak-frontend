@@ -20,6 +20,7 @@ import {
 } from '../utils/speechSupport';
 import { DinoButton } from './DinoButton';
 import { DinoCircularProgressRing } from './DinoCircularProgressRing';
+import { DinoModuleRoundSelector } from './DinoModuleRoundSelector';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
 
 export interface StudentModuleRoundItem {
@@ -119,6 +120,8 @@ export function DinoModuleRoundsRunner({
   const [questionChecks, setQuestionChecks] = useState<Record<number, QuestionFeedbackState>>({});
   const [selectedIndices, setSelectedIndices] = useState<Record<number, number>>({});
   const [wordInputs, setWordInputs] = useState<Record<number, string>>({});
+  const [pickedTileIdsByQ, setPickedTileIdsByQ] = useState<Record<number, number[]>>({});
+  const [showKeyboardByQ, setShowKeyboardByQ] = useState<Record<number, boolean>>({});
   const [spokenText, setSpokenText] = useState('');
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -221,6 +224,8 @@ export function DinoModuleRoundsRunner({
     setQuestionChecks({});
     setSelectedIndices({});
     setWordInputs({});
+    setPickedTileIdsByQ({});
+    setShowKeyboardByQ({});
     setShowHint(false);
     setSpokenText('');
     setMicNotice(null);
@@ -623,6 +628,16 @@ export function DinoModuleRoundsRunner({
       delete n[safeIdx];
       return n;
     });
+    setPickedTileIdsByQ((p) => {
+      const n = { ...p };
+      delete n[safeIdx];
+      return n;
+    });
+    setShowKeyboardByQ((p) => {
+      const n = { ...p };
+      delete n[safeIdx];
+      return n;
+    });
     setQuestionChecks((p) => {
       const n = { ...p };
       delete n[safeIdx];
@@ -662,6 +677,160 @@ export function DinoModuleRoundsRunner({
       ? selectedIndices[safeIdx] !== undefined
       : (wordInputs[safeIdx] ?? '').trim().length > 0
     : true;
+
+  function renderTilePuzzlePrompt(item: any, locked: boolean) {
+    const isWordScramble = moduleKey === 'word_games';
+    const rawTokens: string[] = isWordScramble
+      ? String(item.scrambled || '')
+          .replace(/\s+/g, '')
+          .split('')
+          .filter(Boolean)
+      : Array.isArray(item.shuffled_tokens)
+        ? (item.shuffled_tokens as string[])
+        : String(item.correct_sentence || '').split(/\s+/).filter(Boolean);
+
+    const pickedIndices = pickedTileIdsByQ[safeIdx] ?? [];
+    const currentAnswer = wordInputs[safeIdx] ?? '';
+    const keyboardOpen = Boolean(showKeyboardByQ[safeIdx]);
+
+    const applyPicked = (nextIndices: number[]) => {
+      setError(null);
+      setPickedTileIdsByQ((prev) => ({ ...prev, [safeIdx]: nextIndices }));
+      const joined = isWordScramble
+        ? nextIndices.map((idx) => rawTokens[idx] ?? '').join('')
+        : nextIndices.map((idx) => rawTokens[idx] ?? '').join(' ');
+      setWordInputs((prev) => ({ ...prev, [safeIdx]: joined }));
+    };
+
+    const handlePickTile = (tileIdx: number) => {
+      if (locked || pickedIndices.includes(tileIdx)) return;
+      applyPicked([...pickedIndices, tileIdx]);
+    };
+
+    const handleRemoveSlot = (slotPos: number) => {
+      if (locked) return;
+      const next = pickedIndices.filter((_, pos) => pos !== slotPos);
+      applyPicked(next);
+    };
+
+    const wordIcon = (() => {
+      const tgt = String(item.word || item.answer || item.correct_sentence || '').toLowerCase();
+      if (/apple|fruit|mango|eat|food/.test(tgt)) return '🍎';
+      if (/cat|dog|lion|bird|animal|frog/.test(tgt)) return '🐾';
+      if (/book|read|school|teacher|study/.test(tgt)) return '📖';
+      if (/sun|star|rain|tree|river|nature/.test(tgt)) return '🌿';
+      if (/bus|train|bicycle|travel/.test(tgt)) return '🚆';
+      return isWordScramble ? '🔤' : '🧩';
+    })();
+
+    return (
+      <View style={styles.questionPromptBox}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={styles.questionPromptText}>
+            {wordIcon}{' '}
+            {isWordScramble
+              ? t('Tap letters to spell the word!', 'எழுத்துகளைத் தட்டி சொல்லை உருவாக்கு!')
+              : t('Tap words in order to build the sentence!', 'சொற்களைத் தட்டி வாக்கியத்தை உருவாக்கு!')}
+          </Text>
+        </View>
+
+        {item.hint ? <Text style={styles.hintTxt}>💡 {String(item.hint)}</Text> : null}
+
+        {/* Answer Tray (Tapped Tiles) */}
+        <View style={styles.tileAnswerTray}>
+          {pickedIndices.length > 0 ? (
+            pickedIndices.map((tileIdx, slotPos) => (
+              <Pressable
+                key={`slot-${slotPos}-${tileIdx}`}
+                disabled={locked}
+                onPress={() => handleRemoveSlot(slotPos)}
+                style={({ pressed }) => [
+                  styles.tilePlacedChip,
+                  locked && { opacity: 0.85 },
+                  pressed && !locked && styles.btnPressed,
+                ]}
+              >
+                <Text style={styles.tilePlacedTxt}>{rawTokens[tileIdx]}</Text>
+                {!locked ? <Text style={styles.tileRemoveX}>×</Text> : null}
+              </Pressable>
+            ))
+          ) : (
+            <Text style={styles.tileTrayPlaceholder}>
+              {currentAnswer
+                ? currentAnswer
+                : isWordScramble
+                  ? t('Tap letters below...', 'கீழே உள்ள எழுத்துகளைத் தட்டவும்...')
+                  : t('Tap words below in order...', 'சொற்களை வரிசையாகத் தட்டவும்...')}
+            </Text>
+          )}
+        </View>
+
+        {/* Available Shuffled Tiles */}
+        <View style={styles.tilePoolWrap}>
+          {rawTokens.map((tok, tileIdx) => {
+            const used = pickedIndices.includes(tileIdx);
+            return (
+              <Pressable
+                key={`pool-${tileIdx}`}
+                disabled={locked || used}
+                onPress={() => handlePickTile(tileIdx)}
+                style={({ pressed }) => [
+                  isWordScramble ? styles.letterTileBtn : styles.wordTileBtn,
+                  used && styles.tileBtnUsed,
+                  pressed && !used && !locked && styles.btnPressed,
+                ]}
+              >
+                <Text style={[styles.tileBtnTxt, used && styles.tileBtnTxtUsed]}>{tok}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          {!locked && pickedIndices.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => applyPicked([])}
+              style={styles.tileClearBtn}
+            >
+              <Text style={styles.tileClearTxt}>↺ {t('Clear Tiles', 'அழி')}</Text>
+            </Pressable>
+          ) : (
+            <View />
+          )}
+
+          {!locked ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowKeyboardByQ((p) => ({ ...p, [safeIdx]: !p[safeIdx] }))}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#475569', textDecorationLine: 'underline' }}>
+                ⌨️ {keyboardOpen ? t('Hide Keyboard', 'மறை') : t('Type instead', 'தட்டச்சு செய்')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {keyboardOpen ? (
+          <TextInput
+            style={styles.textAnsInput}
+            editable={!locked}
+            value={currentAnswer}
+            onChangeText={(val) => {
+              setError(null);
+              setPickedTileIdsByQ((prev) => ({ ...prev, [safeIdx]: [] }));
+              setWordInputs((prev) => ({ ...prev, [safeIdx]: val }));
+            }}
+            placeholder={
+              isWordScramble
+                ? t('Type the word...', 'சொல்லை உள்ளிடவும்...')
+                : t('Type the sentence...', 'வாக்கியத்தை உள்ளிடவும்...')
+            }
+          />
+        ) : null}
+      </View>
+    );
+  }
 
   function renderCompactAudioBar() {
     if (!passage) return null;
@@ -810,54 +979,16 @@ export function DinoModuleRoundsRunner({
         ) : null}
 
         {mobileStep === 'rounds' ? (
-          <View style={styles.roundsRailCardCompact}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={styles.railHeader}>🎯 {t('Select a Round', 'சுற்றைத் தேர்ந்தெடுக்கவும்')}</Text>
-              <Pressable onPress={() => setAllRoundsOpen(true)}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#15803D' }}>
-                  {t('View All ›', 'அனைத்தும் ›')}
-                </Text>
-              </Pressable>
-            </View>
-            <View style={styles.railList}>
-              {railRounds.map((r) => {
-                const isCurrent = currentRoundObj?.round_number === r.round_number;
-                const isDone = r.status === 'completed';
-                const isLocked = r.status === 'locked';
-                return (
-                  <Pressable
-                    key={r.id}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      openRound(r);
-                      if (r.status !== 'locked') setMobileStep('activity');
-                    }}
-                    style={({ pressed }) => [
-                      styles.railBtn,
-                      isDone && !isCurrent && styles.railBtnDone,
-                      isCurrent && styles.railBtnActive,
-                      isLocked && styles.railBtnLocked,
-                      pressed && styles.btnPressed,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.railBtnText,
-                        isDone && !isCurrent && styles.railBtnDoneText,
-                        isCurrent && styles.railBtnActiveText,
-                        isLocked && styles.railBtnLockedText,
-                      ]}
-                    >
-                      {t(`Round ${r.round_number}`, `சுற்று ${r.round_number}`)}
-                    </Text>
-                    <Text style={styles.railStatusIcon}>
-                      {isDone ? '✓' : isLocked ? '🔒' : '▶'}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          <DinoModuleRoundSelector
+            moduleTitleEn={moduleTitle}
+            moduleTitleTa={moduleTamilTitle || moduleTitle}
+            rounds={rounds}
+            activeRoundNumber={currentRoundObj?.round_number ?? null}
+            onSelectRound={(r) => {
+              openRound(r);
+              if (r.status !== 'locked') setMobileStep('activity');
+            }}
+          />
         ) : currentRoundObj ? (
           <View style={styles.centerStageCard}>
             {/* Top Round + Q Counter + Validated Progress Bar */}
@@ -938,27 +1069,7 @@ export function DinoModuleRoundsRunner({
                     </View>
                   </>
                 ) : (
-                  <View style={styles.questionPromptBox}>
-                    <Text style={styles.questionPromptText}>
-                      {moduleKey === 'word_games'
-                        ? `${t('Unscramble the Word:', 'சொல்லைச் சீராக்குக:')} ${currentItem.scrambled}`
-                        : `${t('Arrange Words:', 'சொற்களை வரிசைப்படுத்து:')} ${(currentItem.shuffled_tokens || []).join('  /  ')}`}
-                    </Text>
-                    <TextInput
-                      style={styles.textAnsInput}
-                      editable={!currentCheck}
-                      value={wordInputs[safeIdx] ?? ''}
-                      onChangeText={(val) => {
-                        setError(null);
-                        setWordInputs((prev) => ({ ...prev, [safeIdx]: val }));
-                      }}
-                      placeholder={
-                        moduleKey === 'word_games'
-                          ? t('Type the unscrambled word...', 'சரியான சொல்லை உள்ளிடவும்...')
-                          : t('Type the ordered sentence...', 'முழு வாக்கியத்தை உள்ளிடவும்...')
-                      }
-                    />
-                  </View>
+                  renderTilePuzzlePrompt(currentItem, Boolean(currentCheck))
                 )}
 
                 {/* Full-Width Hint Accordion matching Reference Image 4 */}
@@ -1163,57 +1274,16 @@ export function DinoModuleRoundsRunner({
       ) : null}
 
       <View style={[styles.threeColRow, !isDesktop && styles.threeColStack]}>
-        {/* COLUMN 1: LEFT LEARNING ROUNDS RAIL */}
-        <View style={[styles.roundsRailCard, !isDesktop && styles.roundsRailCompact]}>
-          <Text style={styles.railHeader}>
-            🎯 {t('Learning Rounds', 'கற்றல் சுற்றுகள்')}
-          </Text>
-
-          <View style={styles.railList}>
-            {railRounds.map((r) => {
-              const isCurrent = currentRoundObj?.round_number === r.round_number;
-              const isDone = r.status === 'completed';
-              const isLocked = r.status === 'locked';
-              return (
-                <Pressable
-                  key={r.id}
-                  accessibilityRole="button"
-                  onPress={() => openRound(r)}
-                  style={({ pressed }) => [
-                    styles.railBtn,
-                    isDone && !isCurrent && styles.railBtnDone,
-                    isCurrent && styles.railBtnActive,
-                    isLocked && styles.railBtnLocked,
-                    pressed && styles.btnPressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.railBtnText,
-                      isDone && !isCurrent && styles.railBtnDoneText,
-                      isCurrent && styles.railBtnActiveText,
-                      isLocked && styles.railBtnLockedText,
-                    ]}
-                  >
-                    {t(`Round ${r.round_number}`, `சுற்று ${r.round_number}`)}
-                  </Text>
-                  <Text style={styles.railStatusIcon}>
-                    {isDone ? '✓' : isLocked ? '🔒' : '▶'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setAllRoundsOpen(true)}
-            style={({ pressed }) => [styles.allRoundsBtn, pressed && styles.btnPressed]}
-          >
-            <Text style={styles.allRoundsBtnTxt}>
-              📋 {t(`All Rounds (${rounds.length})`, `அனைத்து சுற்றுகள் (${rounds.length})`)}
-            </Text>
-          </Pressable>
+        {/* COLUMN 1: LEFT LEARNING ROUNDS SELECTOR (MATCHING PRONUNCIATION PRACTICE) */}
+        <View style={{ width: isDesktop ? 260 : '100%' }}>
+          <DinoModuleRoundSelector
+            moduleTitleEn={moduleTitle}
+            moduleTitleTa={moduleTamilTitle || moduleTitle}
+            rounds={rounds}
+            activeRoundNumber={currentRoundObj?.round_number ?? null}
+            onSelectRound={openRound}
+            compactLimit={6}
+          />
         </View>
 
         {/* COLUMN 2: CENTER SINGLE-QUESTION GAME STAGE */}
@@ -1341,29 +1411,7 @@ export function DinoModuleRoundsRunner({
                       </View>
                     </>
                   ) : (
-                    /* Word Scramble / Sentence Arrangement Single Question */
-                    <View style={styles.questionPromptBox}>
-                      <Text style={styles.questionPromptText}>
-                        {moduleKey === 'word_games'
-                          ? `${t('Unscramble the Word:', 'சொல்லைச் சீராக்குக:')} ${currentItem.scrambled}`
-                          : `${t('Arrange Words:', 'சொற்களை வரிசைப்படுத்து:')} ${(currentItem.shuffled_tokens || []).join('  /  ')}`}
-                      </Text>
-                      <Text style={styles.hintTxt}>💡 {currentItem.hint}</Text>
-                      <TextInput
-                        style={styles.textAnsInput}
-                        editable={!currentCheck}
-                        value={wordInputs[safeIdx] ?? ''}
-                        onChangeText={(val) => {
-                          setError(null);
-                          setWordInputs((prev) => ({ ...prev, [safeIdx]: val }));
-                        }}
-                        placeholder={
-                          moduleKey === 'word_games'
-                            ? t('Type the unscrambled word...', 'சரியான சொல்லை உள்ளிடவும்...')
-                            : t('Type the ordered sentence...', 'முழு வாக்கியத்தை உள்ளிடவும்...')
-                        }
-                      />
-                    </View>
+                    renderTilePuzzlePrompt(currentItem, Boolean(currentCheck))
                   )}
 
                   {/* Per-Question Feedback Banner matching Image 2 */}
@@ -1747,6 +1795,67 @@ const styles = StyleSheet.create({
   },
   questionPromptText: { fontSize: 16, fontWeight: '800', color: '#0F172A', lineHeight: 23 },
   hintTxt: { fontSize: 12.5, color: '#475569', fontWeight: '600' },
+  tileAnswerTray: {
+    minHeight: 54,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: '#86EFAC',
+    borderRadius: 14,
+    padding: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  tileTrayPlaceholder: { fontSize: 13.5, color: '#94A3B8', fontWeight: '700' },
+  tilePlacedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#16A34A',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  tilePlacedTxt: { fontSize: 15, fontWeight: '900', color: '#FFFFFF' },
+  tileRemoveX: { fontSize: 14, fontWeight: '900', color: '#DCFCE7' },
+  tilePoolWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  letterTileBtn: {
+    minWidth: 42,
+    height: 44,
+    paddingHorizontal: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#F59E0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...cardShadow,
+  },
+  wordTileBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#3B82F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...cardShadow,
+  },
+  tileBtnUsed: { opacity: 0.35, borderColor: '#CBD5E1', backgroundColor: '#F1F5F9' },
+  tileBtnTxt: { fontSize: 15, fontWeight: '900', color: '#0F172A' },
+  tileBtnTxtUsed: { color: '#94A3B8' },
+  tileClearBtn: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  tileClearTxt: { fontSize: 12, fontWeight: '800', color: '#DC2626' },
 
   optionsGrid: {
     flexDirection: 'row',

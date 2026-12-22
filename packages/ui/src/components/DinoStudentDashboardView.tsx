@@ -101,7 +101,8 @@ const LEARNING_DROPDOWN_ITEMS: {
   title: string;
   tamil_title: string;
 }[] = [
-  { module_key: 'ai_tutor', icon: '🤖', title: 'AI English Tutor', tamil_title: 'AI ஆங்கில ஆசிரியர்' },
+  { module_key: 'ai_tutor', icon: '🎓', title: 'English Tutor', tamil_title: 'ஆங்கில ஆசிரியர்' },
+  { module_key: 'speak_with_dino', icon: '💬', title: 'Speak with Dino', tamil_title: 'டைனோவுடன் பேசுங்கள்' },
   { module_key: 'speaking', icon: '🎙️', title: 'Speaking Practice', tamil_title: 'பேச்சுப் பயிற்சி' },
   { module_key: 'pronunciation', icon: '🗣️', title: 'Pronunciation Practice', tamil_title: 'உச்சரிப்புப் பயிற்சி' },
   { module_key: 'listening', icon: '🎧', title: 'Listening Exercises', tamil_title: 'கேட்டல் பயிற்சிகள்' },
@@ -164,7 +165,6 @@ export function DinoStudentDashboardView({
 
   const [activeView, setActiveView] = useState<DashboardSubView>('dashboard');
   const [activeModule, setActiveModule] = useState<ActiveModuleSpec | null>(null);
-  const [tutorMode, setTutorMode] = useState<'chat' | 'rounds'>('rounds');
 
   const [refreshing, setRefreshing] = useState(false);
   const [canvasScrollLock, setCanvasScrollLock] = useState(false);
@@ -310,9 +310,6 @@ export function DinoStudentDashboardView({
 
   function openStandaloneModule(spec: ActiveModuleSpec) {
     setActiveModule(spec);
-    if (spec.module_key === 'ai_tutor') {
-      setTutorMode('rounds');
-    }
     if (LEARNING_DROPDOWN_ITEMS.some((it) => it.module_key === spec.module_key)) {
       setLearningDropdownOpen(true);
     }
@@ -324,9 +321,9 @@ export function DinoStudentDashboardView({
     if (!modulesOverview) {
       openStandaloneModule({
         module_key: 'ai_tutor',
-        title: 'AI English Tutor',
-        tamil_title: 'AI ஆங்கில ஆசிரியர்',
-        emoji: '🤖',
+        title: 'English Tutor',
+        tamil_title: 'ஆங்கில ஆசிரியர்',
+        emoji: '🎓',
         round_number: 1,
       });
       return;
@@ -382,19 +379,36 @@ export function DinoStudentDashboardView({
   const dashboardCards = [
     {
       id: 'ai_tutor',
-      icon: '🤖',
+      icon: '🎓',
       art: DINO_CARD_ART.aiTutor,
-      title: t('AI English Tutor', 'AI ஆங்கில ஆசிரியர்'),
-      sub: t('Chat & Learn', 'உரையாடல் & கற்றல்'),
+      title: t('English Tutor', 'ஆங்கில ஆசிரியர்'),
+      sub: t('Guided Lessons', 'வழிகாட்டு பாடங்கள்'),
       bg: '#EDE9FE',
       border: '#C4B5FD',
       iconBg: '#DDD6FE',
       onPress: () =>
         openStandaloneModule({
           module_key: 'ai_tutor',
-          title: 'AI English Tutor',
-          tamil_title: 'AI ஆங்கில ஆசிரியர்',
-          emoji: '🤖',
+          title: 'English Tutor',
+          tamil_title: 'ஆங்கில ஆசிரியர்',
+          emoji: '🎓',
+        }),
+    },
+    {
+      id: 'speak_with_dino',
+      icon: '💬',
+      art: DINO_CARD_ART.speaking,
+      title: t('Speak with Dino', 'டைனோவுடன் பேசு'),
+      sub: t('Friendly Chat', 'நட்பு உரையாடல்'),
+      bg: '#E0F2FE',
+      border: '#7DD3FC',
+      iconBg: '#BAE6FD',
+      onPress: () =>
+        openStandaloneModule({
+          module_key: 'speak_with_dino',
+          title: 'Speak with Dino',
+          tamil_title: 'டைனோவுடன் பேசுங்கள்',
+          emoji: '💬',
         }),
     },
     {
@@ -1994,109 +2008,21 @@ export function DinoStudentDashboardView({
               {activeView === 'module' && activeModule ? (
                 <View style={styles.viewStack}>
                   {activeModule.module_key === 'ai_tutor' ? (
-                    <View style={styles.tutorSwitchCard}>
-                      {/* Reference Image 2 Top AI Tutor Hero + 2 Pastel Option Cards */}
-                      <View
-                        style={[
-                          styles.tutorHeroStage,
-                          width < 700 && styles.tutorHeroStageCol,
-                        ]}
-                      >
-                        <View style={styles.tutorMascotCol}>
-                          <TalkingDinoAvatar
-                            size={width < 520 ? 'md' : 'lg'}
-                            apiUrl={apiUrl}
-                            accessories={student.equippedAccessories ?? []}
-                            showControls={false}
-                            showSpeechBubble={false}
-                          />
-                        </View>
-
-                        <View style={styles.tutorRightHeroCol}>
-                          <View style={styles.tutorTitleBanner}>
-                            <Text style={styles.tutorHeaderTitle}>
-                              🤖 {t('AI English Tutor', 'AI ஆங்கில ஆசிரியர்')}
-                            </Text>
-                            <Text style={styles.tutorTagSub}>
-                              {t(
-                                'Learn English with AI • Practice • Improve • Grow ✨',
-                                'AI உடன் கற்க • பயிற்சி • மேம்படு • வளர் ✨'
-                              )}
-                            </Text>
-                          </View>
-
-                          <View style={[styles.tutorChoiceRow, width < 600 && styles.tutorChoiceCol]}>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => setTutorMode('chat')}
-                              style={({ pressed }) => [
-                                styles.tutorChoiceCard,
-                                styles.tutorChoicePurple,
-                                tutorMode === 'chat' && styles.tutorChoiceActive,
-                                pressed && styles.cardPressed,
-                              ]}
-                            >
-                              <View style={[styles.tutorChoiceIconCircle, { backgroundColor: '#A855F7' }]}>
-                                <Text style={styles.tutorChoiceEmoji}>💬</Text>
-                              </View>
-                              <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={styles.tutorChoiceHeading}>
-                                  {t('AI Conversation', 'AI உரையாடல்')}
-                                </Text>
-                                <Text style={styles.tutorChoiceSub}>
-                                  {t(
-                                    'Chat with AI, ask doubts, learn and improve',
-                                    'AI-வுடன் பேசி சந்தேகங்களைத் தீர்க்கவும்'
-                                  )}
-                                </Text>
-                              </View>
-                            </Pressable>
-
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => setTutorMode('rounds')}
-                              style={({ pressed }) => [
-                                styles.tutorChoiceCard,
-                                styles.tutorChoiceAmber,
-                                tutorMode === 'rounds' && styles.tutorChoiceActiveAmber,
-                                pressed && styles.cardPressed,
-                              ]}
-                            >
-                              <View style={[styles.tutorChoiceIconCircle, { backgroundColor: '#6D28D9' }]}>
-                                <Text style={styles.tutorChoiceEmoji}>🎓</Text>
-                              </View>
-                              <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={styles.tutorChoiceHeading}>
-                                  {t('Learning Rounds', 'கற்றல் சுற்றுகள்')}
-                                </Text>
-                                <Text style={styles.tutorChoiceSub}>
-                                  {t(
-                                    'Practice with curated English rounds',
-                                    'வழிகாட்டப்பட்ட சுற்றுகளில் பயிற்சி செய்யவும்'
-                                  )}
-                                </Text>
-                              </View>
-                            </Pressable>
-                          </View>
-                        </View>
-                      </View>
-
-                      {tutorMode === 'chat' ? (
-                        <DinoAiTutorChatPanel apiUrl={apiUrl} />
-                      ) : (
-                        <DinoModuleRoundsRunner
-                          apiUrl={apiUrl}
-                          moduleKey="ai_tutor"
-                          moduleTitle="AI English Tutor"
-                          moduleTamilTitle="AI ஆங்கில ஆசிரியர்"
-                          moduleEmoji="🤖"
-                          studentFirstName={firstName}
-                          initialRoundNumber={activeModule.round_number}
-                          equippedAccessories={student.equippedAccessories ?? []}
-                          onProgressUpdated={() => void loadModulesOverview()}
-                          onBackToDashboard={() => setActiveView('dashboard')}
-                        />
-                      )}
+                    <DinoModuleRoundsRunner
+                      apiUrl={apiUrl}
+                      moduleKey="ai_tutor"
+                      moduleTitle="English Tutor"
+                      moduleTamilTitle="ஆங்கில ஆசிரியர்"
+                      moduleEmoji="🎓"
+                      studentFirstName={firstName}
+                      initialRoundNumber={activeModule.round_number}
+                      equippedAccessories={student.equippedAccessories ?? []}
+                      onProgressUpdated={() => void loadModulesOverview()}
+                      onBackToDashboard={() => setActiveView('dashboard')}
+                    />
+                  ) : activeModule.module_key === 'speak_with_dino' ? (
+                    <View style={{ gap: 12 }}>
+                      <DinoAiTutorChatPanel apiUrl={apiUrl} />
                     </View>
                   ) : activeModule.module_key === 'speaking' ? (
                     <DinoSpeakingPracticeModule

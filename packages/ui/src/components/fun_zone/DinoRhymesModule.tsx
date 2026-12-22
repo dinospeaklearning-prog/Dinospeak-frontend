@@ -14,6 +14,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
+import { speakText, stopSpeaking } from '../../utils/speechSupport';
 import { getRhymeStageUri } from './FunZoneArtAssets';
 import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 
@@ -96,8 +97,11 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const stageHostRef = useRef<any>(null);
   const bounceAnim = useRef(new Animated.Value(0)).current;
   const recordedFinishRef = useRef<Set<number>>(new Set());
+  const spokenLineIdxRef = useRef<number>(-1);
 
   const stopAudio = useCallback(() => {
+    stopSpeaking();
+    spokenLineIdxRef.current = -1;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
@@ -387,6 +391,23 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
     return currentSec > 0 ? lines.length - 1 : 0;
   }, [activeRhyme, currentSec]);
 
+  useEffect(() => {
+    if (!isPlaying || hasPlayableRhymeVideo || !singAlong || !activeRhyme || activeLineIdx < 0) {
+      return;
+    }
+    if (spokenLineIdxRef.current === activeLineIdx) return;
+    spokenLineIdxRef.current = activeLineIdx;
+    const lineObj = activeRhyme.lyrics_timed_json?.[activeLineIdx];
+    if (lineObj?.text?.trim()) {
+      speakText(lineObj.text.trim(), {
+        lang: activeRhyme.language === 'ta' ? 'ta' : 'en',
+        rate: 0.88,
+        speedMode: 'normal',
+        ignoreMute: true,
+      });
+    }
+  }, [isPlaying, hasPlayableRhymeVideo, singAlong, activeRhyme, activeLineIdx]);
+
   return (
     <View style={styles.root}>
       {/* COMPACT WOODEN HEADER MATCHING REFERENCE IMAGE 4 */}
@@ -510,8 +531,8 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             {activeRhyme.has_vocal_track && activeRhyme.has_real_cartoon_video
               ? t('🎤 Playing cartoon video with sung vocals and synced lyrics.', '🎤 பாடகர் குரல் + கார்ட்டூன் வீடியோ மற்றும் வரிகள் ஒலிக்கின்றன.')
               : t(
-                  '⏳ Sung vocals & studio cartoon MP4 pending upload — playing instrumental melody with synced lyrics.',
-                  '⏳ பாடகர் குரல் & கார்ட்டூன் வீடியோ பதிவேற்றம் நிலுவையில் உள்ளது — இசை மெட்டும் பாடல் வரிகளும் ஒலிக்கின்றன.'
+                  '🎵 Playing cheerful melody with synchronized Read & Sing-Along lyrics.',
+                  '🎵 இனிமையான இசையுடன் ஒத்திசைந்த பாடல் வரிகள் ஒலிக்கின்றன.'
                 )}
           </Text>
         </View>

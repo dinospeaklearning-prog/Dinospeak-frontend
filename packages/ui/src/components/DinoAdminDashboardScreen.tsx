@@ -471,7 +471,6 @@ export function DinoAdminDashboardScreen({
     { id: 'dashboard', icon: '📊', label: t('Dashboard', 'டாஷ்போர்டு') },
     { id: 'students', icon: '👩‍🎓', label: t('Students', 'மாணவர்கள்') },
     { id: 'classes', icon: '🏫', label: t('Class Management', 'வகுப்பு மேலாண்மை') },
-    { id: 'materials', icon: '✨', label: t('Generate Smart Notes', 'ஸ்மார்ட் குறிப்புகள் உருவாக்கு') },
     { id: 'direct_pdf', icon: '📄', label: t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்') },
     { id: 'notes', icon: '📒', label: t('My Smart Notes', 'என் ஸ்மார்ட் குறிப்புகள்') },
     { id: 'rounds', icon: '🎯', label: t('Learning Rounds (20+)', 'கற்றல் சுற்றுகள் (20+)') },
@@ -771,33 +770,22 @@ export function DinoAdminDashboardScreen({
                   </View>
                 </ImageBackground>
 
-                {/* Protected AI Engine Status Bar (Free Tier + Local Fallback) */}
-                <DinoCard tone={effectiveAiTone} softBackground>
+                {/* Zero-Cost Local Engine Status Bar */}
+                <DinoCard tone="green" softBackground>
                   <View style={styles.cardInner}>
                     <View style={styles.cardHeadRow}>
                       <View style={styles.recentInfo}>
                         <DinoBadge
-                          label={`${effectiveAiEmoji} ${t('AI Engine Status', 'AI நிலை')}: ${effectiveAiLabel} (${effectiveAiModel})`}
-                          tone={effectiveAiTone}
+                          label={`🟢 ${t('Built-in Free Local Engine Active', 'இலவச உள்ளூர் இயந்திரம் செயல்பாட்டில்')}`}
+                          tone="green"
                         />
                         <DinoBody muted>
-                          {effectiveAiDetail ||
-                            t(
-                              'Free Tier Gemini AI runs as primary when configured, with automatic local Python fallback.',
-                              'Gemini இலவச அடுக்கு அமைக்கப்பட்டால் முதன்மை AI ஆக இயங்கும்.'
-                            )}
+                          {t(
+                            'Zero paid APIs • Keyless Vosk Speech Recognition, Rule-Based English Tutor, Speak with Dino, and Direct PDF Publishing.',
+                            'கட்டண API-கள் இல்லை • Vosk பேச்சு அங்கீகாரம், ஆங்கில ஆசிரியர், டைனோ உரையாடல் மற்றும் நேரடி PDF வெளியீடு.'
+                          )}
                         </DinoBody>
                       </View>
-                      <DinoButton
-                        label={
-                          verifyingAi
-                            ? t('Testing Free-Tier AI...', 'சோதிக்கிறது...')
-                            : t('↻ Verify Gemini Connection', '↻ Gemini இணைப்பைச் சோதி')
-                        }
-                        variant="outline"
-                        disabled={verifyingAi}
-                        onPress={() => void handleVerifyGeminiStatus()}
-                      />
                     </View>
                   </View>
                 </DinoCard>
@@ -1007,7 +995,7 @@ export function DinoAdminDashboardScreen({
                       <View style={styles.quickGrid}>
                         <Pressable
                           accessibilityRole="button"
-                          onPress={() => handleSelectNav('materials')}
+                          onPress={() => handleSelectNav('direct_pdf')}
                           style={[
                             styles.quickTile,
                             { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
@@ -1017,29 +1005,29 @@ export function DinoAdminDashboardScreen({
                             <Text style={styles.quickEmoji}>☁️</Text>
                           </View>
                           <Text style={styles.quickTitle}>
-                            {t('Upload PDF', 'PDF பதிவேற்று')}
+                            {t('Direct PDF Upload', 'நேரடி PDF பதிவேற்று')}
                           </Text>
                           <Text style={styles.quickSub}>
-                            {t('Add study material', 'பாடப் பொருள் சேர்க்க')}
+                            {t('Upload class PDF', 'வகுப்பு PDF சேர்க்க')}
                           </Text>
                         </Pressable>
 
                         <Pressable
                           accessibilityRole="button"
-                          onPress={() => handleSelectNav('notes')}
+                          onPress={() => handleSelectNav('rounds')}
                           style={[
                             styles.quickTile,
                             { backgroundColor: '#F3E8FF', borderColor: '#DDD6FE' },
                           ]}
                         >
                           <View style={[styles.quickIconCircle, { backgroundColor: '#EDE9FE' }]}>
-                            <Text style={styles.quickEmoji}>✨</Text>
+                            <Text style={styles.quickEmoji}>🎯</Text>
                           </View>
                           <Text style={styles.quickTitle}>
-                            {t('Generate Smart Notes', 'ஸ்மார்ட் குறிப்புகள்')}
+                            {t('Learning Rounds', 'கற்றல் சுற்றுகள்')}
                           </Text>
                           <Text style={styles.quickSub}>
-                            {t('Convert PDF to notes', 'PDF-ஐ குறிப்பாக்கு')}
+                            {t('Manage & publish', 'சுற்றுகளை நிர்வகி')}
                           </Text>
                         </Pressable>
 
@@ -1284,42 +1272,6 @@ export function DinoAdminDashboardScreen({
                 </DinoCard>
 
                 {/* Directory Rows / Responsive Student Cards */}
-                <DinoCard tone={effectiveAiTone} softBackground>
-                  <View style={styles.cardInner}>
-                    <View style={styles.cardHeadRow}>
-                      <DinoHeading variant="h2" color="#0F172A">
-                        ✨ {t('Hybrid AI System (Free Tier Only)', 'ஹைப்ரிட் AI அமைப்பு (இலவச அடுக்கு மட்டும்)')}
-                      </DinoHeading>
-                      <DinoButton
-                        label={
-                          verifyingAi
-                            ? t('Verifying...', 'சோதிக்கிறது...')
-                            : t('↻ Verify Gemini Connection', '↻ Gemini இணைப்பைச் சோதி')
-                        }
-                        variant="outline"
-                        disabled={verifyingAi}
-                        onPress={() => void handleVerifyGeminiStatus()}
-                      />
-                    </View>
-                    <DinoBadge
-                      label={`${effectiveAiEmoji} ${effectiveAiLabel} • Model: ${effectiveAiModel}`}
-                      tone={effectiveAiTone}
-                    />
-                    <DinoBody muted>{effectiveAiDetail}</DinoBody>
-                    <View style={styles.cliBox}>
-                      <DinoLabel color="#065F46">
-                        {t(
-                          'Configure Free-Tier Key Securely in backend/.env (Never Share in Chat or UI)',
-                          'backend/.env கோப்பில் API சாவியைப் பாதுகாப்பாக அமைக்கவும்'
-                        )}
-                      </DinoLabel>
-                      <Text style={styles.cliCode}>
-                        d:\DinoSpeak\backend\.venv\Scripts\python.exe d:\DinoSpeak\backend\scripts\setup_gemini.py
-                      </Text>
-                    </View>
-                  </View>
-                </DinoCard>
-
                 <DinoCard tone="lavender">
                   <View style={styles.cardInner}>
                     {loadingDirectory ? (
@@ -1430,24 +1382,13 @@ export function DinoAdminDashboardScreen({
               />
             ) : null}
 
-            {/* SECTIONS 4, 4B & 5: GENERATE SMART NOTES, DIRECT PDF UPLOAD & MY SMART NOTES */}
+            {/* SECTIONS 4B & 5: DIRECT PDF UPLOAD & MY SMART NOTES */}
             {activeSection === 'materials' || activeSection === 'direct_pdf' || activeSection === 'notes' ? (
               <DinoAdminNotesPanel
                 apiUrl={apiUrl}
                 authToken={authToken}
-                geminiConfigured={aiStatusState?.gemini_configured ?? dashboard?.gemini_configured}
-                geminiModel={effectiveAiModel}
-                aiStatus={effectiveAiStatus}
-                aiStatusLabel={effectiveAiLabel}
-                aiStatusDetail={effectiveAiDetail}
-                focusSection={
-                  activeSection === 'direct_pdf'
-                    ? 'all'
-                    : activeSection === 'materials'
-                      ? 'upload'
-                      : 'manage'
-                }
-                initialStudyMode={activeSection === 'direct_pdf' ? 'direct' : 'ai'}
+                focusSection={activeSection === 'notes' ? 'manage' : 'all'}
+                initialStudyMode="direct"
                 onSessionExpired={handleAuthFail}
               />
             ) : null}
@@ -1676,39 +1617,21 @@ export function DinoAdminDashboardScreen({
                   </View>
                 </DinoCard>
 
-                <DinoCard tone={effectiveAiTone} softBackground>
+                <DinoCard tone="green" softBackground>
                   <View style={styles.cardInner}>
-                    <View style={styles.cardHeadRow}>
-                      <DinoHeading variant="h2" color="#0F172A">
-                        ✨ {t('Hybrid AI System (Free Tier Only)', 'ஹைப்ரிட் AI அமைப்பு (இலவச அடுக்கு மட்டும்)')}
-                      </DinoHeading>
-                      <DinoButton
-                        label={
-                          verifyingAi
-                            ? t('Verifying...', 'சோதிக்கிறது...')
-                            : t('↻ Verify Gemini Connection', '↻ Gemini இணைப்பைச் சோதி')
-                        }
-                        variant="outline"
-                        disabled={verifyingAi}
-                        onPress={() => void handleVerifyGeminiStatus()}
-                      />
-                    </View>
+                    <DinoHeading variant="h2" color="#0F172A">
+                      🛡️ {t('Zero-Cost Open-Source Engine', 'கட்டணமில்லா திறந்த மூல இயந்திரம்')}
+                    </DinoHeading>
                     <DinoBadge
-                      label={`${effectiveAiEmoji} ${effectiveAiLabel} • Model: ${effectiveAiModel}`}
-                      tone={effectiveAiTone}
+                      label={`🟢 ${t('Active • Vosk STT + Rule-Based Tutor + Direct PDF', 'செயல்பாட்டில் • Vosk + Direct PDF')}`}
+                      tone="green"
                     />
-                    <DinoBody muted>{effectiveAiDetail}</DinoBody>
-                    <View style={styles.cliBox}>
-                      <DinoLabel color="#065F46">
-                        {t(
-                          'Configure Free-Tier Key Securely in backend/.env (Never Share in Chat or UI)',
-                          'backend/.env கோப்பில் API சாவியைப் பாதுகாப்பாக அமைக்கவும்'
-                        )}
-                      </DinoLabel>
-                      <Text style={styles.cliCode}>
-                        d:\DinoSpeak\backend\.venv\Scripts\python.exe d:\DinoSpeak\backend\scripts\setup_gemini.py
-                      </Text>
-                    </View>
+                    <DinoBody muted>
+                      {t(
+                        'All student learning modules, speech recognition, and PDF study materials run completely free without Gemini or any paid AI APIs.',
+                        'அனைத்து கற்றல் தொகுதிகளும் Gemini அல்லது கட்டண AI இன்றி முற்றிலும் இலவசமாக இயங்குகின்றன.'
+                      )}
+                    </DinoBody>
                   </View>
                 </DinoCard>
 

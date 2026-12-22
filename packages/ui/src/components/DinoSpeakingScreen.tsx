@@ -696,9 +696,9 @@ export function DinoSpeakingScreen({
             <DinoModuleRoundsRunner
               apiUrl={apiUrl}
               moduleKey="ai_tutor"
-              moduleTitle="AI English Tutor Guided Practice"
-              moduleTamilTitle="AI ஆங்கில ஆசிரியர் வழிகாட்டு பயிற்சி"
-              moduleEmoji="🤖"
+              moduleTitle="English Tutor"
+              moduleTamilTitle="ஆங்கில ஆசிரியர்"
+              moduleEmoji="🎓"
               equippedAccessories={student?.equippedAccessories ?? []}
             />
           ) : null}

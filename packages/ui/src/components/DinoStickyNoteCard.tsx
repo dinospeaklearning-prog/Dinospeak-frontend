@@ -225,8 +225,6 @@ export function DinoStickyNoteCard({
     examples.length > 0 ||
     examQas.length > 0;
 
-  const isGemini = Boolean(aiProvider && aiProvider.startsWith('gemini:'));
-
   return (
     <View
       style={[
@@ -263,12 +261,8 @@ export function DinoStickyNoteCard({
           <View style={styles.metaBadges}>
             {aiProvider ? (
               <DinoBadge
-                label={
-                  isGemini
-                    ? `✨ ${aiProvider}`
-                    : t('📄 Local Extractive Notes', '📄 உள்ளூர் சுருக்கக் குறிப்புகள்')
-                }
-                tone={isGemini ? 'lavender' : 'amber'}
+                label={t('📄 Study Note', '📄 பாடக் குறிப்பு')}
+                tone="amber"
               />
             ) : null}
             {showPublishStatus ? (

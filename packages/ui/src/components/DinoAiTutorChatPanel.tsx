@@ -122,7 +122,7 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
   async function handleSend() {
     if (!sessionToken || !selectedScenarioId || sending) return;
     if (!chatInput.trim()) {
-      setNotice(t('Type or speak a message to chat with AI Tutor.', 'செய்தியை தட்டச்சு செய்யவும் அல்லது பேசவும்.'));
+      setNotice(t('Type or speak a message to chat with Dino.', 'செய்தியை தட்டச்சு செய்யவும் அல்லது பேசவும்.'));
       return;
     }
     setNotice(null);
@@ -183,11 +183,11 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.heading}>🤖 {t('Free AI Chat with Tutor', 'AI ஆசிரியருடன் இலவச உரையாடல்')}</Text>
+      <Text style={styles.heading}>🦖 {t('Speak with Dino', 'டைனோவுடன் பேசுங்கள்')}</Text>
       <Text style={styles.sub}>
         {t(
-          'Pick any conversation topic and chat freely with instant English clarity tips.',
-          'விருப்பமான தலைப்பைத் தேர்ந்தெடுத்து AI ஆசிரியருடன் உரையாடுங்கள்.'
+          'Pick a friendly conversation topic and chat with Dino to get instant English tips.',
+          'விருப்பமான தலைப்பைத் தேர்ந்தெடுத்து டைனோவுடன் ஆங்கிலத்தில் உரையாடுங்கள்.'
         )}
       </Text>
 
@@ -217,7 +217,7 @@ export function DinoAiTutorChatPanel({ apiUrl }: DinoAiTutorChatPanelProps) {
           return (
             <View key={m.id} style={[styles.bubble, isTutor ? styles.tutorBubble : styles.studentBubble]}>
               <Text style={styles.senderTag}>
-                {isTutor ? '🤖 AI Tutor' : `👤 ${student?.fullName ?? t('You', 'நீங்கள்')}`}
+                {isTutor ? '🦖 Leo Dino' : `👤 ${student?.fullName ?? t('You', 'நீங்கள்')}`}
               </Text>
               <Text style={styles.msgText}>{m.message_text}</Text>
               {m.correction_tip ? <Text style={styles.tipText}>💡 {m.correction_tip}</Text> : null}

@@ -869,9 +869,7 @@ export function DinoSpeakingPracticeModule({
                     : `💡 ${t('Keep Practicing!', 'மேலும் முயற்சிக்கலாம்!')}`}
                 </Text>
                 <Text style={styles.engineBadgeTxt}>
-                  {currentEval.engine_source.startsWith('gemini:')
-                    ? `✨ ${t('AI Coach', 'AI பயிற்சி')}`
-                    : `🛡️ ${t('Speaking Coach', 'பயிற்சியாளர்')}`}
+                  {`🛡️ ${t('Speaking Coach', 'பயிற்சியாளர்')}`}
                 </Text>
               </View>
 

@@ -25,9 +25,9 @@ export interface DinoAuthJungleShellProps {
 const FEATURE_CARDS = [
   {
     id: 'tutor',
-    icon: '🤖',
-    en: 'AI English Tutor',
-    ta: 'AI ஆங்கில ஆசிரியர்',
+    icon: '🎓',
+    en: 'English Tutor',
+    ta: 'ஆங்கில ஆசிரியர்',
     bg: '#E8F6FF',
     border: '#7DD3FC',
     iconBg: '#BAE6FD',
