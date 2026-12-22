@@ -629,8 +629,8 @@ export function DinoStudentNotesScreen({
                   <View style={styles.searchSummaryRow}>
                     <DinoLabel caption color={colors.dinoGreenDark}>
                       {t(
-                        `${visibleNotes.length} matching published note section(s) found for Class ${feed?.class_level}`,
-                        `வகுப்பு ${feed?.class_level} க்கு ${visibleNotes.length} பொருந்தும் குறிப்புகள் கண்டறியப்பட்டன`
+                        `${visibleNotes.length} note section(s) and ${matchingMaterialMatches.length} study material(s) match Class ${feed?.class_level}`,
+                        `வகுப்பு ${feed?.class_level} க்கு ${visibleNotes.length} குறிப்புகள் மற்றும் ${matchingMaterialMatches.length} பாடக் கோப்புகள் பொருந்துகின்றன`
                       )}
                     </DinoLabel>
                     {visibleNotes.length > 0 ? (

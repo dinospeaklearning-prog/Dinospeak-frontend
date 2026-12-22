@@ -13,6 +13,8 @@ import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, radii } from '../theme/tokens';
 import { DinoButton } from './DinoButton';
+import { formatRoundCardText } from './DinoModuleRoundSelector';
+import { DinoRoundCompletionCard } from './DinoRoundCompletionCard';
 import { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
 
@@ -164,180 +166,61 @@ export function DinoThreeColPracticeShell({
     const nextRoundObj = rounds.find(
       (r) => r.round_number === activeRound.round_number + 1
     );
+    const roundMeta = formatRoundCardText(activeRound);
 
     return (
-      <View style={styles.pageWrap}>
-        <View style={styles.breadcrumbRow}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onNavigateHome}
-            style={styles.breadcrumbPill}
-          >
-            <Text style={styles.breadcrumbTxt}>
-              🏠 {t('Dashboard', 'டாஷ்போர்டு')} › {t(moduleTitleEn, moduleTitleTa)} ›{' '}
-              {cleanRoundLabel(activeRound.title)}
-            </Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.completedCard}>
-          <View style={[styles.completedRow, !isDesktop && styles.completedCol]}>
-            <View style={styles.completedMascotCol}>
-              <TalkingDinoAvatar
-                size="lg"
-                accessories={equippedAccessories}
-                showControls={false}
-                showSpeechBubble={false}
-              />
-            </View>
-
-            <View style={styles.completedRightCol}>
-              <View style={styles.emeraldRibbon}>
-                <Text style={styles.emeraldRibbonTxt}>
-                  🏆{' '}
-                  {completionResult.passed
-                    ? t('Round Completed!', 'சுற்று முடிந்தது!')
-                    : t('Keep Practicing!', 'மீண்டும் முயற்சிக்கவும்!')}
-                </Text>
-              </View>
-
-              <Text style={styles.greatJobTitle}>
-                {completionResult.passed
-                  ? t(`Great Job, ${studentFirstName}!`, `நன்று, ${studentFirstName}!`)
-                  : t(`Nice Effort, ${studentFirstName}!`, `நல்ல முயற்சி, ${studentFirstName}!`)}
-              </Text>
-              <Text style={styles.greatJobSub}>
-                {completionResult.passed
-                  ? t(
-                      `You completed ${moduleTitleEn} Round ${completionResult.round_number}!`,
-                      `${moduleTitleTa} சுற்று ${completionResult.round_number}-ஐ முடித்துவிட்டீர்கள்!`
-                    )
-                  : completionResult.feedback_message}
-              </Text>
-
-              <View style={styles.statsSummaryBox}>
-                <View style={styles.statsColItem}>
-                  <Text style={styles.statEmojiCircle}>✅</Text>
-                  <Text style={styles.statSmallLbl}>
-                    {t('Correct Answers', 'சரியான விடைகள்')}
-                  </Text>
-                  <Text style={[styles.statValLarge, { color: '#15803D' }]}>
-                    {correctCnt} / {totalCnt}
-                  </Text>
-                </View>
-
-                <View style={styles.statsDivider} />
-
-                <View style={styles.statsColItem}>
-                  <Text style={styles.statEmojiCircle}>❌</Text>
-                  <Text style={styles.statSmallLbl}>
-                    {t('Wrong Answers', 'தவறான விடைகள்')}
-                  </Text>
-                  <Text style={[styles.statValLarge, { color: '#DC2626' }]}>
-                    {wrongCnt} / {totalCnt}
-                  </Text>
-                </View>
-
-                <View style={styles.statsDivider} />
-
-                <View style={styles.statsColItem}>
-                  <Text style={styles.statEmojiCircle}>🎯</Text>
-                  <Text style={styles.statSmallLbl}>{t('Score', 'மதிப்பெண்')}</Text>
-                  <Text style={[styles.statValLarge, { color: '#15803D' }]}>
-                    {completionResult.score_percent}%
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.rewardsBox}>
-                <Text style={styles.rewardsBoxHeading}>
-                  🎁 {t('Rewards Earned', 'பெற்ற வெகுமதிகள்')}
-                </Text>
-                <View style={styles.rewardsFlex}>
-                  <View style={styles.rewardMiniCard}>
-                    <Text style={styles.rewardIcon}>🪙</Text>
-                    <Text style={styles.rewardCoinNum}>+{completionResult.coins_earned}</Text>
-                    <Text style={styles.rewardLbl}>{t('Dino Coins', 'நாணயங்கள்')}</Text>
-                  </View>
-
-                  <View style={styles.rewardMiniCard}>
-                    <Text style={styles.rewardIcon}>⭐</Text>
-                    <Text style={styles.rewardXpNum}>+{completionResult.xp_earned}</Text>
-                    <Text style={styles.rewardLbl}>XP</Text>
-                  </View>
-
-                  <View style={styles.levelBox}>
-                    <View style={styles.levelTop}>
-                      <View style={styles.levelTag}>
-                        <Text style={styles.levelTagTxt}>
-                          {t(progressLabelEn, progressLabelTa)}
-                        </Text>
-                      </View>
-                      <Text style={styles.levelPct}>
-                        {completedRoundsCount}/{rounds.length} ({moduleProgressPct}%)
-                      </Text>
-                    </View>
-                    <View style={styles.levelTrack}>
-                      <View style={[styles.levelFill, { width: `${moduleProgressPct}%` }]} />
-                    </View>
-                    <Text style={styles.levelNote}>
-                      {completionResult.passed
-                        ? t('Progress saved cleanly in PostgreSQL', 'முன்னேற்றம் சேமிக்கப்பட்டது')
-                        : t('Score 60%+ to unlock the next round', 'அடுத்த சுற்றைத் திறக்க 60%+ பெறவும்')}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.completedBtnRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    if (!isDesktop && onBackToRounds) {
-                      onBackToRounds();
-                      setMobileStep('rounds');
-                    } else if (!isDesktop) {
-                      setMobileStep('rounds');
-                      setAllRoundsOpen(true);
-                    } else {
-                      setAllRoundsOpen(true);
-                    }
-                  }}
-                  style={({ pressed }) => [styles.actionBtnSoft, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.actionBtnDarkTxt}>← {t('Back to Rounds', 'சுற்றுகள்')}</Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setMobileStep('activity');
-                    onRetryRound();
-                  }}
-                  style={({ pressed }) => [styles.actionBtnOutline, pressed && styles.pressedBtn]}
-                >
-                  <Text style={styles.actionBtnDarkTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
-                </Pressable>
-
-                {nextRoundObj && nextRoundObj.status !== 'locked' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setMobileStep('activity');
-                      onNextRound(nextRoundObj);
-                    }}
-                    style={({ pressed }) => [styles.actionBtnGreen, pressed && styles.pressedBtn]}
-                  >
-                    <Text style={styles.actionBtnWhiteTxt}>
-                      {t('Next Round', 'அடுத்த சுற்று')} →
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-          </View>
-        </View>
-      </View>
+      <DinoRoundCompletionCard
+        moduleTitleEn={moduleTitleEn}
+        moduleTitleTa={moduleTitleTa}
+        moduleProgressLabelEn={progressLabelEn}
+        moduleProgressLabelTa={progressLabelTa}
+        roundNumber={completionResult.round_number}
+        roundTopicTitle={roundMeta.topicTitle}
+        studentFirstName={studentFirstName}
+        equippedAccessories={equippedAccessories}
+        passed={completionResult.passed}
+        correctCount={correctCnt}
+        incorrectCount={wrongCnt}
+        totalCount={totalCnt}
+        scorePercent={completionResult.score_percent}
+        xpEarned={completionResult.xp_earned}
+        coinsEarned={completionResult.coins_earned}
+        feedbackMessage={
+          completionResult.passed
+            ? t(
+                `You completed ${moduleTitleEn} Round ${completionResult.round_number}!`,
+                `${moduleTitleTa} சுற்று ${completionResult.round_number}-ஐ முடித்துவிட்டீர்கள்!`
+              )
+            : completionResult.feedback_message
+        }
+        completedRoundsCount={completedRoundsCount}
+        totalPublishedRounds={rounds.length}
+        nextRound={nextRoundObj ?? null}
+        onBackToDashboard={onNavigateHome}
+        onBackToRounds={() => {
+          if (!isDesktop && onBackToRounds) {
+            onBackToRounds();
+            setMobileStep('rounds');
+          } else if (!isDesktop) {
+            setMobileStep('rounds');
+          } else {
+            onBackToRounds?.();
+            setAllRoundsOpen(true);
+          }
+        }}
+        onRetryRound={() => {
+          setMobileStep('activity');
+          onRetryRound();
+        }}
+        onNextRound={
+          nextRoundObj
+            ? () => {
+                setMobileStep('activity');
+                onNextRound(nextRoundObj);
+              }
+            : undefined
+        }
+      />
     );
   }
 
@@ -403,7 +286,7 @@ export function DinoThreeColPracticeShell({
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>
                 {moduleEmoji} {t(`All ${moduleTitleEn} Rounds`, `அனைத்து ${moduleTitleTa} சுற்றுகள்`)} ({rounds.length}{' '}
-                {t('Published', 'வெளியிடப்பட்டவை')} / 100)
+                {t('Published', 'வெளியிடப்பட்டவை')})
               </Text>
               <DinoButton
                 label={t('✕ Close', '✕ மூடு')}
@@ -412,33 +295,29 @@ export function DinoThreeColPracticeShell({
               />
             </View>
             <ScrollView style={{ maxHeight: 430 }} contentContainerStyle={styles.allRoundsGrid}>
-              {Array.from({ length: Math.max(100, rounds.length) }).map((_, i) => {
-                const rn = i + 1;
-                const found = rounds.find((r) => r.round_number === rn);
-                const isUnpub = !found;
-                const isDone = found?.status === 'completed';
-                const isLocked = found?.status === 'locked';
+              {rounds.map((found) => {
+                const rn = found.round_number;
+                const isDone = found.status === 'completed';
+                const isLocked = found.status === 'locked';
                 return (
                   <Pressable
                     key={rn}
-                    disabled={isUnpub || isLocked}
+                    disabled={isLocked}
                     onPress={() => {
                       setAllRoundsOpen(false);
-                      if (found) {
-                        onSelectRound(found);
-                        setMobileStep('activity');
-                      }
+                      onSelectRound(found);
+                      setMobileStep('activity');
                     }}
                     style={[
                       styles.roundGridCell,
                       isDone && styles.roundGridDone,
                       activeRound?.round_number === rn && styles.roundGridActive,
-                      (isUnpub || isLocked) && styles.roundGridMuted,
+                      isLocked && styles.roundGridMuted,
                     ]}
                   >
                     <Text style={styles.roundGridNum}>R{rn}</Text>
                     <Text style={styles.roundGridStatus}>
-                      {isUnpub ? t('Soon', 'விரைவில்') : isDone ? '✅' : isLocked ? '🔒' : '▶'}
+                      {isDone ? '✓' : isLocked ? '🔒' : '▶'}
                     </Text>
                   </Pressable>
                 );
@@ -511,7 +390,7 @@ export function DinoThreeColPracticeShell({
               </Text>
               <Pressable accessibilityRole="button" onPress={() => setAllRoundsOpen(true)}>
                 <Text style={styles.viewAllLink}>
-                  {t('View All Rounds ›', 'அனைத்து சுற்றுகள் ›')}
+                  {t(`View All Rounds (${rounds.length})`, `அனைத்து சுற்றுகள் (${rounds.length})`)} ›
                 </Text>
               </Pressable>
             </View>
@@ -769,7 +648,7 @@ export function DinoThreeColPracticeShell({
               </Text>
               <Pressable accessibilityRole="button" onPress={() => setAllRoundsOpen(true)}>
                 <Text style={styles.viewAllLink}>
-                  {t('View All Rounds ›', 'அனைத்து சுற்றுகள் ›')}
+                  {t(`View All Rounds (${rounds.length})`, `அனைத்து சுற்றுகள் (${rounds.length})`)} ›
                 </Text>
               </Pressable>
             </View>
@@ -1031,7 +910,7 @@ export function DinoThreeColPracticeShell({
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>
                 {moduleEmoji} {t(`All ${moduleTitleEn} Rounds`, `அனைத்து ${moduleTitleTa} சுற்றுகள்`)} ({rounds.length}{' '}
-                {t('Published', 'வெளியிடப்பட்டவை')} / 100)
+                {t('Published', 'வெளியிடப்பட்டவை')})
               </Text>
               <DinoButton
                 label={t('✕ Close', '✕ மூடு')}
@@ -1040,36 +919,28 @@ export function DinoThreeColPracticeShell({
               />
             </View>
             <ScrollView style={{ maxHeight: 430 }} contentContainerStyle={styles.allRoundsGrid}>
-              {Array.from({ length: Math.max(100, rounds.length) }).map((_, i) => {
-                const rn = i + 1;
-                const found = rounds.find((r) => r.round_number === rn);
-                const isUnpub = !found;
-                const isDone = found?.status === 'completed';
-                const isLocked = found?.status === 'locked';
+              {rounds.map((found) => {
+                const rn = found.round_number;
+                const isDone = found.status === 'completed';
+                const isLocked = found.status === 'locked';
                 return (
                   <Pressable
                     key={rn}
-                    disabled={isUnpub || isLocked}
+                    disabled={isLocked}
                     onPress={() => {
                       setAllRoundsOpen(false);
-                      if (found) onSelectRound(found);
+                      onSelectRound(found);
                     }}
                     style={[
                       styles.roundGridCell,
                       isDone && styles.roundGridDone,
                       activeRound?.round_number === rn && styles.roundGridActive,
-                      (isUnpub || isLocked) && styles.roundGridMuted,
+                      isLocked && styles.roundGridMuted,
                     ]}
                   >
                     <Text style={styles.roundGridNum}>R{rn}</Text>
                     <Text style={styles.roundGridStatus}>
-                      {isUnpub
-                        ? t('Soon', 'விரைவில்')
-                        : isDone
-                          ? '✅'
-                          : isLocked
-                            ? '🔒'
-                            : '▶'}
+                      {isDone ? '✓' : isLocked ? '🔒' : '▶'}
                     </Text>
                   </Pressable>
                 );

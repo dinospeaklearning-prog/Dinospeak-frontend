@@ -419,17 +419,14 @@ export function DinoModuleRoundsRunner({
         </View>
 
         <View style={[styles.completedHeroRow, !isDesktop && styles.completedHeroCol]}>
-          {/* Left Static Dino Mascot with Trophy Badge */}
+          {/* Left Static Dino Mascot */}
           <View style={styles.completedMascotBox}>
             <TalkingDinoAvatar
-              size="lg"
+              size={isDesktop ? 'lg' : 'md'}
               accessories={equippedAccessories}
               showControls={false}
               showSpeechBubble={false}
             />
-            <View style={styles.trophyTagPill}>
-              <Text style={styles.trophyTagTxt}>🏆</Text>
-            </View>
           </View>
 
           {/* Right Ribbon + Score Card + Rewards Earned Card */}
@@ -526,7 +523,7 @@ export function DinoModuleRoundsRunner({
                   <View style={styles.levelProgTop}>
                     <View style={styles.levelBadgeMini}>
                       <Text style={styles.levelBadgeMiniTxt}>
-                        {t('Level Progress', 'முன்னேற்றம்')}
+                        {t(`${moduleTitle} Progress`, `${moduleTamilTitle || moduleTitle} முன்னேற்றம்`)}
                       </Text>
                     </View>
                     <Text style={styles.nextRoundPctTxt}>
@@ -586,7 +583,7 @@ export function DinoModuleRoundsRunner({
                 }}
                 style={({ pressed }) => [styles.refBtn, styles.refBtnRetry, pressed && styles.btnPressed]}
               >
-                <Text style={styles.refBtnDarkTxt}>🔄 {t('Retry', 'மீண்டும்')}</Text>
+                <Text style={styles.refBtnDarkTxt}>↻ {t('Retry Round', 'மீண்டும் முயற்சி')}</Text>
               </Pressable>
 
               {nextUnlockedObj ? (
@@ -1111,7 +1108,7 @@ export function DinoModuleRoundsRunner({
             <View style={styles.modalCard}>
               <View style={styles.centerTopRow}>
                 <Text style={styles.centerTitle}>
-                  📋 {t(moduleTitle, moduleTamilTitle || moduleTitle)} ({rounds.length}/100)
+                  📋 {t(moduleTitle, moduleTamilTitle || moduleTitle)} ({rounds.length} {t('Published', 'வெளியிடப்பட்டவை')})
                 </Text>
                 <DinoButton
                   label={t('✕ Close', '✕ மூடு')}
@@ -1218,7 +1215,7 @@ export function DinoModuleRoundsRunner({
             style={({ pressed }) => [styles.allRoundsBtn, pressed && styles.btnPressed]}
           >
             <Text style={styles.allRoundsBtnTxt}>
-              📋 {t(`All Rounds (1 – 100)`, `அனைத்து சுற்றுகள் (1 – 100)`)}
+              📋 {t(`All Rounds (${rounds.length})`, `அனைத்து சுற்றுகள் (${rounds.length})`)}
             </Text>
           </Pressable>
         </View>
@@ -1576,7 +1573,7 @@ export function DinoModuleRoundsRunner({
             <View style={styles.centerTopRow}>
               <Text style={styles.centerTitle}>
                 📋 {t(moduleTitle, moduleTamilTitle || moduleTitle)} ({rounds.length}{' '}
-                {t('Published', 'வெளியிடப்பட்டவை')} / 100)
+                {t('Published', 'வெளியிடப்பட்டவை')})
               </Text>
               <DinoButton
                 label={t('✕ Close', '✕ மூடு')}

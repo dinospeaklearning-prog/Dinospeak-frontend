@@ -17,8 +17,11 @@ import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
 import { DinoHeader } from './DinoHeader';
+import { DinoListeningPracticeModule } from './DinoListeningPracticeModule';
 import { DinoModuleRoundsRunner } from './DinoModuleRoundsRunner';
+import { DinoPronunciationPracticeModule } from './DinoPronunciationPracticeModule';
 import { DinoScreenContainer } from './DinoScreenContainer';
+import { DinoSpeakingPracticeModule } from './DinoSpeakingPracticeModule';
 import { DinoStudentSignInCard } from './DinoStudentSignInCard';
 import { DinoBody, DinoHeading, DinoLabel } from './DinoText';
 import { DinoTextInput } from './DinoTextInput';
@@ -660,7 +663,7 @@ export function DinoSpeakingScreen({
               }}
             />
             <DinoButton
-              label={t('🤖 Tutor (20 Rounds)', '🤖 ஆசிரியர் (20 சுற்றுகள்)')}
+              label={t('🤖 Tutor Rounds', '🤖 ஆசிரியர் சுற்றுகள்')}
               variant={activeTab === 'tutor_rounds' ? 'primary' : 'outline'}
               onPress={() => {
                 stopAllAudioAndMic();
@@ -668,7 +671,7 @@ export function DinoSpeakingScreen({
               }}
             />
             <DinoButton
-              label={t('🎤 Speaking (20 Rounds)', '🎤 பேச்சு (20 சுற்றுகள்)')}
+              label={t('🎤 Speaking', '🎤 பேச்சு')}
               variant={activeTab === 'speaking_rounds' ? 'primary' : 'outline'}
               onPress={() => {
                 stopAllAudioAndMic();
@@ -676,7 +679,7 @@ export function DinoSpeakingScreen({
               }}
             />
             <DinoButton
-              label={t('🗣️ Pronunc. (20 Rounds)', '🗣️ உச்சரிப்பு (20 சுற்றுகள்)')}
+              label={t('🗣️ Pronunciation', '🗣️ உச்சரிப்பு')}
               variant={activeTab === 'pron_rounds' ? 'primary' : 'outline'}
               onPress={() => {
                 stopAllAudioAndMic();
@@ -684,7 +687,7 @@ export function DinoSpeakingScreen({
               }}
             />
             <DinoButton
-              label={t('🎧 Listening (20 Rounds)', '🎧 கேட்டல் (20 சுற்றுகள்)')}
+              label={t('🎧 Listening', '🎧 கேட்டல்')}
               variant={activeTab === 'listen_rounds' ? 'primary' : 'outline'}
               onPress={() => {
                 stopAllAudioAndMic();
@@ -713,34 +716,22 @@ export function DinoSpeakingScreen({
           ) : null}
 
           {activeTab === 'speaking_rounds' ? (
-            <DinoModuleRoundsRunner
+            <DinoSpeakingPracticeModule
               apiUrl={apiUrl}
-              moduleKey="speaking"
-              moduleTitle="Speaking Practice Rounds"
-              moduleTamilTitle="ஆங்கில பேச்சுப் பயிற்சி சுற்றுகள்"
-              moduleEmoji="🎤"
               equippedAccessories={student?.equippedAccessories ?? []}
             />
           ) : null}
 
           {activeTab === 'pron_rounds' ? (
-            <DinoModuleRoundsRunner
+            <DinoPronunciationPracticeModule
               apiUrl={apiUrl}
-              moduleKey="pronunciation"
-              moduleTitle="Pronunciation Mastery Rounds"
-              moduleTamilTitle="உச்சரிப்புத் திறன் சுற்றுகள்"
-              moduleEmoji="🗣️"
               equippedAccessories={student?.equippedAccessories ?? []}
             />
           ) : null}
 
           {activeTab === 'listen_rounds' ? (
-            <DinoModuleRoundsRunner
+            <DinoListeningPracticeModule
               apiUrl={apiUrl}
-              moduleKey="listening"
-              moduleTitle="Listening Comprehension Rounds"
-              moduleTamilTitle="கேட்டல் புரிதல் சுற்றுகள்"
-              moduleEmoji="🎧"
               equippedAccessories={student?.equippedAccessories ?? []}
             />
           ) : null}

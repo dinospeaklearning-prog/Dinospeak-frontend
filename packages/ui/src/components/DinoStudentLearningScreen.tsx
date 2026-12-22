@@ -332,9 +332,9 @@ export function DinoStudentLearningScreen({
             {(
               [
                 { key: 'topics', label: student.classLevel <= 9 ? t('📖 Class Lessons', '📖 வகுப்புப் பாடங்கள்') : t('📓 Senior Track', '📓 மேல்நிலை') },
-                { key: 'grammar', label: t('📝 Grammar (20 Rounds)', '📝 இலக்கணம் (20)') },
-                { key: 'vocabulary', label: t('📚 Vocabulary (20 Rounds)', '📚 சொல்லகராதி (20)') },
-                { key: 'reading', label: t('📖 Reading (20 Rounds)', '📖 வாசிப்பு (20)') },
+                { key: 'grammar', label: t('📝 Grammar', '📝 இலக்கணம்') },
+                { key: 'vocabulary', label: t('📚 Vocabulary', '📚 சொல்லகராதி') },
+                { key: 'reading', label: t('📖 Reading', '📖 வாசிப்பு') },
               ] as const
             ).map((tab) => (
               <DinoButton

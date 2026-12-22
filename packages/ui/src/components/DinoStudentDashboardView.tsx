@@ -33,6 +33,7 @@ import { DinoButton } from './DinoButton';
 import { DinoCircularProgressRing } from './DinoCircularProgressRing';
 import { DinoLanguageSwitch } from './DinoLanguageSwitch';
 import { DinoGrammarPracticeModule } from './DinoGrammarPracticeModule';
+import { DinoListeningPracticeModule } from './DinoListeningPracticeModule';
 import { DinoModuleRoundsRunner } from './DinoModuleRoundsRunner';
 import { DinoPronunciationPracticeModule } from './DinoPronunciationPracticeModule';
 import { DinoReadingPracticeModule } from './DinoReadingPracticeModule';
@@ -1710,8 +1711,8 @@ export function DinoStudentDashboardView({
                           {
                             backgroundColor: card.bg,
                             borderColor: card.border,
-                            flexBasis: isFourColGrid ? '23.6%' : '48%',
-                            maxWidth: isFourColGrid ? '24.5%' : '49%',
+                            flexBasis: isFourColGrid ? '23.6%' : width < 340 ? '100%' : '48%',
+                            maxWidth: isFourColGrid ? '24.5%' : width < 340 ? '100%' : '49%',
                             flexGrow: isFourColGrid ? 0 : 1,
                           },
                           pressed && styles.cardPressed,
@@ -2121,6 +2122,18 @@ export function DinoStudentDashboardView({
                         setActiveModule(null);
                       }}
                     />
+                  ) : activeModule.module_key === 'listening' ? (
+                    <DinoListeningPracticeModule
+                      apiUrl={apiUrl}
+                      studentFirstName={firstName}
+                      initialRoundNumber={activeModule.round_number}
+                      equippedAccessories={student.equippedAccessories ?? []}
+                      onProgressUpdated={() => void loadModulesOverview()}
+                      onBackToDashboard={() => {
+                        setActiveView('dashboard');
+                        setActiveModule(null);
+                      }}
+                    />
                   ) : activeModule.module_key === 'grammar' ? (
                     <DinoGrammarPracticeModule
                       apiUrl={apiUrl}
@@ -2255,7 +2268,16 @@ export function DinoStudentDashboardView({
                         </View>
 
                         <View style={styles.progressGrid}>
-                          <View style={styles.summaryCard}>
+                          <View
+                            style={[
+                              styles.summaryCard,
+                              {
+                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
+                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
+                                flexGrow: width >= 900 ? 0 : 1,
+                              },
+                            ]}
+                          >
                             <DinoCircularProgressRing
                               percent={lessonsPercent}
                               color={colors.dinoGreen}
@@ -2268,7 +2290,16 @@ export function DinoStudentDashboardView({
                             </Text>
                           </View>
 
-                          <View style={styles.summaryCard}>
+                          <View
+                            style={[
+                              styles.summaryCard,
+                              {
+                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
+                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
+                                flexGrow: width >= 900 ? 0 : 1,
+                              },
+                            ]}
+                          >
                             <DinoCircularProgressRing
                               percent={dailyGoalPct}
                               color="#EC4899"
@@ -2281,7 +2312,16 @@ export function DinoStudentDashboardView({
                             </Text>
                           </View>
 
-                          <View style={styles.summaryCard}>
+                          <View
+                            style={[
+                              styles.summaryCard,
+                              {
+                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
+                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
+                                flexGrow: width >= 900 ? 0 : 1,
+                              },
+                            ]}
+                          >
                             <DinoCircularProgressRing
                               percent={avgAccuracy}
                               color={colors.skyBlue}
@@ -2294,7 +2334,16 @@ export function DinoStudentDashboardView({
                             </Text>
                           </View>
 
-                          <View style={styles.summaryCard}>
+                          <View
+                            style={[
+                              styles.summaryCard,
+                              {
+                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
+                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
+                                flexGrow: width >= 900 ? 0 : 1,
+                              },
+                            ]}
+                          >
                             <DinoCircularProgressRing
                               percent={Math.min(100, student.streakDays * 14)}
                               color={colors.sunnyAmber}
@@ -3198,8 +3247,8 @@ const styles = StyleSheet.create({
     padding: 18,
     paddingBottom:
       Platform.OS === 'web'
-        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as any)
-        : 84,
+        ? ('calc(28px + env(safe-area-inset-bottom, 12px))' as any)
+        : 32,
     gap: 14,
     width: '100%',
   },
@@ -3207,8 +3256,8 @@ const styles = StyleSheet.create({
     padding: 12,
     paddingBottom:
       Platform.OS === 'web'
-        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as any)
-        : 84,
+        ? ('calc(28px + env(safe-area-inset-bottom, 12px))' as any)
+        : 32,
     gap: 12,
   },
   viewStack: {

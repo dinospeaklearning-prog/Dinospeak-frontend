@@ -50,8 +50,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingBottom:
       Platform.OS === 'web'
-        ? ('calc(96px + env(safe-area-inset-bottom, 24px))' as any)
-        : 84,
+        ? ('calc(28px + env(safe-area-inset-bottom, 12px))' as any)
+        : 32,
   },
   inner: {
     width: '100%',

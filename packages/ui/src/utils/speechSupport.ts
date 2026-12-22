@@ -121,7 +121,15 @@ let speechApiUrl = '';
 let speechTokenGetter: (() => string | null) | null = null;
 let activeHtmlAudio: HTMLAudioElement | null = null;
 let activeSpeechEpoch = 0;
+let microphoneActiveLock = false;
 const ttsBlobCache = new Map<string, string>();
+
+export function setMicrophoneActiveGuard(active: boolean): void {
+  microphoneActiveLock = active;
+  if (active) {
+    stopSpeaking();
+  }
+}
 
 export function configureSpeechApi(apiUrl: string, getToken: () => string | null): void {
   speechApiUrl = (apiUrl || '').replace(/\/+$/, '');
@@ -184,8 +192,8 @@ function speakViaBrowserSynthesis(
     const isTamil = options?.lang === 'ta' || (options?.lang !== 'en' && hasTamilScript(text)) || hasTamilScript(text);
     const utterance = new window.SpeechSynthesisUtterance(text);
     utterance.lang = isTamil ? 'ta-IN' : 'en-IN';
-    utterance.rate = options?.rate ?? 0.94;
-    utterance.pitch = options?.pitch ?? 1.06;
+    utterance.rate = options?.rate ?? 0.85;
+    utterance.pitch = options?.pitch ?? 1.04;
 
     const voices = window.speechSynthesis.getVoices?.() ?? [];
     const chosenVoice = isTamil
@@ -277,6 +285,9 @@ export function speakText(
   if (voiceMutedState && !options?.ignoreMute) {
     return false;
   }
+  if (microphoneActiveLock) {
+    return false;
+  }
 
   stopSpeaking();
   const epoch = activeSpeechEpoch;
@@ -319,6 +330,206 @@ export function speakText(
   }
 
   return speakViaBrowserSynthesis(trimmed, options, epoch);
+}
+
+export interface ControlledTtsPlayer {
+  pause: () => void;
+  resume: () => Promise<void>;
+  stop: () => void;
+}
+
+export function playControlledTtsAudio(
+  text: string,
+  options: {
+    lang?: 'en' | 'ta' | 'auto';
+    speedMode?: 'slow' | 'normal' | 'fast';
+    rate?: number;
+    onReady?: (durationSec: number) => void;
+    onProgress?: (currentSec: number, durationSec: number) => void;
+    onStateChange?: (playing: boolean) => void;
+    onEnded?: () => void;
+    onError?: () => void;
+  }
+): ControlledTtsPlayer {
+  const trimmed = text.trim();
+  const epoch = activeSpeechEpoch + 1;
+  stopSpeaking();
+  activeSpeechEpoch = epoch;
+
+  if (!trimmed || microphoneActiveLock) {
+    options.onStateChange?.(false);
+    return {
+      pause: () => {},
+      resume: async () => {},
+      stop: () => stopSpeaking(),
+    };
+  }
+
+  let audioRef: HTMLAudioElement | null = null;
+  let synthActive = false;
+  let fallbackTimer: ReturnType<typeof setInterval> | null = null;
+  let fallbackElapsed = 0;
+
+  const rateVal =
+    options.rate ?? (options.speedMode === 'slow' ? 0.72 : options.speedMode === 'fast' ? 1.05 : 0.86);
+  const words = trimmed.split(/\s+/).filter(Boolean).length;
+  const estTotal = Math.max(4, Math.round((words * 0.52) / Math.max(0.55, rateVal)));
+
+  const clearFallbackTimer = () => {
+    if (fallbackTimer !== null) {
+      clearInterval(fallbackTimer);
+      fallbackTimer = null;
+    }
+  };
+
+  const startFallbackSynth = () => {
+    if (epoch !== activeSpeechEpoch || microphoneActiveLock) return;
+    synthActive = true;
+    options.onReady?.(estTotal);
+    fallbackElapsed = 0;
+    options.onProgress?.(0, estTotal);
+    speakViaBrowserSynthesis(
+      trimmed,
+      {
+        lang: options.lang ?? 'en',
+        rate: rateVal,
+        pitch: 1.04,
+        onStart: () => {
+          if (epoch !== activeSpeechEpoch) return;
+          options.onStateChange?.(true);
+          clearFallbackTimer();
+          fallbackTimer = setInterval(() => {
+            if (epoch !== activeSpeechEpoch) {
+              clearFallbackTimer();
+              return;
+            }
+            fallbackElapsed = Math.min(estTotal, fallbackElapsed + 0.25);
+            options.onProgress?.(fallbackElapsed, estTotal);
+          }, 250);
+        },
+        onEnd: () => {
+          clearFallbackTimer();
+          if (epoch !== activeSpeechEpoch) return;
+          synthActive = false;
+          options.onProgress?.(estTotal, estTotal);
+          options.onStateChange?.(false);
+          options.onEnded?.();
+        },
+        onError: () => {
+          clearFallbackTimer();
+          if (epoch !== activeSpeechEpoch) return;
+          synthActive = false;
+          options.onStateChange?.(false);
+          options.onError?.();
+        },
+      },
+      epoch
+    );
+  };
+
+  const speedMode = options.speedMode ?? resolveSpeedParam({ rate: rateVal });
+  const token = speechTokenGetter?.();
+  if (Platform.OS === 'web' && typeof Audio !== 'undefined' && speechApiUrl && token) {
+    options.onStateChange?.(true);
+    void (async () => {
+      try {
+        const blobUrl = await fetchNaturalTtsUrl(trimmed, options.lang ?? 'en', speedMode);
+        if (epoch !== activeSpeechEpoch || microphoneActiveLock) return;
+        if (!blobUrl) {
+          startFallbackSynth();
+          return;
+        }
+        const audio = new Audio(blobUrl);
+        audioRef = audio;
+        activeHtmlAudio = audio;
+
+        const reportMeta = () => {
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : estTotal;
+          options.onReady?.(dur);
+          options.onProgress?.(audio.currentTime || 0, dur);
+        };
+        audio.onloadedmetadata = reportMeta;
+        audio.ontimeupdate = reportMeta;
+        audio.onplay = () => {
+          if (epoch !== activeSpeechEpoch) return;
+          options.onStateChange?.(true);
+        };
+        audio.onpause = () => {
+          if (epoch !== activeSpeechEpoch) return;
+          if (!audio.ended) {
+            options.onStateChange?.(false);
+          }
+        };
+        audio.onended = () => {
+          if (epoch !== activeSpeechEpoch) return;
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : estTotal;
+          activeHtmlAudio = null;
+          options.onProgress?.(dur, dur);
+          options.onStateChange?.(false);
+          options.onEnded?.();
+        };
+        audio.onerror = () => {
+          if (epoch !== activeSpeechEpoch) return;
+          activeHtmlAudio = null;
+          audioRef = null;
+          startFallbackSynth();
+        };
+        await audio.play();
+      } catch {
+        if (epoch !== activeSpeechEpoch) return;
+        activeHtmlAudio = null;
+        audioRef = null;
+        startFallbackSynth();
+      }
+    })();
+  } else {
+    startFallbackSynth();
+  }
+
+  return {
+    pause: () => {
+      clearFallbackTimer();
+      if (audioRef) {
+        try {
+          audioRef.pause();
+        } catch {
+          // Ignore pause error
+        }
+      }
+      if (synthActive && isSpeechSynthesisSupported()) {
+        try {
+          window.speechSynthesis.pause();
+          options.onStateChange?.(false);
+        } catch {
+          // Ignore synth pause error
+        }
+      }
+    },
+    resume: async () => {
+      if (microphoneActiveLock || epoch !== activeSpeechEpoch) return;
+      if (audioRef) {
+        try {
+          await audioRef.play();
+        } catch {
+          // Ignore resume error
+        }
+      } else if (synthActive && isSpeechSynthesisSupported()) {
+        try {
+          window.speechSynthesis.resume();
+          options.onStateChange?.(true);
+        } catch {
+          // Ignore synth resume error
+        }
+      }
+    },
+    stop: () => {
+      clearFallbackTimer();
+      audioRef = null;
+      synthActive = false;
+      stopSpeaking();
+      options.onStateChange?.(false);
+    },
+  };
 }
 
 export interface AudioInputDeviceInfo {
@@ -429,6 +640,8 @@ export async function requestMicAndStartRecognition(callbacks: {
   onError: (status: MicStartStatus, message: string) => void;
   onEnd: () => void;
   skipMicPrecheck?: boolean;
+  continuous?: boolean;
+  lang?: string;
 }): Promise<MicStartResult> {
   // Ensure AI speech never interrupts or overlaps user microphone input
   stopSpeaking();
@@ -460,9 +673,9 @@ export async function requestMicAndStartRecognition(callbacks: {
 
   try {
     const recognition = new Ctor();
-    recognition.lang = 'en-US';
+    recognition.lang = callbacks.lang || 'en-IN';
     recognition.interimResults = true;
-    recognition.continuous = false;
+    recognition.continuous = callbacks.continuous ?? true;
     recognition.maxAlternatives = 1;
 
     recognition.onresult = (event) => {
