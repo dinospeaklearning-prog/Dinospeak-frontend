@@ -51,6 +51,95 @@ function extensionForMime(mime: string): string {
   return 'webm';
 }
 
+function writeAsciiString(view: DataView, offset: number, str: string): void {
+  for (let i = 0; i < str.length; i += 1) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+function encodeFloat32To16kWavBlob(samples: Float32Array, sampleRate: number): Blob {
+  const dataLen = samples.length * 2;
+  const buf = new ArrayBuffer(44 + dataLen);
+  const view = new DataView(buf);
+  writeAsciiString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataLen, true);
+  writeAsciiString(view, 8, 'WAVE');
+  writeAsciiString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAsciiString(view, 36, 'data');
+  view.setUint32(40, dataLen, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    offset += 2;
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function prepareUploadAudioBlob(
+  blob: Blob,
+  fallbackMime: string
+): Promise<{ uploadBlob: Blob; filename: string; isSilent: boolean }> {
+  const cleanMime = (blob.type || fallbackMime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  if (typeof window === 'undefined') {
+    return { uploadBlob: blob, filename: `voice.${extensionForMime(cleanMime)}`, isSilent: false };
+  }
+  const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+  const OfflineCtx = (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+  if (!AudioCtx || !OfflineCtx || typeof blob.arrayBuffer !== 'function') {
+    return { uploadBlob: blob, filename: `voice.${extensionForMime(cleanMime)}`, isSilent: false };
+  }
+
+  let tmpCtx: AudioContext | null = null;
+  try {
+    const rawBuf = await blob.arrayBuffer();
+    tmpCtx = new AudioCtx() as AudioContext;
+    const decoded = await tmpCtx.decodeAudioData(rawBuf.slice(0));
+    const targetRate = 16000;
+    const targetLen = Math.max(1, Math.ceil(decoded.duration * targetRate));
+    const offline = new OfflineCtx(1, targetLen, targetRate) as OfflineAudioContext;
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+    const channelData = rendered.getChannelData(0);
+
+    let peak = 0;
+    for (let i = 0; i < channelData.length; i += 1) {
+      const v = Math.abs(channelData[i]);
+      if (v > peak) peak = v;
+    }
+    if (peak < 0.002) {
+      return { uploadBlob: blob, filename: 'voice.wav', isSilent: true };
+    }
+    return {
+      uploadBlob: encodeFloat32To16kWavBlob(channelData, targetRate),
+      filename: 'voice.wav',
+      isSilent: false,
+    };
+  } catch (decodeErr) {
+    console.warn('[DinoSpeak Audio] Client WAV transcode skipped, uploading native blob:', decodeErr);
+    return { uploadBlob: blob, filename: `voice.${extensionForMime(cleanMime)}`, isSilent: false };
+  } finally {
+    if (tmpCtx) {
+      try {
+        await tmpCtx.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
 export function useAdaptiveSpeechRecorder({
   apiUrl,
   authToken,
@@ -216,63 +305,96 @@ export function useAdaptiveSpeechRecorder({
         };
       }
 
-      try {
-        const cleanMime = (blob.type || preferredMimeRef.current || 'audio/webm').split(';')[0].trim() || 'audio/webm';
-        const ext = extensionForMime(cleanMime);
-        const formData = new FormData();
-        formData.append('file', blob, `voice.${ext}`);
+      const prepared = await prepareUploadAudioBlob(blob, preferredMimeRef.current || 'audio/webm');
+      if (runId !== sessionTokenIdRef.current) {
+        return { transcript: '', status: 'unavailable', message: '' };
+      }
+      if (prepared.isSilent) {
+        return {
+          transcript: '',
+          status: 'silent',
+          message: "We couldn't hear you clearly. Let's try again!",
+        };
+      }
 
-        const res = await fetch(`${apiUrl}/student/modules/transcribe-audio`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${authToken}` },
-          body: formData,
-        });
-        if (runId !== sessionTokenIdRef.current) {
-          return { transcript: '', status: 'unavailable', message: '' };
-        }
-        if (!res.ok) {
-          console.warn(`[DinoSpeak STT] Endpoint HTTP ${res.status} (${cleanMime}, ${blob.size} bytes)`);
+      const maxAttempts = 2;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const formData = new FormData();
+          formData.append('file', prepared.uploadBlob, prepared.filename);
+
+          const res = await fetch(`${apiUrl}/student/modules/transcribe-audio`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${authToken}` },
+            body: formData,
+          });
+          if (runId !== sessionTokenIdRef.current) {
+            return { transcript: '', status: 'unavailable', message: '' };
+          }
+          if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts) {
+            console.warn(`[DinoSpeak STT] Transient HTTP ${res.status}; retrying automatically...`);
+            await new Promise((r) => setTimeout(r, 900));
+            continue;
+          }
+          if (!res.ok) {
+            console.warn(
+              `[DinoSpeak STT] Endpoint HTTP ${res.status} (${prepared.uploadBlob.type}, ${prepared.uploadBlob.size} bytes)`
+            );
+            return {
+              transcript: '',
+              status: res.status === 429 ? 'quota_exceeded' : 'unavailable',
+              message:
+                res.status === 429
+                  ? 'Voice helper is resting right now. Wait a moment and tap Retry!'
+                  : "Couldn't check your voice right now. Let's try again!",
+            };
+          }
+          const payload = await res.json().catch(() => null);
+          if (!payload) {
+            console.warn('[DinoSpeak STT] Invalid JSON response from /transcribe-audio');
+            return {
+              transcript: '',
+              status: 'unavailable',
+              message: "Couldn't check your voice right now. Let's try again!",
+            };
+          }
+          if (payload.status && payload.status !== 'ok') {
+            console.warn('[DinoSpeak STT] Backend status:', payload.status, payload.error_code || '', payload.engine_source || '');
+          }
+          const parsedTxt = String(payload.transcript || '').trim();
+          const st: SttResultStatus =
+            payload.status === 'ok' || payload.status === 'silent' || payload.status === 'quota_exceeded' || payload.status === 'unavailable'
+              ? payload.status
+              : parsedTxt
+                ? 'ok'
+                : 'unavailable';
+          if (st === 'unavailable' && !parsedTxt && attempt < maxAttempts && payload.error_code !== 'missing_api_key') {
+            await new Promise((r) => setTimeout(r, 900));
+            continue;
+          }
           return {
-            transcript: '',
-            status: res.status === 429 ? 'quota_exceeded' : 'unavailable',
-            message:
-              res.status === 429
-                ? 'Voice helper is resting right now. Wait a moment and tap Retry!'
-                : "Couldn't check your voice. Let's try again!",
+            transcript: parsedTxt,
+            status: st,
+            message: String(payload.message || ''),
           };
-        }
-        const payload = await res.json().catch(() => null);
-        if (!payload) {
-          console.warn('[DinoSpeak STT] Invalid JSON response from /transcribe-audio');
+        } catch (err) {
+          console.warn(`[DinoSpeak STT] Network fetch exception (attempt ${attempt}/${maxAttempts}):`, err);
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 900));
+            continue;
+          }
           return {
             transcript: '',
             status: 'unavailable',
-            message: "Couldn't check your voice. Let's try again!",
+            message: "Couldn't check your voice right now. Let's try again!",
           };
         }
-        if (payload.status && payload.status !== 'ok') {
-          console.warn('[DinoSpeak STT] Backend status:', payload.status, payload.error_code || '', payload.engine_source || '');
-        }
-        const parsedTxt = String(payload.transcript || '').trim();
-        const st: SttResultStatus =
-          payload.status === 'ok' || payload.status === 'silent' || payload.status === 'quota_exceeded' || payload.status === 'unavailable'
-            ? payload.status
-            : parsedTxt
-              ? 'ok'
-              : 'unavailable';
-        return {
-          transcript: parsedTxt,
-          status: st,
-          message: String(payload.message || ''),
-        };
-      } catch (err) {
-        console.warn('[DinoSpeak STT] Network fetch exception:', err);
-        return {
-          transcript: '',
-          status: 'unavailable',
-          message: "Couldn't check your voice. Let's try again!",
-        };
       }
+      return {
+        transcript: '',
+        status: 'unavailable',
+        message: "Couldn't check your voice right now. Let's try again!",
+      };
     },
     [apiUrl, authToken]
   );
@@ -488,6 +610,12 @@ export function useAdaptiveSpeechRecorder({
     const stream = micOpen.stream;
     mediaStreamRef.current = stream;
     setPhase('listening');
+    if (authToken && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+      void fetch(`${apiUrl}/student/modules/stt-warmup`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => {});
+    }
     void detectAvailableMicrophones().then((list) => {
       if (list.length > 0) setAvailableMics(list);
     });

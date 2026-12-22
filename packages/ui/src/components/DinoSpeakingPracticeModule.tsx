@@ -146,6 +146,7 @@ export function DinoSpeakingPracticeModule({
   const [submittingRound, setSubmittingRound] = useState(false);
   const [roundResult, setRoundResult] = useState<RoundSubmitResult | null>(null);
   const [showTextFallback, setShowTextFallback] = useState(false);
+  const [showAdvancedMic, setShowAdvancedMic] = useState(false);
 
   const exercises = normalizeExercises(activeRound);
   const totalQ = Math.max(1, exercises.length);
@@ -708,22 +709,35 @@ export function DinoSpeakingPracticeModule({
         </Text>
 
         {recorder.availableMics.length > 1 && Platform.OS === 'web' ? (
-          <View style={styles.micChipsRow}>
-            <Text style={styles.micChipHeading}>🎙️ {t('Mic:', 'மைக்:')}</Text>
-            {recorder.availableMics.slice(0, 3).map((m) => (
-              <Pressable
-                key={m.deviceId}
-                onPress={() => recorder.setSelectedMicId(m.deviceId)}
-                style={[
-                  styles.micChip,
-                  recorder.selectedMicId === m.deviceId && styles.micChipActive,
-                ]}
-              >
-                <Text numberOfLines={1} style={styles.micChipTxt}>
-                  {m.label}
-                </Text>
-              </Pressable>
-            ))}
+          <View style={{ alignItems: 'center', gap: 6 }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAdvancedMic((v) => !v)}
+              style={{ paddingVertical: 2, paddingHorizontal: 8 }}
+            >
+              <Text style={styles.typeToggleTxt}>
+                ⚙️ {showAdvancedMic ? t('Hide Audio Settings', 'மறை') : t('Advanced Audio', 'ஒலி அமைப்பு')}
+              </Text>
+            </Pressable>
+            {showAdvancedMic ? (
+              <View style={styles.micChipsRow}>
+                <Text style={styles.micChipHeading}>🎙️ {t('Mic:', 'மைக்:')}</Text>
+                {recorder.availableMics.slice(0, 3).map((m) => (
+                  <Pressable
+                    key={m.deviceId}
+                    onPress={() => recorder.setSelectedMicId(m.deviceId)}
+                    style={[
+                      styles.micChip,
+                      recorder.selectedMicId === m.deviceId && styles.micChipActive,
+                    ]}
+                  >
+                    <Text numberOfLines={1} style={styles.micChipTxt}>
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
           </View>
         ) : null}
 
