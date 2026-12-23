@@ -141,7 +141,7 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
             `${stats.stories_completed_count} / ${stats.stories_total_count} Stories Read`,
             `${stats.stories_completed_count} / ${stats.stories_total_count} கதைகள்`
           )
-        : t('21 Bilingual Storybooks', '21 இருமொழி கதைகள்'),
+        : t('10 EN + 10 TA Animated Stories', '10 ஆங்கிலம் + 10 தமிழ் கதைகள்'),
     },
     {
       key: 'rhymes',
@@ -161,7 +161,7 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
             `${stats.rhymes_completed_count} / ${stats.rhymes_total_count} Rhymes Played`,
             `${stats.rhymes_completed_count} / ${stats.rhymes_total_count} பாடல்கள்`
           )
-        : t('22 English & Tamil Rhymes', '22 ஆங்கிலம் & தமிழ் பாடல்கள்'),
+        : t('10 EN + 10 TA Nursery Rhymes', '10 ஆங்கிலம் + 10 தமிழ் பாடல்கள்'),
     },
   ];
 

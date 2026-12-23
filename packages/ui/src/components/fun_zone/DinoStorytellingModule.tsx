@@ -1,22 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Image,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
-import { fetchNaturalTtsUrl, stopSpeaking } from '../../utils/speechSupport';
 import { getStorySceneUri } from './FunZoneArtAssets';
-import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
+import { FunZoneMascot } from './FunZoneShared';
+import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
 
 export interface DinoStorytellingModuleProps {
   apiUrl: string;
@@ -29,29 +28,21 @@ interface StorySummary {
   category: string;
   title_en: string;
   title_ta: string;
+  description?: string;
   cover_key: string;
   cover_image_url?: string | null;
+  thumbnail_url?: string | null;
   video_url?: string | null;
-  has_real_cartoon_video?: boolean;
-  subtitles_vtt?: string | null;
+  youtube_video_id?: string | null;
+  duration_seconds: number;
   moral_en: string;
   moral_ta: string;
-  page_count: number;
-  last_page_number: number;
+  language_mode: string;
+  class_min: number;
+  class_max: number;
   read_completed: boolean;
   quiz_completed: boolean;
   quiz_score_percent: number;
-}
-
-interface StoryPage {
-  id: number;
-  page_number: number;
-  text_en: string;
-  text_ta: string;
-  illustration_key: string;
-  illustration_image_url?: string | null;
-  audio_en_url?: string | null;
-  audio_ta_url?: string | null;
 }
 
 interface StoryQuizQuestion {
@@ -69,67 +60,25 @@ interface StoryQuizQuestion {
 const STORY_CATEGORIES: { key: string; icon: string; en: string; ta: string }[] = [
   { key: 'all', icon: '📚', en: 'All Stories', ta: 'அனைத்து கதைகள்' },
   { key: 'moral', icon: '⭐', en: 'Moral Stories', ta: 'நீதிக் கதைகள்' },
-  { key: 'animal', icon: '🦊', en: 'Animal Stories', ta: 'விலங்குக் கதைகள்' },
-  { key: 'adventure', icon: '⛰️', en: 'Adventure', ta: 'சாகசக் கதைகள்' },
-  { key: 'friendship', icon: '🤝', en: 'Friendship', ta: 'நட்புக் கதைகள்' },
-  { key: 'bedtime', icon: '🌙', en: 'Bedtime', ta: 'இரவு கதைகள்' },
-  { key: 'habits', icon: '🌿', en: 'Good Habits', ta: 'நல்ல பழக்கங்கள்' },
-  { key: 'educational', icon: '🔬', en: 'Educational', ta: 'கல்விக் கதைகள்' },
+  { key: 'animal', icon: '🦁', en: 'Animal Stories', ta: 'விலங்குக் கதைகள்' },
+  { key: 'bedtime', icon: '🌙', en: 'Bedtime Stories', ta: 'இரவு கதைகள்' },
+  { key: 'educational', icon: '🔬', en: 'Educational Stories', ta: 'கல்விக் கதைகள்' },
+  { key: 'folk', icon: '🪷', en: 'Folk Tales', ta: 'நாட்டுப்புறக் கதைகள்' },
+  { key: 'short', icon: '⚡', en: 'Short Stories', ta: 'சிறு கதைகள்' },
 ];
 
-function parseVttSeconds(ts: string): number {
-  const m = ts.trim().match(/(?:(\d+):)?(\d{2}):(\d{2})[.,](\d{3})/);
-  if (!m) return 0;
-  return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
-}
+const CARD_PALETTES = [
+  { bg: '#F0FDF4', border: '#86EFAC' },
+  { bg: '#FEFCE8', border: '#FDE047' },
+  { bg: '#EFF6FF', border: '#93C5FD' },
+  { bg: '#FFF7ED', border: '#FDBA74' },
+];
 
-function fmtStoryTime(sec: number): string {
+function fmtTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
   const rem = s % 60;
-  return `${m < 10 ? '0' : ''}${m}:${rem < 10 ? '0' : ''}${rem}`;
-}
-
-interface ParsedStoryCue {
-  scene: number;
-  startSec: number;
-  endSec: number;
-  en: string;
-  ta: string;
-}
-
-function parseStoryVttCues(vtt?: string | null): ParsedStoryCue[] {
-  if (!vtt) return [];
-  const blocks = vtt.split(/\r?\n\r?\n/);
-  const out: ParsedStoryCue[] = [];
-  for (const blk of blocks) {
-    const lines = blk.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const arrowLineIdx = lines.findIndex((l) => l.includes('-->'));
-    if (arrowLineIdx < 0) continue;
-    const [rawStart, rawEnd] = lines[arrowLineIdx].split('-->').map((s) => s.trim().split(/\s+/)[0]);
-    const payloadRaw = lines.slice(arrowLineIdx + 1).join(' ');
-    let scene = out.length + 1;
-    let en = payloadRaw;
-    let ta = payloadRaw;
-    try {
-      const parsed = JSON.parse(payloadRaw);
-      if (parsed && typeof parsed === 'object') {
-        scene = Number(parsed.scene || scene);
-        en = String(parsed.en || en);
-        ta = String(parsed.ta || en);
-      }
-    } catch {
-      // plain text VTT fallback
-    }
-    out.push({
-      scene,
-      startSec: parseVttSeconds(rawStart),
-      endSec: parseVttSeconds(rawEnd),
-      en,
-      ta,
-    });
-  }
-  return out;
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
 }
 
 export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytellingModuleProps) {
@@ -137,49 +86,29 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   const { isTamil, t } = useLanguage();
   const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
 
-  const isDesktop = width >= 980;
-  const isCompact = width < 680;
+  const isWide = width >= 860;
+  const activeLang: 'en' | 'ta' = isTamil ? 'ta' : 'en';
 
   const [category, setCategory] = useState('all');
-  const [storyLang, setStoryLang] = useState<'en' | 'ta'>(isTamil ? 'ta' : 'en');
-  const [speedMode, setSpeedMode] = useState<'normal' | 'slow'>('normal');
-
+  const [searchQuery, setSearchQuery] = useState('');
   const [stories, setStories] = useState<StorySummary[]>([]);
-  const [selectedStoryId, setSelectedStoryId] = useState<number | null>(null);
-  const [pages, setPages] = useState<StoryPage[]>([]);
+  const [selectedStory, setSelectedStory] = useState<StorySummary | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<StoryQuizQuestion[]>([]);
-  const [pageIdx, setPageIdx] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loadingList, setLoadingList] = useState(false);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<number, boolean>>({});
 
-  // Continuous Cartoon Cinema playback state
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [sceneProgressPct, setSceneProgressPct] = useState(0);
-  const [sceneElapsedSec, setSceneElapsedSec] = useState(0);
-  const [sceneDurSec, setSceneDurSec] = useState(6);
-  const [watchCompleted, setWatchCompleted] = useState(false);
-  const [volume, setVolume] = useState(1.0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [customVideoFailed, setCustomVideoFailed] = useState(false);
-  const [videoTimeSec, setVideoTimeSec] = useState(0);
-  const [videoDurSec, setVideoDurSec] = useState(0);
-  const [videoPlaying, setVideoPlaying] = useState(false);
-  const [voiceWarning, setVoiceWarning] = useState<string | null>(null);
+  // Video ended -> Story Completed -> Moral + Start Quiz
+  const [videoEnded, setVideoEnded] = useState(false);
+  const [videoRewardMsg, setVideoRewardMsg] = useState<string | null>(null);
+  const [playerReplayKey, setPlayerReplayKey] = useState(0);
 
-  const audioElRef = useRef<HTMLAudioElement | null>(null);
-  const videoElRef = useRef<HTMLVideoElement | null>(null);
-  const theaterHostRef = useRef<any>(null);
-  const sceneTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const playEpochRef = useRef(0);
-  const sceneAnim = useRef(new Animated.Value(0)).current;
-  const cartoonBob = useRef(new Animated.Value(0)).current;
-  const cloudDrift = useRef(new Animated.Value(0)).current;
-
-  // Story Quiz state
+  // 5-Question Comprehension Quiz state
   const [quizOpen, setQuizOpen] = useState(false);
   const [qIdx, setQIdx] = useState(0);
   const [selectedAns, setSelectedAns] = useState<number[]>([]);
-  const [quizFeedback, setQuizFeedback] = useState<string | null>(null);
+  const [checkedQuestions, setCheckedQuestions] = useState<Record<number, boolean>>({});
+  const [submittingQuiz, setSubmittingQuiz] = useState(false);
   const [quizResult, setQuizResult] = useState<{
     score_percent: number;
     correct_count: number;
@@ -188,70 +117,15 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     message: string;
   } | null>(null);
 
-  const clearSceneTimer = useCallback(() => {
-    if (sceneTimerRef.current) {
-      clearInterval(sceneTimerRef.current);
-      sceneTimerRef.current = null;
-    }
-  }, []);
-
-  const stopNarration = useCallback(() => {
-    playEpochRef.current += 1;
-    clearSceneTimer();
-    stopSpeaking();
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-      audioElRef.current.currentTime = 0;
-      audioElRef.current = null;
-    }
-    if (videoElRef.current) {
-      videoElRef.current.pause();
-      videoElRef.current.currentTime = 0;
-    }
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    setVideoPlaying(false);
-    setVideoTimeSec(0);
-    setSceneProgressPct(0);
-    setSceneElapsedSec(0);
-    setIsPlaying(false);
-    setIsPaused(false);
-  }, [clearSceneTimer]);
-
-  useEffect(() => {
-    const bobLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(cartoonBob, { toValue: 1, duration: 900, useNativeDriver: false }),
-        Animated.timing(cartoonBob, { toValue: 0, duration: 900, useNativeDriver: false }),
-      ])
-    );
-    const cloudLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(cloudDrift, { toValue: 1, duration: 5200, useNativeDriver: false }),
-        Animated.timing(cloudDrift, { toValue: 0, duration: 5200, useNativeDriver: false }),
-      ])
-    );
-    bobLoop.start();
-    cloudLoop.start();
-    return () => {
-      bobLoop.stop();
-      cloudLoop.stop();
-    };
-  }, [cartoonBob, cloudDrift]);
-
-  // Always stop narration on unmount or navigation away
-  useEffect(() => () => stopNarration(), [stopNarration]);
-
-  useEffect(() => {
-    setStoryLang(isTamil ? 'ta' : 'en');
-  }, [isTamil]);
-
   const loadStories = useCallback(async () => {
     if (!sessionToken) return;
-    setLoading(true);
+    setLoadingList(true);
     try {
-      const res = await fetch(`${apiUrl}/student/fun-zone/stories?category=${encodeURIComponent(category)}`, {
+      const params = new URLSearchParams();
+      params.set('language', activeLang);
+      if (category !== 'all') params.set('category', category);
+      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+      const res = await fetch(`${apiUrl}/student/fun-zone/stories?${params.toString()}`, {
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
       if (res.status === 401) {
@@ -259,352 +133,533 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         return;
       }
       if (res.ok) {
-        const list: StorySummary[] = await res.json();
+        const list = (await res.json()) as StorySummary[];
         setStories(list);
-        if (list.length > 0) {
-          setSelectedStoryId((prev) => (prev && list.some((s) => s.id === prev) ? prev : list[0].id));
-        }
       }
     } finally {
-      setLoading(false);
+      setLoadingList(false);
     }
-  }, [apiUrl, category, sessionToken, handleUnauthorized]);
+  }, [apiUrl, activeLang, category, searchQuery, sessionToken, handleUnauthorized]);
 
   useEffect(() => {
+    setSelectedStory(null);
+    setQuizOpen(false);
+    setQuizResult(null);
+    setVideoEnded(false);
+    setVideoRewardMsg(null);
     void loadStories();
-  }, [loadStories]);
+  }, [activeLang]);
 
-  const loadStoryDetail = useCallback(
-    async (sid: number) => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadStories();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [category, searchQuery, loadStories]);
+
+  const openStory = useCallback(
+    async (summary: StorySummary) => {
       if (!sessionToken) return;
-      stopNarration();
+      setSelectedStory(summary);
+      setQuizQuestions([]);
       setQuizOpen(false);
       setQuizResult(null);
-      setQuizFeedback(null);
-      const res = await fetch(`${apiUrl}/student/fun-zone/stories/${sid}`, {
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      });
-      if (res.ok) {
-        const body = await res.json();
-        const pgs: StoryPage[] = body.pages || [];
-        if (body.story) {
-          setStories((prev) =>
-            prev.map((s) => (s.id === sid ? { ...s, ...body.story } : s))
-          );
+      setVideoRewardMsg(null);
+      setVideoEnded(Boolean(summary.read_completed));
+      setQIdx(0);
+      setSelectedAns([]);
+      setCheckedQuestions({});
+      setLoadingDetail(true);
+      try {
+        const res = await fetch(`${apiUrl}/student/fun-zone/stories/${summary.id}`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        });
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
         }
-        setPages(pgs);
-        setQuizQuestions(body.quiz_questions || []);
-        setPageIdx(0);
-        setWatchCompleted(Boolean(body.story?.read_completed));
-        setCustomVideoFailed(false);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.story) setSelectedStory(data.story);
+          setQuizQuestions(data.quiz_questions || []);
+          const qCount = (data.quiz_questions || []).length;
+          setSelectedAns(new Array(qCount).fill(-1));
+        }
+      } finally {
+        setLoadingDetail(false);
       }
     },
-    [apiUrl, sessionToken, stopNarration]
+    [apiUrl, sessionToken, handleUnauthorized]
   );
 
-  useEffect(() => {
-    if (selectedStoryId !== null) void loadStoryDetail(selectedStoryId);
-  }, [selectedStoryId, loadStoryDetail]);
-
-  const currentStory = useMemo(
-    () => stories.find((s) => s.id === selectedStoryId) || null,
-    [stories, selectedStoryId]
-  );
-  const vttCues = useMemo(() => parseStoryVttCues(currentStory?.subtitles_vtt), [currentStory?.subtitles_vtt]);
-  const activeVttCue = useMemo(() => {
-    if (!vttCues.length) return null;
-    const found = vttCues.find((c) => videoTimeSec >= c.startSec && videoTimeSec <= c.endSec);
-    return found || vttCues[0];
-  }, [vttCues, videoTimeSec]);
-  const currentPage = pages[pageIdx] || null;
-  const pageText = useMemo(() => {
-    if (!currentPage) return '';
-    return storyLang === 'ta' ? currentPage.text_ta : currentPage.text_en;
-  }, [currentPage, storyLang]);
-
-  const sentences = useMemo(
-    () =>
-      pageText
-        .split(/(?<=[.!?।])\s+/)
-        .map((s) => s.trim())
-        .filter(Boolean),
-    [pageText]
-  );
-
-  const persistProgress = useCallback(
-    async (pNum: number, done: boolean) => {
-      if (!sessionToken || !currentStory) return;
-      const res = await fetch(`${apiUrl}/student/fun-zone/stories/${currentStory.id}/progress`, {
+  const handleVideoEnded = useCallback(async () => {
+    setVideoEnded(true);
+    if (!selectedStory || !sessionToken) return;
+    try {
+      const res = await fetch(`${apiUrl}/student/fun-zone/stories/${selectedStory.id}/progress`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${sessionToken}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ last_page_number: pNum, mark_read_completed: done }),
+        body: JSON.stringify({ last_page_number: 1, mark_read_completed: true }),
       });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (res.ok) {
-        const body = await res.json();
-        if (body.xp_earned > 0) {
-          await refreshProfile(apiUrl);
-          onCoinsChanged?.();
-        }
+        const data = await res.json();
+        setVideoRewardMsg(data?.message || null);
+        setSelectedStory((prev) => (prev ? { ...prev, read_completed: true } : prev));
         setStories((prev) =>
-          prev.map((s) =>
-            s.id === currentStory.id
-              ? { ...s, last_page_number: pNum, read_completed: s.read_completed || done }
-              : s
-          )
+          prev.map((s) => (s.id === selectedStory.id ? { ...s, read_completed: true } : s))
         );
+        void refreshProfile(apiUrl);
+        onCoinsChanged?.();
       }
-    },
-    [apiUrl, currentStory, sessionToken, refreshProfile, onCoinsChanged]
-  );
-
-  const handlePlaySceneAt = useCallback(
-    async (targetIdx: number, speedOverride?: 'normal' | 'slow') => {
-      if (!pages.length || !currentStory) return;
-      const clampedIdx = Math.max(0, Math.min(pages.length - 1, targetIdx));
-      const spd = speedOverride ?? speedMode;
-      clearSceneTimer();
-      stopSpeaking();
-      if (audioElRef.current) {
-        audioElRef.current.pause();
-        audioElRef.current = null;
-      }
-
-      playEpochRef.current += 1;
-      const myEpoch = playEpochRef.current;
-
-      setPageIdx(clampedIdx);
-      setIsPlaying(true);
-      setIsPaused(false);
-      setVoiceWarning(null);
-      setSceneElapsedSec(0);
-      setSceneProgressPct(0);
-
-      const pageObj = pages[clampedIdx];
-      const textToSpeak = storyLang === 'ta' ? pageObj.text_ta : pageObj.text_en;
-      const customUrl = storyLang === 'ta' ? pageObj.audio_ta_url : pageObj.audio_en_url;
-
-      // Prefetch next scene audio in parallel so scene advance is instant
-      if (clampedIdx + 1 < pages.length) {
-        const nextPageObj = pages[clampedIdx + 1];
-        const nextText = storyLang === 'ta' ? nextPageObj.text_ta : nextPageObj.text_en;
-        void fetchNaturalTtsUrl(nextText, storyLang, spd).catch(() => null);
-      }
-
-      const advanceAfterScene = () => {
-        if (myEpoch !== playEpochRef.current) return;
-        if (clampedIdx + 1 < pages.length) {
-          void persistProgress(clampedIdx + 2, clampedIdx + 1 === pages.length - 1);
-          void handlePlaySceneAt(clampedIdx + 1, spd);
-        } else {
-          setIsPlaying(false);
-          setIsPaused(false);
-          setSceneProgressPct(100);
-          setWatchCompleted(true);
-          void persistProgress(pages.length, true);
-        }
-      };
-
-      let resolvedUrl: string | null = customUrl
-        ? customUrl.startsWith('http')
-          ? customUrl
-          : `${apiUrl}${customUrl}`
-        : null;
-      if (!resolvedUrl && Platform.OS === 'web') {
-        resolvedUrl = await fetchNaturalTtsUrl(textToSpeak, storyLang, spd).catch(() => null);
-      }
-      if (myEpoch !== playEpochRef.current) return;
-
-      if (resolvedUrl && Platform.OS === 'web' && typeof Audio !== 'undefined') {
-        const audio = new window.Audio(resolvedUrl);
-        audio.volume = volume;
-        audioElRef.current = audio;
-        audio.onloadedmetadata = () => {
-          if (audio.duration && !Number.isNaN(audio.duration)) {
-            setSceneDurSec(audio.duration);
-          }
-        };
-        audio.ontimeupdate = () => {
-          if (myEpoch !== playEpochRef.current) return;
-          const d = audio.duration && !Number.isNaN(audio.duration) ? audio.duration : 6;
-          setSceneDurSec(d);
-          setSceneElapsedSec(audio.currentTime);
-          setSceneProgressPct(Math.min(100, Math.round((audio.currentTime / Math.max(0.5, d)) * 100)));
-        };
-        audio.onended = advanceAfterScene;
-        audio.onerror = () => {
-          if (myEpoch !== playEpochRef.current) return;
-          // Seamless silent/timed fallback if audio stream errors
-          let ticks = 0;
-          const totalMs = Math.max(4200, Math.min(9000, textToSpeak.length * 65));
-          setSceneDurSec(totalMs / 1000);
-          sceneTimerRef.current = setInterval(() => {
-            if (myEpoch !== playEpochRef.current) {
-              clearSceneTimer();
-              return;
-            }
-            ticks += 250;
-            setSceneElapsedSec(ticks / 1000);
-            setSceneProgressPct(Math.min(100, Math.round((ticks / totalMs) * 100)));
-            if (ticks >= totalMs) {
-              clearSceneTimer();
-              advanceAfterScene();
-            }
-          }, 250);
-        };
-        try {
-          await audio.play();
-          return;
-        } catch {
-          // Continue to browser TTS/timer fallback
-        }
-      }
-
-      if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        const voices = window.speechSynthesis.getVoices?.() ?? [];
-        const prefix = storyLang === 'ta' ? 'ta' : 'en';
-        const matched = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
-        if (matched || storyLang === 'en') {
-          window.speechSynthesis.cancel();
-          const utt = new SpeechSynthesisUtterance(textToSpeak);
-          if (matched) utt.voice = matched;
-          utt.lang = storyLang === 'ta' ? 'ta-IN' : 'en-IN';
-          utt.rate = spd === 'slow' ? 0.78 : 0.96;
-          utt.volume = volume;
-          const estSec = Math.max(4.5, Math.min(10, textToSpeak.length * 0.065));
-          setSceneDurSec(estSec);
-          const startedAt = Date.now();
-          sceneTimerRef.current = setInterval(() => {
-            const elapsed = (Date.now() - startedAt) / 1000;
-            setSceneElapsedSec(elapsed);
-            setSceneProgressPct(Math.min(96, Math.round((elapsed / estSec) * 100)));
-          }, 250);
-          utt.onend = () => {
-            clearSceneTimer();
-            advanceAfterScene();
-          };
-          utt.onerror = () => {
-            clearSceneTimer();
-            advanceAfterScene();
-          };
-          window.speechSynthesis.speak(utt);
-          return;
-        }
-      }
-
-      // Timed animated cartoon storyboard fallback (never freezes!)
-      let ticks = 0;
-      const totalMs = Math.max(4200, Math.min(8500, textToSpeak.length * 60));
-      setSceneDurSec(totalMs / 1000);
-      sceneTimerRef.current = setInterval(() => {
-        if (myEpoch !== playEpochRef.current) {
-          clearSceneTimer();
-          return;
-        }
-        ticks += 250;
-        setSceneElapsedSec(ticks / 1000);
-        setSceneProgressPct(Math.min(100, Math.round((ticks / totalMs) * 100)));
-        if (ticks >= totalMs) {
-          clearSceneTimer();
-          advanceAfterScene();
-        }
-      }, 250);
-    },
-    [pages, currentStory, speedMode, storyLang, apiUrl, volume, clearSceneTimer, persistProgress]
-  );
-
-  const handlePlayCartoon = () => {
-    if (isPaused && audioElRef.current) {
-      void audioElRef.current.play().catch(() => {});
-      setIsPaused(false);
-      setIsPlaying(true);
-      return;
+    } catch {
+      // keep videoEnded = true so Start Quiz stays unlocked
     }
-    void handlePlaySceneAt(pageIdx);
-  };
+  }, [apiUrl, selectedStory, sessionToken, handleUnauthorized, refreshProfile, onCoinsChanged]);
 
-  const handlePauseCartoon = () => {
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-    }
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-    clearSceneTimer();
-    setIsPaused(true);
-    setIsPlaying(false);
-  };
+  const startQuiz = useCallback(() => {
+    setQuizOpen(true);
+    setQIdx(0);
+    setSelectedAns(new Array(quizQuestions.length).fill(-1));
+    setCheckedQuestions({});
+    setQuizResult(null);
+  }, [quizQuestions.length]);
 
-  const handleReplayCartoon = () => {
-    setWatchCompleted(false);
-    void handlePlaySceneAt(0);
-  };
-
-  const handleToggleFullscreen = () => {
-    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
-    const el = theaterHostRef.current as HTMLElement | null;
-    if (!el) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.();
-      setIsFullscreen(false);
-    } else if (typeof el.requestFullscreen === 'function') {
-      void el.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
-    }
-  };
-
-  useEffect(() => {
-    if (audioElRef.current) {
-      audioElRef.current.volume = volume;
-    }
-  }, [volume]);
-
-  useEffect(() => {
-    sceneAnim.setValue(0);
-    Animated.timing(sceneAnim, { toValue: 1, duration: 420, useNativeDriver: false }).start();
-  }, [pageIdx, selectedStoryId, sceneAnim]);
-
-  const handleSubmitQuiz = async () => {
-    if (!sessionToken || !currentStory) return;
-    const res = await fetch(`${apiUrl}/student/fun-zone/stories/${currentStory.id}/quiz`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${sessionToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ selected_indices: selectedAns }),
-    });
-    if (res.ok) {
-      const body = await res.json();
-      setQuizResult({
-        score_percent: body.score_percent,
-        correct_count: body.correct_count,
-        total_questions: body.total_questions,
-        passed: body.passed,
-        message: body.reward?.message || 'Completed!',
+  const submitQuiz = useCallback(async () => {
+    if (!selectedStory || !sessionToken) return;
+    setSubmittingQuiz(true);
+    try {
+      const res = await fetch(`${apiUrl}/student/fun-zone/stories/${selectedStory.id}/quiz`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ selected_indices: selectedAns }),
       });
-      await loadStories();
-      await refreshProfile(apiUrl);
-      onCoinsChanged?.();
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        setQuizResult({
+          score_percent: data.score_percent,
+          correct_count: data.correct_count,
+          total_questions: data.total_questions,
+          passed: data.passed,
+          message: data.reward?.message || '',
+        });
+        if (data.passed) {
+          setSelectedStory((prev) =>
+            prev ? { ...prev, quiz_completed: true, quiz_score_percent: data.score_percent } : prev
+          );
+          setStories((prev) =>
+            prev.map((s) =>
+              s.id === selectedStory.id
+                ? { ...s, quiz_completed: true, quiz_score_percent: data.score_percent }
+                : s
+            )
+          );
+        }
+        void refreshProfile(apiUrl);
+        onCoinsChanged?.();
+      }
+    } finally {
+      setSubmittingQuiz(false);
     }
+  }, [apiUrl, selectedStory, sessionToken, selectedAns, handleUnauthorized, refreshProfile, onCoinsChanged]);
+
+  const displayTitle = (s: StorySummary) =>
+    activeLang === 'ta' ? s.title_ta || s.title_en : s.title_en;
+
+  const displayMoral = (s: StorySummary) =>
+    activeLang === 'ta' ? s.moral_ta || s.moral_en : s.moral_en;
+
+  const getThumbUrl = (s: StorySummary): string => {
+    if (brokenThumbs[s.id]) return getStorySceneUri(s.cover_key);
+    if (s.thumbnail_url) return s.thumbnail_url;
+    if (s.cover_image_url) return s.cover_image_url;
+    const ytId = s.youtube_video_id || extractYoutubeIdClient(s.video_url);
+    if (ytId) return `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    return getStorySceneUri(s.cover_key);
   };
+
+  // ── 5-QUESTION COMPREHENSION QUIZ VIEW ────────────────────────────────────
+  if (selectedStory && quizOpen) {
+    const totalQ = quizQuestions.length;
+    const currentQ = quizQuestions[qIdx];
+
+    if (quizResult) {
+      return (
+        <View style={styles.root}>
+          <View style={styles.quizCard}>
+            <Text style={styles.quizResultEmoji}>{quizResult.passed ? '🏆' : '🌟'}</Text>
+            <Text style={styles.quizResultTitle}>
+              {quizResult.passed
+                ? t('Awesome Job! Story Quiz Passed!', 'அருமை! கதை வினாடி வினாவில் வெற்றி!')
+                : t('Good Effort! Try Again for 60%+', 'நல்ல முயற்சி! மீண்டும் முயற்சி செய்யுங்கள்')}
+            </Text>
+            <View style={styles.scoreBadgeBig}>
+              <Text style={styles.scoreBadgeBigTxt}>
+                {quizResult.correct_count} / {quizResult.total_questions} ({quizResult.score_percent}%)
+              </Text>
+            </View>
+            {quizResult.message ? (
+              <Text style={styles.quizRewardText}>{quizResult.message}</Text>
+            ) : null}
+
+            <View style={styles.moralCard}>
+              <Text style={styles.moralTitle}>⭐ {t('Moral of the Story', 'கதையின் நீதி')}</Text>
+              <Text style={styles.moralBody}>{displayMoral(selectedStory)}</Text>
+            </View>
+
+            <View style={styles.quizEndBtns}>
+              <Pressable accessibilityRole="button" onPress={startQuiz} style={styles.retryBtn}>
+                <Text style={styles.retryBtnTxt}>↻ {t('Retry Quiz', 'மீண்டும் வினாடி வினா')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setQuizOpen(false);
+                  setQuizResult(null);
+                  setPlayerReplayKey((k) => k + 1);
+                }}
+                style={styles.watchAgainBtn}
+              >
+                <Text style={styles.watchAgainBtnTxt}>🎬 {t('Watch Story Again', 'கதையை மீண்டும் பார்')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setSelectedStory(null);
+                  setQuizOpen(false);
+                  setQuizResult(null);
+                }}
+                style={styles.backToListBtn}
+              >
+                <Text style={styles.backToListBtnTxt}>📚 {t('Back to Stories', 'கதைகளுக்குத் திரும்பு')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      );
+    }
+
+    if (!currentQ) {
+      return (
+        <View style={styles.root}>
+          <Pressable accessibilityRole="button" onPress={() => setQuizOpen(false)} style={styles.backPill}>
+            <Text style={styles.backPillTxt}>← {t('Back to Story Video', 'வீடியோவுக்குத் திரும்பு')}</Text>
+          </Pressable>
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>{t('Quiz questions are being prepared.', 'வினாக்கள் தயாராகின்றன.')}</Text>
+          </View>
+        </View>
+      );
+    }
+
+    const chosen = selectedAns[qIdx] ?? -1;
+    const isChecked = Boolean(checkedQuestions[qIdx]);
+    const isCorrect = chosen === currentQ.correct_index;
+    const qText = activeLang === 'ta' ? currentQ.question_ta || currentQ.question_en : currentQ.question_en;
+    const opts =
+      activeLang === 'ta' && currentQ.options_ta_json?.length
+        ? currentQ.options_ta_json
+        : currentQ.options_en_json;
+    const expl =
+      activeLang === 'ta'
+        ? currentQ.explanation_ta || currentQ.explanation_en
+        : currentQ.explanation_en;
+    const optionLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+    return (
+      <View style={styles.root}>
+        <View style={styles.playerTopRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setQuizOpen(false)}
+            style={styles.backPill}
+          >
+            <Text style={styles.backPillTxt}>← {t('Back to Video', 'வீடியோவுக்குத் திரும்பு')}</Text>
+          </Pressable>
+          <View style={styles.durationTopPill}>
+            <Text style={styles.durationTopTxt}>
+              {qIdx + 1} / {totalQ}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.quizCard}>
+          <View style={styles.quizHeaderRow}>
+            <Text style={styles.quizHeaderTitle}>
+              📋 {t(`Comprehension Quiz (${totalQ}/${totalQ})`, `கதைப் புரிதல் வினாக்கள் (${totalQ}/${totalQ})`)}
+            </Text>
+          </View>
+
+          <Text style={styles.questionPrompt}>
+            {qIdx + 1}. {qText}
+          </Text>
+
+          <View style={{ gap: 8 }}>
+            {opts.map((opt, idx) => {
+              const selected = chosen === idx;
+              const showRight = isChecked && idx === currentQ.correct_index;
+              const showWrong = isChecked && selected && idx !== currentQ.correct_index;
+              return (
+                <Pressable
+                  key={idx}
+                  accessibilityRole="button"
+                  disabled={isChecked}
+                  onPress={() =>
+                    setSelectedAns((prev) => {
+                      const next = [...prev];
+                      next[qIdx] = idx;
+                      return next;
+                    })
+                  }
+                  style={[
+                    styles.optionBtn,
+                    selected && !isChecked && styles.optionBtnSelected,
+                    showRight && styles.optionBtnRight,
+                    showWrong && styles.optionBtnWrong,
+                  ]}
+                >
+                  <View style={[styles.letterBadge, showRight && styles.letterBadgeRight]}>
+                    <Text style={[styles.letterBadgeTxt, showRight && { color: '#FFFFFF' }]}>
+                      {optionLetters[idx] || String(idx + 1)}
+                    </Text>
+                  </View>
+                  <Text style={styles.optionTxt}>{opt}</Text>
+                  {showRight ? <Text style={styles.checkMark}>✅</Text> : null}
+                  {showWrong ? <Text style={styles.checkMark}>❌</Text> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {isChecked ? (
+            <View style={[styles.feedbackBox, isCorrect ? styles.feedbackOk : styles.feedbackBad]}>
+              <Text style={styles.feedbackTitle}>
+                {isCorrect ? `✅ ${t('Correct!', 'சரி! 🎉')}` : `💡 ${t('Not quite right!', 'சற்று கவனிக்கவும்!')}`}
+              </Text>
+              {expl ? <Text style={styles.feedbackBody}>{expl}</Text> : null}
+            </View>
+          ) : null}
+
+          <View style={styles.quizNavRow}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={qIdx === 0}
+              onPress={() => setQIdx((i) => Math.max(0, i - 1))}
+              style={[styles.quizPrevBtn, qIdx === 0 && { opacity: 0.45 }]}
+            >
+              <Text style={styles.quizPrevTxt}>‹ {t('Previous', 'முந்தையது')}</Text>
+            </Pressable>
+
+            <Text style={styles.quizStepCounter}>
+              {qIdx + 1} / {totalQ}
+            </Text>
+
+            {!isChecked ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={chosen < 0}
+                onPress={() =>
+                  setCheckedQuestions((prev) => ({
+                    ...prev,
+                    [qIdx]: true,
+                  }))
+                }
+                style={[styles.quizNextBtn, chosen < 0 && { opacity: 0.45 }]}
+              >
+                <Text style={styles.quizNextTxt}>{t('Submit Answer', 'பதில் சமர்ப்பி')}</Text>
+              </Pressable>
+            ) : qIdx < totalQ - 1 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setQIdx((i) => Math.min(totalQ - 1, i + 1))}
+                style={styles.quizNextBtn}
+              >
+                <Text style={styles.quizNextTxt}>{t('Next Question', 'அடுத்த கேள்வி')} ›</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                disabled={submittingQuiz}
+                onPress={() => void submitQuiz()}
+                style={styles.quizFinishBtn}
+              >
+                <Text style={styles.quizNextTxt}>
+                  {submittingQuiz ? '...' : t('See Score', 'மதிப்பெண் பார்')} 🏆
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  // ── DEDICATED STORY VIDEO PLAYBACK VIEW ───────────────────────────────────
+  if (selectedStory) {
+    const ytId = selectedStory.youtube_video_id || extractYoutubeIdClient(selectedStory.video_url);
+
+    return (
+      <View style={styles.root}>
+        <View style={styles.playerTopRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setSelectedStory(null);
+              setQuizOpen(false);
+              setVideoEnded(false);
+            }}
+            style={styles.backPill}
+          >
+            <Text style={styles.backPillTxt}>← {t('Back to Stories', 'கதைகளுக்குத் திரும்பு')}</Text>
+          </Pressable>
+          <View style={styles.durationTopPill}>
+            <Text style={styles.durationTopTxt}>
+              ⏱ {fmtTime(selectedStory.duration_seconds)} •{' '}
+              {selectedStory.quiz_completed
+                ? t(`Quiz Passed (${selectedStory.quiz_score_percent}%)`, `வினாடி வினா (${selectedStory.quiz_score_percent}%)`)
+                : t('5-Question Quiz', '5 கேள்வி வினாடி வினா')}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.greenTitlePill}>
+          <Text style={styles.greenTitleTxt} numberOfLines={2}>
+            📖 {displayTitle(selectedStory)}
+          </Text>
+        </View>
+
+        {loadingDetail ? <ActivityIndicator size="small" color="#16A34A" /> : null}
+
+        {ytId ? (
+          <YouTubeEmbedPlayer
+            key={`story-yt-${selectedStory.id}-${ytId}-${playerReplayKey}`}
+            videoId={ytId}
+            title={displayTitle(selectedStory)}
+            thumbnailUrl={getThumbUrl(selectedStory)}
+            autoplay
+            onEnded={() => void handleVideoEnded()}
+            unavailableText={t(
+              'This story video is unavailable or embedding was disabled. You can watch on YouTube or try another story.',
+              'இந்தக் கதை வீடியோ தற்போது உட்பொதிக்க முடியவில்லை. YouTube-இல் பார்க்கலாம் அல்லது வேறு கதையைத் தேர்ந்தெடுக்கலாம்.'
+            )}
+            openExternalLabel={t('Watch on YouTube', 'YouTube-இல் பார்க்க')}
+            replayLabel={t('Replay', 'மீண்டும்')}
+          />
+        ) : (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>
+              {t('YouTube story link not configured yet.', 'கதை வீடியோ இணைப்பு இன்னும் சேர்க்கப்படவில்லை.')}
+            </Text>
+          </View>
+        )}
+
+        {videoEnded ? (
+          <View style={styles.storyCompletedCard}>
+            <Text style={styles.storyCompletedTitle}>
+              🎉 {t('Story Completed!', 'கதை முடிந்தது!')}
+            </Text>
+            {videoRewardMsg ? (
+              <Text style={styles.storyRewardSub}>{videoRewardMsg}</Text>
+            ) : null}
+            <View style={styles.moralCard}>
+              <Text style={styles.moralTitle}>⭐ {t('Story Moral', 'கதையின் நீதி')}</Text>
+              <Text style={styles.moralBody}>{displayMoral(selectedStory)}</Text>
+            </View>
+            <View style={styles.storyCompleteActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={quizQuestions.length === 0}
+                onPress={startQuiz}
+                style={[styles.startQuizBtn, quizQuestions.length === 0 && { opacity: 0.5 }]}
+              >
+                <Text style={styles.startQuizBtnTxt}>
+                  📝 {t(`Start Quiz (${quizQuestions.length || 5} Questions)`, `வினாடி வினா தொடங்கு (${quizQuestions.length || 5} கேள்விகள்)`)}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPlayerReplayKey((k) => k + 1)}
+                style={styles.watchAgainBtn}
+              >
+                <Text style={styles.watchAgainBtnTxt}>↺ {t('Watch Again', 'மீண்டும் பார்')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.preCompleteRow}>
+            <View style={styles.moralCardCompact}>
+              <Text style={styles.moralTitle}>⭐ {t('Moral of the Story', 'கதையின் நீதி')}</Text>
+              <Text style={styles.moralBody}>{displayMoral(selectedStory)}</Text>
+            </View>
+            <View style={styles.afterWatchNote}>
+              <Text style={styles.afterWatchTxt}>
+                🎬{' '}
+                {t(
+                  'Watch the full animated story! The 5-question Comprehension Quiz opens automatically when the video ends.',
+                  'முழு அனிமேஷன் கதையையும் பாருங்கள்! வீடியோ முடிந்ததும் 5 கேள்வி வினாடி வினா தானாகத் திறக்கும்.'
+                )}
+              </Text>
+            </View>
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  // ── STORYTELLING DASHBOARD VIEW ───────────────────────────────────────────
+  const doneCount = stories.filter((s) => s.read_completed || s.quiz_completed).length;
 
   return (
     <View style={styles.root}>
-      {/* COMPACT HEADER MATCHING REFERENCE IMAGE 3 */}
-      <View style={styles.topCompactHeader}>
-        <FunZoneMascot activity="reading" size={isCompact ? 48 : 62} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <WoodenTitleBoard
-            title={`📖 ${t('Storytelling', 'கதை நேரம்')}`}
-            compact
-          />
+      <View style={styles.heroHeader}>
+        <FunZoneMascot activity="reading" size={62} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={styles.heroTitle}>📖 {t('Storytelling', 'கதை நேரம்')}</Text>
+          <Text style={styles.heroSub}>
+            {t('Watch • Listen • Learn • Think', 'பார் • கேள் • கற்று சிந்தி')}
+          </Text>
+        </View>
+        <View style={styles.progressBadge}>
+          <Text style={styles.progressBadgeTxt}>
+            {doneCount}/{stories.length} ✓
+          </Text>
         </View>
       </View>
 
-      {/* CATEGORY TABS */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catBar}>
+      <View style={styles.searchWrap}>
+        <Text style={styles.searchIcon}>🔍</Text>
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder={t('Search stories by title or topic...', 'கதைப் பெயரைத் தேடுங்கள்...')}
+          placeholderTextColor="#64748B"
+          style={styles.searchInput}
+        />
+        {searchQuery ? (
+          <Pressable accessibilityRole="button" onPress={() => setSearchQuery('')}>
+            <Text style={styles.clearSearchTxt}>✕</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.catRow}
+      >
         {STORY_CATEGORIES.map((c) => {
           const active = category === c.key;
           return (
@@ -614,901 +669,342 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
               onPress={() => setCategory(c.key)}
               style={[styles.catPill, active && styles.catPillActive]}
             >
-              <Text style={styles.catIcon}>{c.icon}</Text>
-              <Text style={[styles.catTxt, active && styles.catTxtActive]}>{t(c.en, c.ta)}</Text>
+              <Text style={[styles.catPillTxt, active && styles.catPillTxtActive]}>
+                {c.icon} {t(c.en, c.ta)}
+              </Text>
             </Pressable>
           );
         })}
       </ScrollView>
 
-      {voiceWarning ? (
-        <View style={styles.voiceWarnBanner}>
-          <Text style={styles.voiceWarnTxt}>ℹ️ {voiceWarning}</Text>
+      {loadingList ? (
+        <View style={styles.loaderBox}>
+          <ActivityIndicator size="large" color="#16A34A" />
         </View>
-      ) : null}
-
-      {/* MAIN COLLECTION + OPEN BOOK WORKSPACE */}
-      <View style={[styles.mainRow, !isDesktop && styles.mainCol]}>
-        {/* LEFT ILLUSTRATED STORY COLLECTION (Desktop sidebar / Mobile horizontal cards) */}
-        <View style={[styles.storyListPanel, !isDesktop && styles.fullWidth]}>
-          <Text style={styles.listHeader}>
-            🎬 {t(`Story Collection (${stories.length})`, `கதைத் தொகுப்பு (${stories.length})`)}
+      ) : stories.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>📚 {t('No stories found', 'கதைகள் எதுவும் கிடைக்கவில்லை')}</Text>
+          <Text style={styles.emptySub}>
+            {t(
+              'Try clearing the search or choosing "All Stories".',
+              'தேடலை மாற்றி அல்லது "அனைத்து கதைகள்" என்பதைத் தேர்ந்தெடுக்கவும்.'
+            )}
           </Text>
-          {loading ? <ActivityIndicator size="small" color="#16A34A" /> : null}
-          <ScrollView
-            horizontal={!isDesktop}
-            showsHorizontalScrollIndicator={false}
-            style={isDesktop ? { maxHeight: 460 } : undefined}
-            contentContainerStyle={{ gap: 8 }}
-          >
-            {stories.map((st) => {
-              const active = st.id === selectedStoryId;
-              const thumbUri = st.cover_image_url ? `${apiUrl}${st.cover_image_url}` : getStorySceneUri(st.cover_key);
-              return (
-                <Pressable
-                  key={st.id}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    stopNarration();
-                    setQuizOpen(false);
-                    setSelectedStoryId(st.id);
-                  }}
-                  style={[
-                    styles.storyRowCard,
-                    !isDesktop && { width: 176, flexShrink: 0 },
-                    active && styles.storyRowActive,
-                  ]}
-                >
-                  <Image source={{ uri: thumbUri }} style={styles.storyThumb} resizeMode="cover" />
-                  <View style={styles.storyRowTextCol}>
-                    <Text numberOfLines={2} style={[styles.storyTitleTxt, active && styles.storyTitleActive]}>
-                      {storyLang === 'ta' ? st.title_ta : st.title_en}
-                    </Text>
-                    <Text style={[styles.storyMetaTxt, active && styles.storyMetaActive]}>
-                      {st.quiz_completed
-                        ? `✓ ${st.quiz_score_percent}%`
-                        : st.read_completed
-                          ? `✓ ${t('Watched', 'பார்த்தது')}`
-                          : `${st.page_count} ${t('scenes', 'காட்சிகள்')}`}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
         </View>
-
-        {/* CENTER-RIGHT CONTINUOUS CARTOON VIDEO PLAYER OR 5-QUESTION QUIZ */}
-        <View style={[styles.bookOuterWrap, !isDesktop && styles.fullWidth]}>
-          {quizOpen && currentStory ? (
-            <View style={styles.quizCard}>
-              <View style={styles.quizHeaderRow}>
-                <Text style={styles.quizTitle}>
-                  📝 {t('Story Quiz:', 'கதை வினாடி வினா:')} {storyLang === 'ta' ? currentStory.title_ta : currentStory.title_en}
-                </Text>
-                <Pressable accessibilityRole="button" onPress={() => setQuizOpen(false)} style={styles.backToBookBtn}>
-                  <Text style={styles.backToBookTxt}>🎬 {t('Back to Cartoon', 'கதைக்குத் திரும்பு')}</Text>
-                </Pressable>
-              </View>
-
-              {quizResult ? (
-                <View style={styles.quizResultBox}>
-                  <Text style={styles.resultScore}>
-                    {quizResult.passed ? '🎉 ' : '💪 '}
-                    {t(
-                      `Score: ${quizResult.correct_count} / ${quizResult.total_questions} (${quizResult.score_percent}%)`,
-                      `மதிப்பெண்: ${quizResult.correct_count} / ${quizResult.total_questions} (${quizResult.score_percent}%)`
-                    )}
+      ) : (
+        <View style={[styles.cardsGrid, isWide && styles.cardsGridWide]}>
+          {stories.map((item, idx) => {
+            const pal = CARD_PALETTES[idx % CARD_PALETTES.length];
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() => void openStory(item)}
+                style={[
+                  styles.storyCard,
+                  isWide && styles.storyCardWide,
+                  { backgroundColor: pal.bg, borderColor: pal.border },
+                ]}
+              >
+                <Image
+                  source={{ uri: getThumbUrl(item) }}
+                  style={styles.cardThumb}
+                  resizeMode="cover"
+                  onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}
+                />
+                <View style={styles.cardInfo}>
+                  <Text style={styles.cardTitle} numberOfLines={2}>
+                    {displayTitle(item)}
                   </Text>
-                  <Text style={styles.resultMsg}>{quizResult.message}</Text>
-                  <View style={styles.quizBtnsRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setQuizOpen(false);
-                        setQuizResult(null);
-                        handleReplayCartoon();
-                      }}
-                      style={styles.retryQuizBtn}
-                    >
-                      <Text style={styles.retryQuizTxt}>↻ {t('Replay Story', 'மீண்டும் பார்')}</Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setQuizResult(null);
-                        setSelectedAns([]);
-                        setQIdx(0);
-                        setQuizFeedback(null);
-                      }}
-                      style={styles.backToBookBtn}
-                    >
-                      <Text style={styles.backToBookTxt}>📝 {t('Retry Quiz', 'மீண்டும் செய்')}</Text>
-                    </Pressable>
-                    {stories.length > 1 ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => {
-                          const curIdx = stories.findIndex((s) => s.id === currentStory.id);
-                          const nextSt = stories[(curIdx + 1) % stories.length];
-                          if (nextSt) {
-                            setQuizOpen(false);
-                            setQuizResult(null);
-                            setSelectedStoryId(nextSt.id);
-                          }
-                        }}
-                        style={styles.nextQBtn}
-                      >
-                        <Text style={styles.nextQTxt}>{t('Next Story', 'அடுத்த கதை')} ▶</Text>
-                      </Pressable>
+                  <View style={styles.cardMetaRow}>
+                    <Text style={styles.cardMetaTxt}>
+                      {t(`Class ${item.class_min}–${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
+                    </Text>
+                    <Text style={styles.cardMetaTxt}>⏱ {fmtTime(item.duration_seconds)}</Text>
+                    {item.quiz_completed ? (
+                      <Text style={styles.doneTag}>🏆 {item.quiz_score_percent}%</Text>
+                    ) : item.read_completed ? (
+                      <Text style={styles.doneTag}>✓</Text>
                     ) : null}
                   </View>
                 </View>
-              ) : quizQuestions[qIdx] ? (
-                (() => {
-                  const q = quizQuestions[qIdx];
-                  const opts = storyLang === 'ta' ? q.options_ta_json : q.options_en_json;
-                  const chosen = selectedAns[qIdx];
-                  return (
-                    <View style={styles.qInner}>
-                      <Text style={styles.qCounter}>
-                        {t(`Question ${qIdx + 1} of ${quizQuestions.length}`, `கேள்வி ${qIdx + 1} / ${quizQuestions.length}`)}
-                      </Text>
-                      <Text style={styles.qPrompt}>{storyLang === 'ta' ? q.question_ta : q.question_en}</Text>
-                      <View style={styles.optsList}>
-                        {opts.map((opt, oi) => {
-                          const picked = chosen === oi;
-                          return (
-                            <Pressable
-                              key={oi}
-                              testID={`story-opt-${oi}`}
-                              accessibilityRole="button"
-                              onPress={() => {
-                                const next = [...selectedAns];
-                                next[qIdx] = oi;
-                                setSelectedAns(next);
-                                setQuizFeedback(
-                                  oi === q.correct_index
-                                    ? `✓ ${t('Great answer!', 'சரியான விடை!')} ${storyLang === 'ta' ? q.explanation_ta : q.explanation_en}`
-                                    : t('Good try! Think about the story event and try another.', 'நல்ல முயற்சி! கதையை நினைத்துப் பாருங்கள்.')
-                                );
-                              }}
-                              style={[styles.optBtn, picked && styles.optBtnPicked]}
-                            >
-                              <Text style={[styles.optTxt, picked && styles.optTxtPicked]}>{opt}</Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                      {quizFeedback ? <Text style={styles.qFeedbackTxt}>{quizFeedback}</Text> : null}
-                      <View style={styles.quizBtnsRow}>
-                        {qIdx < quizQuestions.length - 1 ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={chosen === undefined}
-                            onPress={() => {
-                              setQIdx((i) => i + 1);
-                              setQuizFeedback(null);
-                            }}
-                            style={[styles.nextQBtn, chosen === undefined && { opacity: 0.45 }]}
-                          >
-                            <Text style={styles.nextQTxt}>{t('Next Question', 'அடுத்த கேள்வி')} ▶</Text>
-                          </Pressable>
-                        ) : (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={chosen === undefined}
-                            onPress={() => void handleSubmitQuiz()}
-                            style={[styles.finishQuizBtn, chosen === undefined && { opacity: 0.45 }]}
-                          >
-                            <Text style={styles.nextQTxt}>✓ {t('Finish Quiz', 'விடைகளைச் சமர்ப்பி')}</Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    </View>
-                  );
-                })()
-              ) : null}
-            </View>
-          ) : currentStory && currentPage ? (
-            (() => {
-              const useCustomVideo =
-                Boolean(currentStory.has_real_cartoon_video && currentStory.video_url) &&
-                !customVideoFailed &&
-                Platform.OS === 'web';
-              const totalScenes = Math.max(1, pages.length);
-              const totalApproxSec = totalScenes * Math.max(5, Math.round(sceneDurSec || 6));
-              const curApproxSec = pageIdx * Math.max(5, Math.round(sceneDurSec || 6)) + Math.round(sceneElapsedSec);
-              const displayTimeSec = useCustomVideo ? videoTimeSec : curApproxSec;
-              const displayDurSec = useCustomVideo ? Math.max(1, videoDurSec || totalApproxSec) : totalApproxSec;
-              const activeSubTxt =
-                useCustomVideo && activeVttCue
-                  ? storyLang === 'ta'
-                    ? activeVttCue.ta
-                    : activeVttCue.en
-                  : pageText;
-              const isQuizUnlocked = Boolean(
-                watchCompleted || currentStory.read_completed || currentStory.quiz_completed
-              );
-              const sceneImgUri = currentPage.illustration_image_url
-                ? `${apiUrl}${currentPage.illustration_image_url}`
-                : getStorySceneUri(currentPage.illustration_key);
-
-              return (
-                <View ref={theaterHostRef} style={styles.cinemaCard}>
-                  {/* STORY TITLE PILL MATCHING REFERENCE IMAGE 3 */}
-                  <View style={styles.storyTitleBanner}>
-                    <Text numberOfLines={2} style={styles.storyTitleBannerTxt}>
-                      🎬 {storyLang === 'ta' ? currentStory.title_ta : currentStory.title_en}
-                    </Text>
-                  </View>
-
-                  {/* HONEST CARTOON VIDEO AVAILABILITY NOTICE */}
-                  {!currentStory.has_real_cartoon_video ? (
-                    <View style={styles.pendingMediaNotice}>
-                      <Text style={styles.pendingMediaTxt}>
-                        ⏳{' '}
-                        {t(
-                          'Studio cartoon MP4 is pending upload — playing interactive story scenes with narration.',
-                          'கார்ட்டூன் வீடியோ பதிவேற்றம் நிலுவையில் உள்ளது — கதை காட்சிகளும் குரல் ஒலியும் இயக்கப்படுகின்றன.'
-                        )}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {/* PROMINENT ENGLISH / TAMIL SWITCH MATCHING REF 3 */}
-                  <View style={styles.langToggleRowRef3}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        stopNarration();
-                        setStoryLang('en');
-                      }}
-                      style={[styles.langBtnRef3, storyLang === 'en' && styles.langBtnRef3Active]}
-                    >
-                      <Text style={[styles.langTxtRef3, storyLang === 'en' && styles.langTxtRef3Active]}>
-                        🇬🇧 English
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        stopNarration();
-                        setStoryLang('ta');
-                      }}
-                      style={[styles.langBtnRef3, storyLang === 'ta' && styles.langBtnRef3Active]}
-                    >
-                      <Text style={[styles.langTxtRef3, storyLang === 'ta' && styles.langTxtRef3Active]}>
-                        அ தமிழ்
-                      </Text>
-                    </Pressable>
-                  </View>
-
-                  {/* CARTOON PLAYER FRAME WITH DARK-GREEN TRANSLUCENT OVERLAY BAR */}
-                  <View style={styles.videoViewportFrame}>
-                    {useCustomVideo ? (
-                      <video
-                        ref={videoElRef}
-                        src={currentStory.video_url!.startsWith('http') ? currentStory.video_url! : `${apiUrl}${currentStory.video_url}`}
-                        preload="auto"
-                        playsInline
-                        onError={() => setCustomVideoFailed(true)}
-                        onLoadedMetadata={() => {
-                          const v = videoElRef.current;
-                          if (v) {
-                            v.volume = volume;
-                            if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
-                          }
-                        }}
-                        onPlay={() => setVideoPlaying(true)}
-                        onPause={() => setVideoPlaying(false)}
-                        onTimeUpdate={() => {
-                          const v = videoElRef.current;
-                          if (v) {
-                            setVideoTimeSec(v.currentTime);
-                            if (v.duration && !Number.isNaN(v.duration)) setVideoDurSec(v.duration);
-                          }
-                        }}
-                        onEnded={() => {
-                          setVideoPlaying(false);
-                          setWatchCompleted(true);
-                          void persistProgress(pages.length, true);
-                        }}
-                        style={{ width: '100%', maxHeight: 340, display: 'block', backgroundColor: '#020617' }}
-                      />
-                    ) : (
-                      <View style={styles.animatedSceneBox}>
-                        <Animated.View
-                          style={{
-                            position: 'absolute',
-                            top: 10,
-                            left: 20,
-                            transform: [
-                              { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, 36] }) },
-                            ],
-                          }}
-                        >
-                          <Text style={{ fontSize: 26 }}>☁️</Text>
-                        </Animated.View>
-                        <Animated.View
-                          style={{
-                            position: 'absolute',
-                            top: 12,
-                            right: 22,
-                            transform: [
-                              { translateX: cloudDrift.interpolate({ inputRange: [0, 1], outputRange: [0, -28] }) },
-                            ],
-                          }}
-                        >
-                          <Text style={{ fontSize: 22 }}>☀️</Text>
-                        </Animated.View>
-                        <View
-                          style={{
-                            position: 'absolute',
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: '26%',
-                            backgroundColor: '#4ADE80',
-                            borderTopWidth: 2,
-                            borderTopColor: '#16A34A',
-                          }}
-                        />
-                        <Animated.View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 10,
-                            width: '100%',
-                            paddingBottom: 30,
-                            opacity: sceneAnim.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
-                            transform: [
-                              {
-                                translateY: cartoonBob.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [0, isPlaying ? -5 : -1],
-                                }),
-                              },
-                            ],
-                          }}
-                        >
-                          <Image
-                            source={{ uri: sceneImgUri }}
-                            style={{ width: isCompact ? 176 : 240, height: isCompact ? 140 : 190, borderRadius: 12 }}
-                            resizeMode="contain"
-                          />
-                          <FunZoneMascot activity="reading" size={isCompact ? 70 : 94} />
-                        </Animated.View>
-                        {!isPlaying && !isQuizUnlocked ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            onPress={handlePlayCartoon}
-                            style={styles.centerPlayOverlayBtn}
-                          >
-                            <Text style={styles.centerPlayOverlayTxt}>
-                              ▶ {isPaused ? t('Resume Story', 'தொடர்க') : t('Play Story', 'கதை இயக்கு')}
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    )}
-
-                    {/* BOTTOM DARK-GREEN TRANSLUCENT SCRUBBER BAR MATCHING REF 3 */}
-                    <View style={styles.videoScrubberBar}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          useCustomVideo
-                            ? videoPlaying
-                              ? 'Pause'
-                              : 'Play'
-                            : isPlaying
-                              ? 'Pause'
-                              : 'Play'
-                        }
-                        onPress={() => {
-                          if (useCustomVideo && videoElRef.current) {
-                            const v = videoElRef.current;
-                            if (v.paused) void v.play().catch(() => {});
-                            else v.pause();
-                          } else {
-                            if (isPlaying) handlePauseCartoon();
-                            else handlePlayCartoon();
-                          }
-                        }}
-                        style={styles.scrubberIconBtn}
-                      >
-                        <Text style={styles.scrubberIconTxt}>
-                          {(useCustomVideo ? videoPlaying : isPlaying) ? '⏸' : '▶'}
-                        </Text>
-                      </Pressable>
-
-                      <Text style={styles.scrubberTimeTxt}>
-                        {fmtStoryTime(displayTimeSec)} / {fmtStoryTime(displayDurSec)}
-                      </Text>
-
-                      {Platform.OS === 'web' ? (
-                        <input
-                          type="range"
-                          aria-label="Seek story"
-                          min={0}
-                          max={useCustomVideo ? Math.max(1, Math.round(videoDurSec || 24)) : Math.max(1, pages.length - 1)}
-                          value={
-                            useCustomVideo
-                              ? Math.min(Math.round(videoDurSec || 24), Math.round(videoTimeSec))
-                              : pageIdx
-                          }
-                          onChange={(e: any) => {
-                            const nxt = Number(e.target.value);
-                            if (useCustomVideo && videoElRef.current) {
-                              setVideoTimeSec(nxt);
-                              videoElRef.current.currentTime = nxt;
-                            } else {
-                              void handlePlaySceneAt(nxt);
-                            }
-                          }}
-                          style={{ flex: 1, minWidth: 70, accentColor: '#84CC16', cursor: 'pointer' }}
-                        />
-                      ) : null}
-
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setVolume((v) => (v > 0.2 ? 0.0 : 1.0))}
-                        style={styles.scrubberIconBtn}
-                      >
-                        <Text style={styles.scrubberIconTxt}>{volume > 0 ? '🔊' : '🔇'}</Text>
-                      </Pressable>
-
-                      {Platform.OS === 'web' ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={handleToggleFullscreen}
-                          style={styles.scrubberIconBtn}
-                        >
-                          <Text style={styles.scrubberIconTxt}>{isFullscreen ? '🗗' : '⛶'}</Text>
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  </View>
-
-                  {/* SYNCHRONIZED SUBTITLE CARD WITH < > ARROWS MATCHING REF 3 */}
-                  <View style={styles.subtitlePillRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={pageIdx <= 0}
-                      onPress={() => void handlePlaySceneAt(Math.max(0, pageIdx - 1))}
-                      style={[styles.subArrowBtn, pageIdx <= 0 && { opacity: 0.4 }]}
-                    >
-                      <Text style={styles.subArrowTxt}>‹</Text>
-                    </Pressable>
-                    <Text style={styles.subtitleCenterTxt}>{activeSubTxt}</Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={pageIdx >= pages.length - 1}
-                      onPress={() => void handlePlaySceneAt(Math.min(pages.length - 1, pageIdx + 1))}
-                      style={[styles.subArrowBtn, pageIdx >= pages.length - 1 && { opacity: 0.4 }]}
-                    >
-                      <Text style={styles.subArrowTxt}>›</Text>
-                    </Pressable>
-                  </View>
-
-                  {/* GATED MORAL OF THE STORY & START QUIZ BUTTON MATCHING REF 3 */}
-                  <View style={[styles.moralBannerCard, !isQuizUnlocked && styles.moralBannerLocked]}>
-                    <View style={styles.moralHeaderBadge}>
-                      <Text style={styles.moralHeaderBadgeTxt}>
-                        🎯 {t('Moral of the Story', 'கதையின் நீதி')}
-                      </Text>
-                    </View>
-                    <Text style={styles.moralBodyTxt}>
-                      {isQuizUnlocked
-                        ? storyLang === 'ta'
-                          ? currentStory.moral_ta
-                          : currentStory.moral_en
-                        : t(
-                            `🔒 Watch all ${pages.length} scenes cleanly to the end to unlock the Moral and 5-Question Quiz.`,
-                            `🔒 கதையின் நீதியையும் 5 கேள்வி வினாடி வினாவையும் திறக்க ${pages.length} காட்சிகளையும் முழுமையாகப் பாருங்கள்.`
-                          )}
-                    </Text>
-                  </View>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={!isQuizUnlocked}
-                    onPress={() => {
-                      stopNarration();
-                      setQuizOpen(true);
-                      setQIdx(0);
-                      setSelectedAns([]);
-                      setQuizFeedback(null);
-                      setQuizResult(null);
-                    }}
-                    style={[styles.purpleStartQuizBtn, !isQuizUnlocked && styles.purpleStartQuizLocked]}
-                  >
-                    <Text style={styles.purpleStartQuizTxt}>
-                      {isQuizUnlocked
-                        ? `📋 ${t(`Start Quiz (${quizQuestions.length} Questions)`, `வினாடி வினா தொடங்கு (${quizQuestions.length} கேள்விகள்)`)} ›`
-                        : `🔒 ${t('Finish Story to Unlock Quiz', 'கதையை முடித்த பின் வினாடி வினா திறக்கும்')}`}
-                    </Text>
-                  </Pressable>
+                <View style={styles.playCircleBtn}>
+                  <Text style={styles.playCircleIcon}>▶</Text>
                 </View>
-              );
-            })()
-          ) : null}
+              </Pressable>
+            );
+          })}
         </View>
-      </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 8, width: '100%', maxWidth: 960, alignSelf: 'center' },
-  topCompactHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cinemaCard: {
-    backgroundColor: 'rgba(255,255,255,0.96)',
+  root: { width: '100%', gap: 10 },
+  heroHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(255,255,255,0.92)',
     borderRadius: radii.xl,
     borderWidth: 2,
     borderColor: '#BBF7D0',
-    padding: 10,
-    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  storyTitleBanner: {
+  heroTitle: { fontSize: 20, fontWeight: '900', color: '#14532D' },
+  heroSub: { fontSize: 12.5, fontWeight: '800', color: '#15803D' },
+  progressBadge: {
     backgroundColor: '#DCFCE7',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  storyTitleBannerTxt: { fontSize: 15.5, fontWeight: '900', color: '#14532D', textAlign: 'center' },
-  pendingMediaNotice: {
-    backgroundColor: '#FFFBEB',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
+    borderWidth: 1.5,
+    borderColor: '#16A34A',
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  pendingMediaTxt: { fontSize: 11.5, fontWeight: '800', color: '#92400E', textAlign: 'center' },
-  langToggleRowRef3: {
+  progressBadgeTxt: { fontSize: 12.5, fontWeight: '900', color: '#14532D' },
+  searchWrap: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
-    width: '100%',
-  },
-  langBtnRef3: {
-    flex: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  langBtnRef3Active: { backgroundColor: '#16A34A', borderColor: '#15803D' },
-  langTxtRef3: { fontSize: 13, fontWeight: '900', color: '#1E293B' },
-  langTxtRef3Active: { color: '#FFFFFF' },
-  videoViewportFrame: {
-    width: '100%',
-    borderRadius: 16,
-    overflow: 'hidden',
-    borderWidth: 2.5,
-    borderColor: '#4ADE80',
-    backgroundColor: '#0F172A',
-    position: 'relative',
-  },
-  animatedSceneBox: {
-    width: '100%',
-    minHeight: 230,
-    backgroundColor: '#BAE6FD',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 10,
-    position: 'relative',
-  },
-  centerPlayOverlayBtn: {
-    position: 'absolute',
-    backgroundColor: 'rgba(22, 163, 74, 0.94)',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  centerPlayOverlayTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 14 },
-  videoScrubberBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(15, 56, 30, 0.9)',
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  scrubberIconBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scrubberIconTxt: { color: '#FFFFFF', fontSize: 14, fontWeight: '900' },
-  scrubberTimeTxt: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
-  subtitlePillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#F0FDF4',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#BBF7D0',
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-  },
-  subArrowBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subArrowTxt: { fontSize: 18, fontWeight: '900', color: '#334155', lineHeight: 20 },
-  subtitleCenterTxt: {
-    flex: 1,
-    fontSize: 13.5,
-    lineHeight: 20,
-    fontWeight: '800',
-    color: '#0F172A',
-    textAlign: 'center',
-  },
-  moralBannerCard: {
-    backgroundColor: '#FEF9C3',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#FACC15',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 4,
-    alignItems: 'center',
-  },
-  moralBannerLocked: {
-    backgroundColor: '#F8FAFC',
-    borderColor: '#CBD5E1',
-  },
-  moralHeaderBadge: {
-    backgroundColor: '#15803D',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-  },
-  moralHeaderBadgeTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
-  moralBodyTxt: { fontSize: 13.5, fontWeight: '900', color: '#1E293B', textAlign: 'center' },
-  purpleStartQuizBtn: {
-    backgroundColor: '#7C3AED',
-    borderRadius: 999,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  purpleStartQuizLocked: {
-    backgroundColor: '#64748B',
-    opacity: 0.7,
-  },
-  purpleStartQuizTxt: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '900' },
-  catBar: { gap: 8, paddingVertical: 2 },
+  searchIcon: { fontSize: 14 },
+  searchInput: { flex: 1, fontSize: 13.5, fontWeight: '700', color: '#0F172A', paddingVertical: 3 },
+  clearSearchTxt: { fontSize: 14, fontWeight: '900', color: '#64748B', paddingHorizontal: 4 },
+  catRow: { gap: 8, paddingVertical: 2 },
   catPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#FDE68A',
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-  },
-  catPillActive: { backgroundColor: '#EC4899', borderColor: '#DB2777' },
-  catIcon: { fontSize: 14 },
-  catTxt: { fontSize: 12.5, fontWeight: '800', color: '#1E293B' },
-  catTxtActive: { color: '#FFFFFF' },
-  voiceWarnBanner: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#F59E0B',
-    borderWidth: 1.5,
-    borderRadius: radii.md,
+    borderColor: '#CBD5E1',
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  voiceWarnTxt: { fontSize: 12.5, fontWeight: '800', color: '#78350F' },
-  mainRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  mainCol: { flexDirection: 'column' },
-  fullWidth: { width: '100%' },
-  storyListPanel: {
-    width: 242,
-    backgroundColor: '#FEFCE8',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#FDE047',
-    padding: 10,
-    gap: 8,
-  },
-  listHeader: { fontSize: 14, fontWeight: '900', color: '#14532D' },
-  storyRowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    padding: 6,
-  },
-  storyRowActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
-  storyThumb: { width: 52, height: 44, borderRadius: 8 },
-  storyRowTextCol: { flex: 1, minWidth: 0, gap: 2 },
-  storyTitleTxt: { fontSize: 12.5, fontWeight: '900', color: '#0F172A' },
-  storyTitleActive: { color: '#FFFFFF' },
-  storyMetaTxt: { fontSize: 11, fontWeight: '700', color: '#64748B' },
-  storyMetaActive: { color: '#DCFCE7' },
-  bookOuterWrap: { flex: 1, minWidth: 0, gap: 12 },
-  openBookFrame: {
-    flexDirection: 'row',
+  catPillActive: { backgroundColor: '#15803D', borderColor: '#14532D' },
+  catPillTxt: { fontSize: 12.5, fontWeight: '800', color: '#1E293B' },
+  catPillTxtActive: { color: '#FFFFFF' },
+  loaderBox: { paddingVertical: 36, alignItems: 'center' },
+  emptyCard: {
     backgroundColor: '#FFFBEB',
     borderRadius: radii.xl,
-    borderWidth: 5,
-    borderColor: '#B45309',
-    padding: 12,
-    gap: 12,
-    minHeight: 350,
-  },
-  openBookCol: { flexDirection: 'column' },
-  bookLeftPage: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: '#FEFCE8',
-    borderRadius: radii.lg,
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: '#FDE68A',
-    padding: 8,
-    justifyContent: 'center',
+    padding: 20,
     alignItems: 'center',
-    position: 'relative',
+    gap: 4,
   },
-  storyBookDinoOverlay: {
-    position: 'absolute',
-    bottom: 24,
-    left: 24,
-    pointerEvents: 'none' as any,
-  },
-  bookSceneImg: { width: '100%', height: 270, borderRadius: 12 },
-  bookSpineLine: { width: 4, backgroundColor: '#D97706', borderRadius: 999, opacity: 0.45 },
-  bookRightPage: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: '#FEFCE8',
-    borderRadius: radii.lg,
-    borderWidth: 1.5,
-    borderColor: '#FDE68A',
-    padding: 14,
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  chapterWoodRibbon: {
-    alignSelf: 'center',
-    backgroundColor: '#92400E',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
-  chapterWoodTxt: { fontSize: 15, fontWeight: '900', color: '#FEF08A', textAlign: 'center' },
-  storySentencesBox: { flexDirection: 'row', flexWrap: 'wrap' },
-  storyBodyTxt: { fontSize: 16.5, lineHeight: 26, fontWeight: '700', color: '#1E293B' },
-  storySentenceActive: { backgroundColor: '#FEF08A', borderRadius: 4, color: '#14532D' },
-  moralCard: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FBBF24',
-    borderWidth: 1.5,
-    borderRadius: 12,
-    padding: 10,
-  },
-  moralTxt: { fontSize: 13.5, fontWeight: '900', color: '#78350F' },
-  audioBar: {
+  emptyTitle: { fontSize: 16, fontWeight: '900', color: '#92400E', textAlign: 'center' },
+  emptySub: { fontSize: 13, fontWeight: '700', color: '#78350F', textAlign: 'center' },
+  cardsGrid: { width: '100%', gap: 10 },
+  cardsGridWide: { flexDirection: 'row', flexWrap: 'wrap' },
+  storyCard: {
+    width: '100%',
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#ECFDF5',
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    padding: 6,
+    gap: 10,
+    borderRadius: 18,
+    borderWidth: 2,
+    padding: 8,
   },
-  audioPlayBtn: {
-    width: 36,
-    height: 36,
+  storyCardWide: { width: '49%' },
+  cardThumb: { width: 108, height: 64, borderRadius: 12, backgroundColor: '#E2E8F0' },
+  cardInfo: { flex: 1, minWidth: 0, gap: 4 },
+  cardTitle: { fontSize: 14, fontWeight: '900', color: '#0F172A', lineHeight: 18 },
+  cardMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  cardMetaTxt: { fontSize: 11.5, fontWeight: '800', color: '#475569' },
+  doneTag: {
+    backgroundColor: '#16A34A',
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
     borderRadius: 999,
+    overflow: 'hidden',
+  },
+  playCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#16A34A',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
-  audioPlayTxt: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
-  audioSubBtn: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-  },
-  audioSubTxt: { fontSize: 12, fontWeight: '800', color: '#14532D' },
-  bookBottomNav: {
+  playCircleIcon: { color: '#FFFFFF', fontSize: 15, fontWeight: '900', marginLeft: 2 },
+  playerTopRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radii.lg,
-    padding: 10,
+    flexWrap: 'wrap',
+  },
+  backPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#16A34A',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  backPillTxt: { fontSize: 13, fontWeight: '900', color: '#14532D' },
+  durationTopPill: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  durationTopTxt: { fontSize: 12, fontWeight: '800', color: '#14532D' },
+  greenTitlePill: {
+    alignSelf: 'center',
+    backgroundColor: '#15803D',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  greenTitleTxt: { color: '#FFFFFF', fontSize: 15.5, fontWeight: '900', textAlign: 'center' },
+  storyCompletedCard: {
+    backgroundColor: '#F0FDF4',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#22C55E',
+    padding: 16,
+    gap: 12,
+  },
+  storyCompletedTitle: { fontSize: 19, fontWeight: '900', color: '#14532D', textAlign: 'center' },
+  storyRewardSub: { fontSize: 13, fontWeight: '800', color: '#15803D', textAlign: 'center' },
+  storyCompleteActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
+  startQuizBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+  },
+  startQuizBtnTxt: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '900' },
+  preCompleteRow: { gap: 10 },
+  moralCard: {
+    backgroundColor: '#FEF9C3',
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#FACC15',
+    padding: 12,
+    gap: 4,
+  },
+  moralCardCompact: {
+    backgroundColor: '#FEF9C3',
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: '#FACC15',
+    padding: 12,
+    gap: 4,
+  },
+  moralTitle: { fontSize: 14, fontWeight: '900', color: '#854D0E' },
+  moralBody: { fontSize: 13.5, fontWeight: '800', color: '#422006', lineHeight: 20 },
+  afterWatchNote: {
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: '#BBF7D0',
+    padding: 10,
   },
-  pageBtn: {
-    backgroundColor: '#EDE9FE',
-    borderColor: '#C4B5FD',
-    borderWidth: 1.5,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  pageBtnTxt: { fontSize: 13, fontWeight: '900', color: '#4C1D95' },
-  pageDotsCol: { alignItems: 'center', gap: 4 },
-  pageNumTxt: { fontSize: 12.5, fontWeight: '900', color: '#1E293B' },
-  dotsRow: { flexDirection: 'row', gap: 5 },
-  dot: { width: 8, height: 8, borderRadius: 999, backgroundColor: '#CBD5E1' },
-  dotActive: { backgroundColor: '#16A34A', width: 16 },
-  storyQuizBtn: {
-    backgroundColor: '#F59E0B',
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-  },
-  storyQuizTxt: { fontSize: 13.5, fontWeight: '900', color: '#FFFFFF' },
+  afterWatchTxt: { fontSize: 12.5, fontWeight: '800', color: '#14532D', textAlign: 'center' },
   quizCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.xl,
-    borderWidth: 3,
-    borderColor: '#FCD34D',
-    padding: 18,
-    gap: 14,
+    backgroundColor: 'rgba(255,255,255,0.97)',
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 16,
+    gap: 12,
   },
-  quizHeaderRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  quizTitle: { fontSize: 17, fontWeight: '900', color: '#78350F', flex: 1 },
-  backToBookBtn: { backgroundColor: '#F1F5F9', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
-  backToBookTxt: { fontSize: 12.5, fontWeight: '800', color: '#0F172A' },
-  qInner: { gap: 10 },
-  qCounter: { fontSize: 12.5, fontWeight: '800', color: '#64748B' },
-  qPrompt: { fontSize: 17, fontWeight: '900', color: '#0F172A' },
-  optsList: { gap: 8 },
-  optBtn: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
+  quizHeaderRow: { alignItems: 'center' },
+  quizHeaderTitle: { fontSize: 17, fontWeight: '900', color: '#14532D' },
+  questionPrompt: { fontSize: 16, fontWeight: '900', color: '#0F172A', lineHeight: 22 },
+  optionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    padding: 12,
+    padding: 10,
   },
-  optBtnPicked: { backgroundColor: '#DCFCE7', borderColor: '#16A34A', borderWidth: 2 },
-  optTxt: { fontSize: 14.5, fontWeight: '800', color: '#1E293B' },
-  optTxtPicked: { color: '#14532D' },
-  qFeedbackTxt: { fontSize: 13.5, fontWeight: '800', color: '#15803D' },
-  quizBtnsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'center' },
-  retryQuizBtn: { backgroundColor: '#E2E8F0', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9 },
-  retryQuizTxt: { fontSize: 13.5, fontWeight: '900', color: '#1E293B' },
-  nextQBtn: { backgroundColor: '#2563EB', borderRadius: 999, paddingHorizontal: 18, paddingVertical: 9 },
-  finishQuizBtn: { backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 18, paddingVertical: 9 },
-  nextQTxt: { fontSize: 13.5, fontWeight: '900', color: '#FFFFFF' },
-  quizResultBox: { alignItems: 'center', gap: 10, paddingVertical: 14 },
-  resultScore: { fontSize: 22, fontWeight: '900', color: '#15803D' },
-  resultMsg: { fontSize: 14.5, fontWeight: '800', color: '#334155', textAlign: 'center' },
+  optionBtnSelected: { borderColor: '#2563EB', backgroundColor: '#EFF6FF' },
+  optionBtnRight: { borderColor: '#16A34A', backgroundColor: '#DCFCE7' },
+  optionBtnWrong: { borderColor: '#EF4444', backgroundColor: '#FEE2E2' },
+  letterBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  letterBadgeRight: { backgroundColor: '#16A34A' },
+  letterBadgeTxt: { fontSize: 13, fontWeight: '900', color: '#334155' },
+  optionTxt: { flex: 1, fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  checkMark: { fontSize: 16 },
+  feedbackBox: { borderRadius: 14, padding: 12, gap: 4, borderWidth: 1.5 },
+  feedbackOk: { backgroundColor: '#DCFCE7', borderColor: '#16A34A' },
+  feedbackBad: { backgroundColor: '#FEF2F2', borderColor: '#EF4444' },
+  feedbackTitle: { fontSize: 14, fontWeight: '900', color: '#0F172A' },
+  feedbackBody: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  quizNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 4,
+  },
+  quizPrevBtn: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  quizPrevTxt: { fontSize: 13, fontWeight: '800', color: '#334155' },
+  quizStepCounter: { fontSize: 13.5, fontWeight: '900', color: '#1E293B' },
+  quizNextBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+  },
+  quizFinishBtn: {
+    backgroundColor: '#EA580C',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+  },
+  quizNextTxt: { fontSize: 13.5, fontWeight: '900', color: '#FFFFFF' },
+  quizResultEmoji: { fontSize: 44, textAlign: 'center' },
+  quizResultTitle: { fontSize: 19, fontWeight: '900', color: '#14532D', textAlign: 'center' },
+  scoreBadgeBig: {
+    alignSelf: 'center',
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#16A34A',
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+  },
+  scoreBadgeBigTxt: { fontSize: 18, fontWeight: '900', color: '#14532D' },
+  quizRewardText: { fontSize: 13.5, fontWeight: '800', color: '#15803D', textAlign: 'center' },
+  quizEndBtns: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 },
+  retryBtn: { backgroundColor: '#2563EB', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10 },
+  retryBtnTxt: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' },
+  watchAgainBtn: { backgroundColor: '#FFFFFF', borderRadius: 999, borderWidth: 1.5, borderColor: '#16A34A', paddingHorizontal: 16, paddingVertical: 10 },
+  watchAgainBtnTxt: { color: '#14532D', fontSize: 13.5, fontWeight: '900' },
+  backToListBtn: { backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10 },
+  backToListBtnTxt: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' },
 });
