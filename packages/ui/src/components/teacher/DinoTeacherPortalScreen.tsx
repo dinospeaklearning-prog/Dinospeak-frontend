@@ -216,6 +216,23 @@ export function DinoTeacherPortalScreen({
   const [selectedClassDetail, setSelectedClassDetail] =
     useState<TeacherAssignedClassItem | null>(null);
   const [liveRoomClass, setLiveRoomClass] = useState<TeacherAssignedClassItem | null>(null);
+  const [rosterModalBatch, setRosterModalBatch] = useState<any | null>(null);
+  const [loadingBatchRoster, setLoadingBatchRoster] = useState(false);
+
+  async function handleOpenBatchStudentsModal(batchId: number) {
+    if (!teacherToken) return;
+    setLoadingBatchRoster(true);
+    try {
+      const res = await fetch(`${apiUrl}/teacher/courses/batches/${batchId}/students`, {
+        headers: { Authorization: `Bearer ${teacherToken}` },
+      });
+      if (res.ok) {
+        setRosterModalBatch(await res.json());
+      }
+    } finally {
+      setLoadingBatchRoster(false);
+    }
+  }
 
   const [loadingDash, setLoadingDash] = useState(false);
   const [dashError, setDashError] = useState<string | null>(null);
@@ -1394,7 +1411,13 @@ export function DinoTeacherPortalScreen({
                               {/* Middle: Key-Value Schedule Specs */}
                               <View style={styles.assignedCardMid}>
                                 <View style={styles.kvLine}>
-                                  <Text style={styles.kvKey}>🎓 {t('Education Board', 'கல்வி வாரியம்')} :</Text>
+                                  <Text style={styles.kvKey}>
+                                    🎓{' '}
+                                    {cls.is_course_batch_class
+                                      ? t('Course & Batch', 'பாடம் & குழு')
+                                      : t('Education Board', 'கல்வி வாரியம்')}{' '}
+                                    :
+                                  </Text>
                                   <Text style={styles.kvVal}>{cls.board}</Text>
                                 </View>
                                 <View style={styles.kvLine}>
@@ -1480,6 +1503,19 @@ export function DinoTeacherPortalScreen({
                                       : `ℹ️ ${cls.live_classroom_note || t('Available on scheduled date', 'திட்டமிட்ட தேதியில் கிடைக்கும்')}`}
                                   </Text>
                                 </View>
+
+                                {cls.is_course_batch_class && cls.batch_id ? (
+                                  <Pressable
+                                    onPress={() => void handleOpenBatchStudentsModal(cls.batch_id!)}
+                                    style={[styles.viewDetailsOutlineBtn, { borderColor: '#16A34A', backgroundColor: '#F0FDF4' }]}
+                                  >
+                                    <Text style={[styles.viewDetailsOutlineText, { color: '#15803D' }]}>
+                                      {loadingBatchRoster
+                                        ? t('Loading...', 'ஏற்றுகிறது...')
+                                        : `👥 ${t('View Students', 'மாணவர்கள்')} (${cls.student_count})`}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
 
                                 <Pressable
                                   onPress={() => setSelectedClassDetail(cls)}
@@ -1894,6 +1930,56 @@ export function DinoTeacherPortalScreen({
               style={styles.drawerDimTapArea}
               onPress={() => setDrawerOpen(false)}
             />
+          </View>
+        </Modal>
+
+        {/* ASSIGNED COURSE BATCH STUDENTS MODAL */}
+        <Modal
+          visible={Boolean(rosterModalBatch)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRosterModalBatch(null)}
+        >
+          <View style={styles.detailOverlay}>
+            <View style={[styles.detailCard, { maxWidth: 500 }]}>
+              <Text style={styles.detailTitle}>
+                👥 {rosterModalBatch?.course_name} — {rosterModalBatch?.batch_name} ({rosterModalBatch?.batch_code})
+              </Text>
+              <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 8 }}>
+                {(rosterModalBatch?.students || []).length === 0 ? (
+                  <Text style={styles.detailLine}>
+                    {t('No students assigned to this batch yet.', 'இன்னும் மாணவர்கள் ஒதுக்கப்படவில்லை.')}
+                  </Text>
+                ) : (
+                  (rosterModalBatch?.students || []).map((st: any) => (
+                    <View
+                      key={st.student_id}
+                      style={{
+                        backgroundColor: '#F8FAFC',
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        padding: 10,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontWeight: '900', color: '#0F172A', fontSize: 13.5 }}>
+                        🎓 {st.student_name} ({st.student_code}) • Class {st.class_level}
+                      </Text>
+                      <Text style={{ fontWeight: '700', color: '#475569', fontSize: 12 }}>
+                        Attendance: {st.attendance_percent}% • Quiz Avg: {st.quiz_score_avg}% • XP: {st.learning_xp}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+              <Pressable
+                onPress={() => setRosterModalBatch(null)}
+                style={[styles.viewDetailsOutlineBtn, { alignSelf: 'flex-end', marginTop: 8 }]}
+              >
+                <Text style={styles.viewDetailsOutlineText}>{t('Close', 'மூடு')}</Text>
+              </Pressable>
+            </View>
           </View>
         </Modal>
 

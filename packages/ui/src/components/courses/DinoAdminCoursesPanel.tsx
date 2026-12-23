@@ -17,7 +17,7 @@ export interface DinoAdminCoursesPanelProps {
   onUnauthorized: () => void;
 }
 
-type CoursesAdminTab = 'courses' | 'registrations' | 'batches' | 'scheduling';
+type CoursesAdminTab = 'courses' | 'registrations' | 'batches' | 'scheduling' | 'payments';
 
 export function DinoAdminCoursesPanel({
   apiUrl,
@@ -35,6 +35,12 @@ export function DinoAdminCoursesPanel({
   const [batches, setBatches] = useState<any[]>([]);
   const [teachers, setTeachers] = useState<any[]>([]);
   const [schedules, setSchedules] = useState<any[]>([]);
+  const [payConfig, setPayConfig] = useState<any | null>(null);
+  const [paymentLedger, setPaymentLedger] = useState<any[]>([]);
+  const [payCourseFilter, setPayCourseFilter] = useState<number | 'all'>('all');
+  const [payStatusFilter, setPayStatusFilter] = useState<string>('all');
+  const [payBatchFilter, setPayBatchFilter] = useState<string>('all');
+  const [paySearch, setPaySearch] = useState('');
 
   // Course Create/Edit State
   const [cEditId, setCEditId] = useState<number | null>(null);
@@ -84,14 +90,16 @@ export function DinoAdminCoursesPanel({
     if (!authToken) return;
     setLoading(true);
     try {
-      const [cRes, rRes, bRes, tRes, sRes] = await Promise.all([
+      const [cRes, rRes, bRes, tRes, sRes, pcRes, plRes] = await Promise.all([
         fetch(`${apiUrl}/admin/courses`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/courses/registrations`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/courses/batches`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/teachers?status_filter=active`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/courses/schedule`, { headers: { Authorization: `Bearer ${authToken}` } }),
+        fetch(`${apiUrl}/admin/payments/config-status`, { headers: { Authorization: `Bearer ${authToken}` } }),
+        fetch(`${apiUrl}/admin/payments/transactions`, { headers: { Authorization: `Bearer ${authToken}` } }),
       ]);
-      if ([cRes, rRes, bRes, tRes, sRes].some((r) => r.status === 401 || r.status === 403)) {
+      if ([cRes, rRes, bRes, tRes, sRes, pcRes, plRes].some((r) => r.status === 401 || r.status === 403)) {
         onUnauthorized();
         return;
       }
@@ -112,6 +120,8 @@ export function DinoAdminCoursesPanel({
         if (tList.length > 0) setBTeacherId((prev) => prev || tList[0].id);
       }
       if (sRes.ok) setSchedules(await sRes.json());
+      if (pcRes.ok) setPayConfig(await pcRes.json());
+      if (plRes.ok) setPaymentLedger(await plRes.json());
     } finally {
       setLoading(false);
     }
@@ -325,6 +335,48 @@ export function DinoAdminCoursesPanel({
     await loadAll();
   };
 
+  const handleUpdateRefundStatus = async (txId: number, refundStatus: 'initiated' | 'processed') => {
+    setErrMsg(null);
+    const res = await fetch(`${apiUrl}/admin/payments/transactions/${txId}/refund-status`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ refund_status: refundStatus }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      setErrMsg(body?.detail || 'Could not update refund status.');
+      return;
+    }
+    setStatusMsg(`Updated refund status to ${refundStatus.toUpperCase()}.`);
+    await loadAll();
+  };
+
+  const handleKeepManualUnpaidPolicy = async () => {
+    setErrMsg(null);
+    const res = await fetch(`${apiUrl}/admin/payments/migration-policy`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ policy: 'keep_manual_unpaid_authorized', registration_ids: [] }),
+    });
+    const body = await res.json().catch(() => null);
+    if (res.ok) {
+      setStatusMsg(body?.note || 'Existing manual unpaid enrollments preserved without marking Paid.');
+      await loadAll();
+    }
+  };
+
+  const filteredPayments = paymentLedger.filter((p) => {
+    if (payCourseFilter !== 'all' && p.course_id !== payCourseFilter) return false;
+    if (payStatusFilter !== 'all' && p.payment_status !== payStatusFilter) return false;
+    if (payBatchFilter !== 'all' && p.batch_allocation_status !== payBatchFilter) return false;
+    if (paySearch.trim()) {
+      const q = paySearch.trim().toLowerCase();
+      const hay = `${p.student_name} ${p.student_code} ${p.email} ${p.course_name} ${p.transaction_reference || ''} ${p.razorpay_order_id || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   const filteredRegistrations = registrations.filter((r) => {
     if (regCourseFilter !== 'all' && r.course_id !== regCourseFilter) return false;
     if (regStatusFilter !== 'all' && r.status !== regStatusFilter) return false;
@@ -366,6 +418,7 @@ export function DinoAdminCoursesPanel({
             { id: 'registrations', lbl: `📝 Registered Students (${registrations.length})` },
             { id: 'batches', lbl: `🧩 Batch Management (${batches.length})` },
             { id: 'scheduling', lbl: `📅 Course Class Scheduling (${schedules.length})` },
+            { id: 'payments', lbl: `💳 Payments & Razorpay (${paymentLedger.length})` },
           ] as const
         ).map((tb) => (
           <Pressable
@@ -814,6 +867,143 @@ export function DinoAdminCoursesPanel({
               </View>
             </View>
           ))}
+        </View>
+      ) : null}
+
+      {/* ── TAB 5: PAYMENT MANAGEMENT & RAZORPAY READINESS ───────────────── */}
+      {tab === 'payments' ? (
+        <View style={{ gap: 12 }}>
+          <View style={styles.formCard}>
+            <Text style={styles.formTitle}>💳 Razorpay Payment Gateway Configuration & Readiness</Text>
+            <Text style={styles.itemSub}>
+              {payConfig?.status_note ||
+                'Payments are currently disabled (PAYMENT_ENABLED=false). Pre-payment registrations remain marked Manual / Unpaid.'}
+            </Text>
+            <View style={styles.formRow}>
+              <View style={[styles.badgePill, payConfig?.payment_enabled ? styles.badgeGreen : styles.badgeAmber]}>
+                <Text style={styles.badgeTxt}>
+                  PAYMENT_ENABLED: {payConfig?.payment_enabled ? 'TRUE (LIVE CHECKOUT)' : 'FALSE (MANUAL MODE)'}
+                </Text>
+              </View>
+              <View style={[styles.badgePill, payConfig?.key_id_configured ? styles.badgeGreen : styles.badgeAmber]}>
+                <Text style={styles.badgeTxt}>
+                  KEY_ID: {payConfig?.key_id_configured ? 'Configured' : 'Pending'}
+                </Text>
+              </View>
+              <View style={[styles.badgePill, payConfig?.key_secret_configured ? styles.badgeGreen : styles.badgeAmber]}>
+                <Text style={styles.badgeTxt}>
+                  KEY_SECRET: {payConfig?.key_secret_configured ? 'Configured' : 'Pending'}
+                </Text>
+              </View>
+              <View style={[styles.badgePill, payConfig?.webhook_secret_configured ? styles.badgeGreen : styles.badgeAmber]}>
+                <Text style={styles.badgeTxt}>
+                  WEBHOOK_SECRET: {payConfig?.webhook_secret_configured ? 'Configured' : 'Pending'}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.itemSub}>
+              Webhook Endpoint: {payConfig?.webhook_endpoint_path || '/api/v1/payments/razorpay/webhook'} • Manual Unpaid Enrollments: {payConfig?.manual_unpaid_enrollments_count ?? 0} • Verified Paid Enrollments: {payConfig?.paid_verified_enrollments_count ?? 0}
+            </Text>
+            <Pressable onPress={() => void handleKeepManualUnpaidPolicy()} style={styles.editBtn}>
+              <Text style={styles.editBtnTxt}>
+                🛡️ Apply Safe Migration Policy (Preserve Existing Manual Enrollments as Unpaid/Deferred)
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.formCard}>
+            <TextInput
+              value={paySearch}
+              onChangeText={setPaySearch}
+              placeholder="Search student name, STD ID, course, order/payment ID..."
+              style={styles.input}
+            />
+            <View style={styles.formRow}>
+              <Pressable
+                onPress={() => setPayCourseFilter('all')}
+                style={[styles.pillChoice, payCourseFilter === 'all' && styles.pillChoiceActive]}
+              >
+                <Text style={styles.pillChoiceTxt}>All Courses</Text>
+              </Pressable>
+              {courses.map((c) => (
+                <Pressable
+                  key={c.id}
+                  onPress={() => setPayCourseFilter(c.id)}
+                  style={[styles.pillChoice, payCourseFilter === c.id && styles.pillChoiceActive]}
+                >
+                  <Text style={styles.pillChoiceTxt}>{c.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.formRow}>
+              {[
+                { id: 'all', lbl: 'All Payments' },
+                { id: 'deferred', lbl: 'Manual Unpaid / Deferred' },
+                { id: 'paid', lbl: 'Paid' },
+                { id: 'pending', lbl: 'Pending' },
+                { id: 'failed', lbl: 'Failed' },
+                { id: 'refunded', lbl: 'Refunded' },
+              ].map((st) => (
+                <Pressable
+                  key={st.id}
+                  onPress={() => setPayStatusFilter(st.id)}
+                  style={[styles.pillChoice, payStatusFilter === st.id && styles.pillChoiceActive]}
+                >
+                  <Text style={styles.pillChoiceTxt}>{st.lbl}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <ScrollView style={{ maxHeight: 460 }} contentContainerStyle={{ gap: 8 }}>
+            {filteredPayments.length === 0 ? (
+              <Text style={styles.itemSub}>No matching payment or registration ledger entries found.</Text>
+            ) : (
+              filteredPayments.map((p) => (
+                <View key={p.registration_id} style={styles.itemCard}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={styles.itemTitle}>
+                      {p.student_name} ({p.student_code}) • {p.course_name} • Fee: ₹{p.course_fee}
+                    </Text>
+                    <Text style={styles.itemSub}>
+                      Enrollment Mode: {p.enrollment_mode === 'manual_unpaid' ? 'Unpaid / Manual Enrollment' : 'Online Razorpay'} • Batch:{' '}
+                      {p.batch_name ? `${p.batch_name} (${p.batch_code})` : 'Waiting for Batch'}
+                    </Text>
+                    <Text style={styles.itemSub}>
+                      Payment: {p.payment_status.toUpperCase()} • Verification: {p.verification_status.toUpperCase()} • Refund: {p.refund_status.toUpperCase()}
+                      {p.transaction_reference ? ` • Ref: ${p.transaction_reference}` : ''}
+                      {p.razorpay_order_id ? ` • Order: ${p.razorpay_order_id}` : ''}
+                      {p.payment_date ? ` • Paid At: ${new Date(p.payment_date).toLocaleString()}` : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.rowBtns}>
+                    <View
+                      style={[
+                        styles.badgePill,
+                        p.payment_verified && p.payment_status === 'paid' ? styles.badgeGreen : styles.badgeAmber,
+                      ]}
+                    >
+                      <Text style={styles.badgeTxt}>
+                        {p.payment_verified && p.payment_status === 'paid'
+                          ? '✅ VERIFIED PAID'
+                          : p.enrollment_mode === 'manual_unpaid'
+                            ? '📝 MANUAL UNPAID'
+                            : p.payment_status.toUpperCase()}
+                      </Text>
+                    </View>
+                    {p.transaction_id && p.payment_status === 'captured' ? (
+                      <Pressable
+                        onPress={() => void handleUpdateRefundStatus(p.transaction_id, 'processed')}
+                        style={styles.removeBtn}
+                      >
+                        <Text style={styles.removeBtnTxt}>Mark Refunded</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              ))
+            )}
+          </ScrollView>
         </View>
       ) : null}
     </View>
