@@ -452,15 +452,13 @@ export function DinoTeacherPortalScreen({
   const teacherName = profile?.full_name || 'Teacher';
   const teacherPhotoUri = buildTeacherMediaUri(apiUrl, profile?.photo_url);
   const teacherCodeLabel = profile?.teacher_code || (profile?.id ? `TEA${String(profile.id).padStart(3, '0')}` : '');
-  const subjectText =
-    profile?.subject_specialty?.trim() || t('Subject Pending', 'பாடம் ஒதுக்கப்படவில்லை');
-  const classesText =
-    profile?.assigned_classes_label?.trim() ||
-    (stats.assigned_classes_count > 0
-      ? `${stats.assigned_classes_count} ${t('Classes', 'வகுப்புகள்')}`
-      : t('Not assigned yet', 'இன்னும் ஒதுக்கப்படவில்லை'));
-  const boardText =
-    profile?.board_preference?.trim() || t('Not specified', 'குறிப்பிடப்படவில்லை');
+  const assignedClassLevels = Array.from(
+    new Set(classesCatalog.map((c) => c.class_level).filter((lv) => lv >= 1 && lv <= 12))
+  ).sort((a, b) => a - b);
+  const assignedCountLabel =
+    stats.assigned_classes_count > 0
+      ? `${stats.assigned_classes_count} ${t('Assigned Classes', 'ஒதுக்கப்பட்ட வகுப்புகள்')}`
+      : t('No classes assigned yet', 'வகுப்புகள் இன்னும் ஒதுக்கப்படவில்லை');
 
   const attendanceValue =
     stats.attendance_percent !== null && stats.attendance_percent !== undefined
@@ -694,7 +692,9 @@ export function DinoTeacherPortalScreen({
                           {t(`Welcome, ${teacherName}! 👋`, `வணக்கம், ${teacherName}! 👋`)}
                         </Text>
                         <View style={styles.subjectBadgePill}>
-                          <Text style={styles.subjectBadgeText}>{subjectText}</Text>
+                          <Text style={styles.subjectBadgeText}>
+                            {teacherCodeLabel ? `🎓 ${teacherCodeLabel}` : t('DinoSpeak Educator', 'டைனோஸ்பீக் ஆசிரியர்')}
+                          </Text>
                         </View>
                         <Text style={styles.welcomeSub}>
                           {t(
@@ -727,14 +727,14 @@ export function DinoTeacherPortalScreen({
                           <Text style={styles.profileCardLine} numberOfLines={1}>
                             ✉️ {profile?.email || '—'}
                           </Text>
-                          <Text style={styles.profileCardLine}>
-                            🎓 {subjectText}
+                          <Text style={styles.profileCardLine} numberOfLines={1}>
+                            🪪 @{profile?.username || 'teacher'}
                           </Text>
                           <Text style={styles.profileCardLine} numberOfLines={1}>
-                            📚 {t('Classes:', 'வகுப்புகள்:')} {classesText}
+                            📞 {profile?.phone_number || '—'}
                           </Text>
                           <Text style={styles.profileCardLine} numberOfLines={1}>
-                            📖 {t('Board:', 'வாரியம்:')} {boardText}
+                            📚 {assignedCountLabel}
                           </Text>
                         </View>
                       </View>
@@ -1530,16 +1530,8 @@ export function DinoTeacherPortalScreen({
                       <Text style={styles.readonlyVal}>{profile?.email}</Text>
                     </View>
                     <View style={styles.readonlyChip}>
-                      <Text style={styles.readonlyLabel}>{t('Assigned Subject', 'பாடம்')}</Text>
-                      <Text style={styles.readonlyVal}>{subjectText}</Text>
-                    </View>
-                    <View style={styles.readonlyChip}>
-                      <Text style={styles.readonlyLabel}>{t('Eligible Classes', 'வகுப்புகள்')}</Text>
-                      <Text style={styles.readonlyVal}>{classesText}</Text>
-                    </View>
-                    <View style={styles.readonlyChip}>
-                      <Text style={styles.readonlyLabel}>{t('Education Board', 'வாரியம்')}</Text>
-                      <Text style={styles.readonlyVal}>{boardText}</Text>
+                      <Text style={styles.readonlyLabel}>{t('Assigned Classes', 'ஒதுக்கப்பட்ட வகுப்புகள்')}</Text>
+                      <Text style={styles.readonlyVal}>{assignedCountLabel}</Text>
                     </View>
                   </View>
 
@@ -1660,9 +1652,9 @@ export function DinoTeacherPortalScreen({
                   <DinoTeacherQuizzesPanel
                     apiUrl={apiUrl}
                     teacherToken={teacherToken}
-                    eligibleClasses={teacher?.eligible_classes || []}
-                    defaultSubject={teacher?.subject_specialty || 'English'}
-                    defaultBoard={teacher?.board_preference || 'Tamil Nadu State Board'}
+                    eligibleClasses={assignedClassLevels}
+                    defaultSubject={classesCatalog[0]?.subject || 'English'}
+                    defaultBoard={classesCatalog[0]?.board || 'Tamil Nadu State Board'}
                     assignedClasses={classesCatalog.map((c) => ({
                       id: c.id,
                       title: c.title,
@@ -1683,7 +1675,7 @@ export function DinoTeacherPortalScreen({
                   <DinoTeacherAttendancePanel
                     apiUrl={apiUrl}
                     teacherToken={teacherToken}
-                    eligibleClasses={teacher?.eligible_classes || []}
+                    eligibleClasses={assignedClassLevels}
                     assignedClasses={classesCatalog.map((c) => ({
                       id: c.id,
                       title: c.title,
@@ -1704,9 +1696,9 @@ export function DinoTeacherPortalScreen({
                   <DinoTeacherRecordedPanel
                     apiUrl={apiUrl}
                     teacherToken={teacherToken}
-                    eligibleClasses={teacher?.eligible_classes || []}
-                    defaultSubject={teacher?.subject_specialty || 'English'}
-                    defaultBoard={teacher?.board_preference || 'Tamil Nadu State Board'}
+                    eligibleClasses={assignedClassLevels}
+                    defaultSubject={classesCatalog[0]?.subject || 'English'}
+                    defaultBoard={classesCatalog[0]?.board || 'Tamil Nadu State Board'}
                     onSessionExpired={handleTeacherUnauthorized}
                   />
                 </View>
@@ -1826,7 +1818,7 @@ export function DinoTeacherPortalScreen({
                     {teacherName}
                   </Text>
                   <Text style={styles.drawerTeacherSubject} numberOfLines={1}>
-                    {subjectText}
+                    @{profile?.username || 'teacher'}
                   </Text>
                 </View>
               </View>

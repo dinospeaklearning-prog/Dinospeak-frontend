@@ -215,11 +215,6 @@ export function DinoAdminAssignClassModal({
 
   function handleSelectTeacher(tch: AdminTeacherSummary) {
     setSelectedTeacherId(tch.id);
-    if (tch.subject_specialty) setSubject(tch.subject_specialty);
-    if (tch.eligible_classes && tch.eligible_classes.length > 0) {
-      setClassLevel(tch.eligible_classes[0]);
-    }
-    if (tch.board_preference) setBoard(tch.board_preference);
     if (tch.preferred_language === 'ta' || tch.preferred_language === 'en') {
       setMedium(tch.preferred_language);
     }
@@ -230,23 +225,16 @@ export function DinoAdminAssignClassModal({
   const teacherPhotoUri = buildPhotoUri(apiUrl, currentTeacher?.photo_url);
 
   const subjectChoices = useMemo(() => {
-    const base = new Set([...(availableSubjects || []), ...DEFAULT_SUBJECTS]);
-    if (currentTeacher?.subject_specialty) base.add(currentTeacher.subject_specialty);
-    return Array.from(base);
-  }, [availableSubjects, currentTeacher]);
+    return Array.from(new Set([...(availableSubjects || []), ...DEFAULT_SUBJECTS]));
+  }, [availableSubjects]);
 
   const boardChoices = useMemo(() => {
-    const base = new Set([...(availableBoards || []), ...DEFAULT_BOARDS]);
-    if (currentTeacher?.board_preference) base.add(currentTeacher.board_preference);
-    return Array.from(base);
-  }, [availableBoards, currentTeacher]);
+    return Array.from(new Set([...(availableBoards || []), ...DEFAULT_BOARDS]));
+  }, [availableBoards]);
 
   const classChoices = useMemo(() => {
-    if (currentTeacher?.eligible_classes && currentTeacher.eligible_classes.length > 0) {
-      return [...currentTeacher.eligible_classes].sort((a, b) => a - b);
-    }
     return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  }, [currentTeacher]);
+  }, []);
 
   async function handleSubmit(publishFlag: boolean) {
     if (submitting) return;
@@ -399,10 +387,10 @@ export function DinoAdminAssignClassModal({
                   <Text style={styles.stripVal}>{currentTeacher?.teacher_code || '—'}</Text>
                 </View>
                 <View style={styles.stripCol}>
-                  <Text style={styles.stripLabel}>📚 {t('Subject & Eligible', 'பாடம் மற்றும் தகுதி')}</Text>
+                  <Text style={styles.stripLabel}>✨ {t('Allotment Mode', 'ஒதுக்கீடு முறை')}</Text>
                   <Text style={styles.stripVal} numberOfLines={1}>
                     {currentTeacher
-                      ? `${currentTeacher.subject_specialty} • ${currentTeacher.eligible_classes_label}`
+                      ? t('Flexible (Any Class 1–12, Subject & Board)', 'அனைத்து வகுப்பு, பாடம் & வாரியம்')
                       : '—'}
                   </Text>
                 </View>
@@ -445,7 +433,7 @@ export function DinoAdminAssignClassModal({
                             style={styles.pickerItem}
                           >
                             <Text style={styles.pickerItemText}>
-                              {tch.full_name} ({tch.teacher_code}) — {tch.subject_specialty}
+                              {tch.full_name} ({tch.teacher_code}) • @{tch.username}
                             </Text>
                           </Pressable>
                         ))}

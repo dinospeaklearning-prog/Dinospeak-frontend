@@ -92,17 +92,12 @@ export interface DinoAdminTeachersPanelProps {
 type SubView = 'list' | 'form' | 'profile';
 type ProfileTab = 'assigned' | 'students' | 'attendance' | 'details' | 'activity';
 
-const ALL_CLASSES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-const DEFAULT_SUBJECTS = [
-  'English',
-  'Tamil',
-  'Mathematics',
-  'Science',
-  'Social Science',
-  'Environmental Studies (EVS)',
-  'Computer Science',
-];
-const DEFAULT_BOARDS = ['Tamil Nadu State Board', 'CBSE', 'ICSE'];
+const CLASS_PILL_TONES: Record<number, { bg: string; text: string }> = {
+  0: { bg: '#DCFCE7', text: '#15803D' },
+  1: { bg: '#DBEAFE', text: '#1D4ED8' },
+  2: { bg: '#F3E8FF', text: '#7C3AED' },
+  3: { bg: '#FEF3C7', text: '#B45309' },
+};
 
 function initials(name?: string): string {
   const parts = (name || 'T').trim().split(/\s+/).filter(Boolean);
@@ -140,9 +135,6 @@ export function DinoAdminTeachersPanel({
 
   // Filters & pagination
   const [search, setSearch] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState('all');
-  const [classFilter, setClassFilter] = useState<number | null>(null);
-  const [boardFilter, setBoardFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [page, setPage] = useState(1);
 
@@ -155,9 +147,6 @@ export function DinoAdminTeachersPanel({
   const [fPassword, setFPassword] = useState('');
   const [fConfirmPw, setFConfirmPw] = useState('');
   const [fShowPw, setFShowPw] = useState(false);
-  const [fSubject, setFSubject] = useState('English');
-  const [fClasses, setFClasses] = useState<number[]>([5]);
-  const [fBoard, setFBoard] = useState('Tamil Nadu State Board');
   const [fLang, setFLang] = useState<'en' | 'ta'>('en');
   const [fActive, setFActive] = useState(true);
   const [fBio, setFBio] = useState('');
@@ -171,6 +160,8 @@ export function DinoAdminTeachersPanel({
   const [profileDetail, setProfileDetail] = useState<AdminTeacherDetailPayload | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [profileTab, setProfileTab] = useState<ProfileTab>('assigned');
+  const [cancelClassTarget, setCancelClassTarget] = useState<TeacherAssignedClassItem | null>(null);
+  const [cancellingClass, setCancellingClass] = useState(false);
 
   // Confirmation & Reset Password Modals
   const [confirmToggleTarget, setConfirmToggleTarget] =
@@ -199,9 +190,6 @@ export function DinoAdminTeachersPanel({
       try {
         const params = new URLSearchParams();
         if (search.trim()) params.set('search', search.trim());
-        if (subjectFilter !== 'all') params.set('subject', subjectFilter);
-        if (classFilter !== null) params.set('class_level', String(classFilter));
-        if (boardFilter !== 'all') params.set('board', boardFilter);
         if (statusFilter !== 'all') params.set('status', statusFilter);
         params.set('page', String(opts?.pageOverride ?? page));
         params.set('page_size', '8');
@@ -232,13 +220,10 @@ export function DinoAdminTeachersPanel({
     [
       apiUrl,
       authToken,
-      boardFilter,
-      classFilter,
       onSessionExpired,
       page,
       search,
       statusFilter,
-      subjectFilter,
       t,
     ]
   );
@@ -286,9 +271,6 @@ export function DinoAdminTeachersPanel({
     setFPassword('');
     setFConfirmPw('');
     setFShowPw(false);
-    setFSubject('English');
-    setFClasses([5]);
-    setFBoard('Tamil Nadu State Board');
     setFLang('en');
     setFActive(true);
     setFBio('');
@@ -308,9 +290,6 @@ export function DinoAdminTeachersPanel({
     setFPassword('');
     setFConfirmPw('');
     setFShowPw(false);
-    setFSubject(item.subject_specialty || 'English');
-    setFClasses(item.eligible_classes.length ? item.eligible_classes : [1]);
-    setFBoard(item.board_preference || 'Tamil Nadu State Board');
     setFLang(item.preferred_language === 'ta' ? 'ta' : 'en');
     setFActive(item.is_active);
     setFBio(bioValue);
@@ -321,12 +300,29 @@ export function DinoAdminTeachersPanel({
     setSubView('form');
   }
 
-  function toggleEligibleClass(cls: number) {
-    setFClasses((prev) =>
-      prev.includes(cls)
-        ? prev.filter((c) => c !== cls)
-        : [...prev, cls].sort((a, b) => a - b)
-    );
+  async function handleConfirmCancelClass() {
+    if (!cancelClassTarget || cancellingClass) return;
+    setCancellingClass(true);
+    try {
+      const res = await fetch(`${apiUrl}/admin/scheduling/${cancelClassTarget.id}/cancel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ reason: 'Removed from schedule by Administrator' }),
+      });
+      if (res.status === 401 || res.status === 403) {
+        onSessionExpired();
+        return;
+      }
+      if (res.ok && profileDetail?.teacher.id) {
+        setCancelClassTarget(null);
+        await openTeacherProfile(profileDetail.teacher.id);
+      }
+    } finally {
+      setCancellingClass(false);
+    }
   }
 
   async function uploadPhotoForTeacher(teacherId: number, file: File) {
@@ -413,29 +409,19 @@ export function DinoAdminTeachersPanel({
       setFormError(t('Enter a valid mobile number.', 'சரியான கைபேசி எண்ணை உள்ளிடவும்.'));
       return;
     }
-    if (!fSubject.trim()) {
-      setFormError(t('Select a subject.', 'பாடத்தைத் தேர்ந்தெடுக்கவும்.'));
-      return;
-    }
-    if (fClasses.length === 0) {
-      setFormError(
-        t('Select at least one eligible class (Class 1–12).', 'குறைந்தது ஒரு வகுப்பைத் தேர்ந்தெடுக்கவும்.')
-      );
-      return;
-    }
     if (!editingTeacherId) {
       if (fPassword.length < 8 || !/[A-Za-z]/.test(fPassword) || !/\d/.test(fPassword)) {
         setFormError(
           t(
-            'Temporary Password must be 8+ characters with both letters and numbers.',
-            'தற்காலிக கடவுச்சொல் 8+ எழுத்துக்கள் மற்றும் எண்களைக் கொண்டிருக்க வேண்டும்.'
+            'Password must be 8+ characters with both letters and numbers.',
+            'கடவுச்சொல் 8+ எழுத்துக்கள் மற்றும் எண்களைக் கொண்டிருக்க வேண்டும்.'
           )
         );
         return;
       }
       if (fPassword !== fConfirmPw) {
         setFormError(
-          t('Temporary Password and Confirm Password do not match.', 'கடவுச்சொற்கள் பொருந்தவில்லை.')
+          t('Password and Confirm Password do not match.', 'கடவுச்சொற்கள் பொருந்தவில்லை.')
         );
         return;
       }
@@ -453,9 +439,6 @@ export function DinoAdminTeachersPanel({
             email: fEmail.trim().toLowerCase(),
             username: fUsername.trim().toLowerCase(),
             phone_number: fPhone.trim(),
-            subject_specialty: fSubject.trim(),
-            eligible_classes: fClasses,
-            board_preference: fBoard,
             preferred_language: fLang,
             is_active: fActive,
             bio: fBio.trim(),
@@ -467,9 +450,6 @@ export function DinoAdminTeachersPanel({
             phone_number: fPhone.trim(),
             password: fPassword,
             confirm_password: fConfirmPw,
-            subject_specialty: fSubject.trim(),
-            eligible_classes: fClasses,
-            board_preference: fBoard,
             preferred_language: fLang,
             is_active: fActive,
             bio: fBio.trim(),
@@ -634,13 +614,6 @@ export function DinoAdminTeachersPanel({
     void Linking.openURL('https://dinospeak-frontend.vercel.app/teacher/login');
   }
 
-  const subjectsOptions = listData?.available_subjects?.length
-    ? listData.available_subjects
-    : DEFAULT_SUBJECTS;
-  const boardsOptions = listData?.available_boards?.length
-    ? listData.available_boards
-    : DEFAULT_BOARDS;
-
   return (
     <View style={styles.rootStack}>
       {bannerSuccess ? (
@@ -679,8 +652,8 @@ export function DinoAdminTeachersPanel({
                 </Text>
                 <Text style={styles.bannerSub}>
                   {t(
-                    'Create, update and manage authorized teacher accounts, subjects and eligible classes.',
-                    'அங்கீகரிக்கப்பட்ட ஆசிரியர் கணக்குகள், பாடங்கள் மற்றும் வகுப்புகளை நிர்வகிக்கவும்.'
+                    'Create, update and manage teacher accounts, flexible class allotments and performance.',
+                    'ஆசிரியர் கணக்குகள் மற்றும் வகுப்பு ஒதுக்கீடுகளை நிர்வகிக்கவும்.'
                   )}
                 </Text>
               </View>
@@ -693,7 +666,7 @@ export function DinoAdminTeachersPanel({
             </View>
           </ImageBackground>
 
-          {/* 4 Pastel KPI Cards */}
+          {/* 3 Pastel KPI Cards */}
           <View style={styles.kpiRow}>
             {[
               {
@@ -719,14 +692,6 @@ export function DinoAdminTeachersPanel({
                 bg: '#FEF3C7',
                 border: '#FCD34D',
                 iconBg: '#D97706',
-              },
-              {
-                label: t('Total Subjects', 'மொத்த பாடங்கள்'),
-                val: listData?.total_subjects ?? 0,
-                icon: '🎓',
-                bg: '#E0F2FE',
-                border: '#7DD3FC',
-                iconBg: '#0284C7',
               },
             ].map((k) => (
               <View
@@ -811,108 +776,7 @@ export function DinoAdminTeachersPanel({
                   </Text>
                 </Pressable>
               ))}
-
-              <Text style={[styles.filterGroupLabel, { marginLeft: 8 }]}>
-                {t('Board:', 'வாரியம்:')}
-              </Text>
-              {['all', ...boardsOptions].map((b) => (
-                <Pressable
-                  key={b}
-                  onPress={() => {
-                    setBoardFilter(b);
-                    setPage(1);
-                  }}
-                  style={[
-                    styles.filterPill,
-                    boardFilter === b && styles.filterPillActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      boardFilter === b && styles.filterPillTextActive,
-                    ]}
-                  >
-                    {b === 'all' ? t('All Boards', 'அனைத்தும்') : b.replace('Tamil Nadu ', 'TN ')}
-                  </Text>
-                </Pressable>
-              ))}
             </View>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.scrollFiltersRow}
-            >
-              <Text style={styles.filterGroupLabel}>{t('Subject:', 'பாடம்:')}</Text>
-              {['all', ...subjectsOptions].map((sub) => (
-                <Pressable
-                  key={sub}
-                  onPress={() => {
-                    setSubjectFilter(sub);
-                    setPage(1);
-                  }}
-                  style={[
-                    styles.filterPill,
-                    subjectFilter === sub && styles.filterPillActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      subjectFilter === sub && styles.filterPillTextActive,
-                    ]}
-                  >
-                    {sub === 'all' ? t('All Subjects', 'அனைத்தும்') : sub}
-                  </Text>
-                </Pressable>
-              ))}
-
-              <Text style={[styles.filterGroupLabel, { marginLeft: 10 }]}>
-                {t('Class:', 'வகுப்பு:')}
-              </Text>
-              <Pressable
-                onPress={() => {
-                  setClassFilter(null);
-                  setPage(1);
-                }}
-                style={[
-                  styles.filterPill,
-                  classFilter === null && styles.filterPillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    classFilter === null && styles.filterPillTextActive,
-                  ]}
-                >
-                  {t('All', 'அனைத்தும்')}
-                </Text>
-              </Pressable>
-              {ALL_CLASSES.map((c) => (
-                <Pressable
-                  key={c}
-                  onPress={() => {
-                    setClassFilter(c);
-                    setPage(1);
-                  }}
-                  style={[
-                    styles.filterPill,
-                    classFilter === c && styles.filterPillActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      classFilter === c && styles.filterPillTextActive,
-                    ]}
-                  >
-                    C{c}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
           </View>
 
           {/* Responsive Teachers Table / Cards */}
@@ -939,11 +803,10 @@ export function DinoAdminTeachersPanel({
                 {isWide ? (
                   <View style={styles.tableHeader}>
                     <Text style={[styles.th, { width: 70 }]}>ID</Text>
-                    <Text style={[styles.th, { flex: 1.4 }]}>{t('Teacher', 'ஆசிரியர்')}</Text>
-                    <Text style={[styles.th, { flex: 1.3 }]}>{t('Email', 'மின்னஞ்சல்')}</Text>
-                    <Text style={[styles.th, { flex: 0.9 }]}>{t('Subject', 'பாடம்')}</Text>
-                    <Text style={[styles.th, { flex: 1.0 }]}>{t('Eligible Classes', 'வகுப்புகள்')}</Text>
-                    <Text style={[styles.th, { width: 95 }]}>{t('Status', 'நிலை')}</Text>
+                    <Text style={[styles.th, { flex: 1.5 }]}>{t('Teacher', 'ஆசிரியர்')}</Text>
+                    <Text style={[styles.th, { flex: 1.4 }]}>{t('Email', 'மின்னஞ்சல்')}</Text>
+                    <Text style={[styles.th, { flex: 1.0 }]}>{t('Mobile', 'கைபேசி')}</Text>
+                    <Text style={[styles.th, { width: 100 }]}>{t('Status', 'நிலை')}</Text>
                     <Text style={[styles.th, { width: 170, textAlign: 'right' }]}>
                       {t('Actions', 'செயல்கள்')}
                     </Text>
@@ -967,7 +830,7 @@ export function DinoAdminTeachersPanel({
                           <Text style={[styles.tdCode, { width: 70 }]}>
                             {item.teacher_code}
                           </Text>
-                          <View style={[styles.tdNameWrap, { flex: 1.4 }]}>
+                          <View style={[styles.tdNameWrap, { flex: 1.5 }]}>
                             {avatarUri ? (
                               <Image source={{ uri: avatarUri }} style={styles.rowAvatar} />
                             ) : (
@@ -984,25 +847,13 @@ export function DinoAdminTeachersPanel({
                               <Text style={styles.tdSub}>@{item.username}</Text>
                             </View>
                           </View>
-                          <Text style={[styles.tdText, { flex: 1.3 }]} numberOfLines={1}>
+                          <Text style={[styles.tdText, { flex: 1.4 }]} numberOfLines={1}>
                             {item.email}
                           </Text>
-                          <View style={{ flex: 0.9 }}>
-                            <View style={styles.subjectChip}>
-                              <Text style={styles.subjectChipText} numberOfLines={1}>
-                                {item.subject_specialty}
-                              </Text>
-                            </View>
-                          </View>
-                          <View style={{ flex: 1.0 }}>
-                            <Text style={styles.classChipText} numberOfLines={1}>
-                              {item.eligible_classes_label}
-                            </Text>
-                            <Text style={styles.tdSub} numberOfLines={1}>
-                              {item.board_preference}
-                            </Text>
-                          </View>
-                          <View style={{ width: 95 }}>
+                          <Text style={[styles.tdText, { flex: 1.0 }]} numberOfLines={1}>
+                            {item.phone_number || '—'}
+                          </Text>
+                          <View style={{ width: 100 }}>
                             <View
                               style={[
                                 styles.statusPill,
@@ -1097,8 +948,7 @@ export function DinoAdminTeachersPanel({
                             </View>
                           </View>
                           <Text style={styles.mobileMetaLine}>
-                            📘 {item.subject_specialty} • 🎓 {item.eligible_classes_label} •{' '}
-                            {item.board_preference}
+                            🪪 @{item.username} • 📞 {item.phone_number || '—'}
                           </Text>
                           <View style={styles.mobileActionRow}>
                             <Pressable
@@ -1384,88 +1234,11 @@ export function DinoAdminTeachersPanel({
                 </>
               ) : null}
 
-              {/* Subject Selection */}
-              <Text style={styles.inputLabel}>📖 {t('Subject *', 'பாடம் *')}</Text>
-              <View style={styles.chipsWrap}>
-                {subjectsOptions.map((sub) => (
-                  <Pressable
-                    key={sub}
-                    onPress={() => setFSubject(sub)}
-                    style={[
-                      styles.selectChip,
-                      fSubject === sub && styles.selectChipActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.selectChipText,
-                        fSubject === sub && styles.selectChipTextActive,
-                      ]}
-                    >
-                      {sub}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              {/* Multiple Eligible Classes 1-12 */}
-              <View style={styles.classesLabelRow}>
-                <Text style={styles.inputLabel}>
-                  🏫 {t('Eligible Classes (1–12, Multiple) *', 'தகுதியான வகுப்புகள் (1–12) *')}
-                </Text>
-                <Pressable onPress={() => setFClasses(ALL_CLASSES)}>
-                  <Text style={styles.miniLink}>{t('Select All', 'அனைத்தும்')}</Text>
-                </Pressable>
-              </View>
-              <View style={styles.chipsWrap}>
-                {ALL_CLASSES.map((c) => {
-                  const chosen = fClasses.includes(c);
-                  return (
-                    <Pressable
-                      key={c}
-                      onPress={() => toggleEligibleClass(c)}
-                      style={[styles.classSelectChip, chosen && styles.selectChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.selectChipText,
-                          chosen && styles.selectChipTextActive,
-                        ]}
-                      >
-                        Class {c}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {/* Education Board & Language Preference */}
+              {/* Language Preference */}
               <View style={[styles.twoFieldRow, isWide && styles.twoFieldRowDesktop]}>
                 <View style={styles.fieldCol}>
-                  <Text style={styles.inputLabel}>🎓 {t('Education Board *', 'கல்வி வாரியம் *')}</Text>
-                  <View style={styles.chipsWrap}>
-                    {boardsOptions.map((b) => (
-                      <Pressable
-                        key={b}
-                        onPress={() => setFBoard(b)}
-                        style={[styles.selectChip, fBoard === b && styles.selectChipActive]}
-                      >
-                        <Text
-                          style={[
-                            styles.selectChipText,
-                            fBoard === b && styles.selectChipTextActive,
-                          ]}
-                        >
-                          {b}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-
-                <View style={styles.fieldCol}>
                   <Text style={styles.inputLabel}>
-                    🌐 {t('Language Preference *', 'மொழி விருப்பம் *')}
+                    🌐 {t('Language Preference', 'மொழி விருப்பம்')}
                   </Text>
                   <View style={styles.chipsWrap}>
                     {[
@@ -1489,23 +1262,34 @@ export function DinoAdminTeachersPanel({
                     ))}
                   </View>
                 </View>
+
+                <View style={styles.fieldCol}>
+                  <Text style={styles.inputLabel}>🛡️ {t('Account Status *', 'கணக்கு நிலை *')}</Text>
+                  <Pressable
+                    onPress={() => setFActive((v) => !v)}
+                    style={[
+                      styles.activeTogglePill,
+                      fActive ? styles.activeToggleOn : styles.activeToggleOff,
+                    ]}
+                  >
+                    <Text style={styles.activeToggleText}>
+                      {fActive
+                        ? `● ${t('Active (Teacher can log in)', 'செயலில் (உள்நுழையலாம்)')}`
+                        : `○ ${t('Inactive (Login disabled)', 'முடக்கம் (உள்நுழைவு தடுக்கப்பட்டது)')}`}
+                    </Text>
+                  </Pressable>
+                </View>
               </View>
 
-              {/* Active Account Toggle */}
-              <Text style={styles.inputLabel}>🛡️ {t('Account Status *', 'கணக்கு நிலை *')}</Text>
-              <Pressable
-                onPress={() => setFActive((v) => !v)}
-                style={[
-                  styles.activeTogglePill,
-                  fActive ? styles.activeToggleOn : styles.activeToggleOff,
-                ]}
-              >
-                <Text style={styles.activeToggleText}>
-                  {fActive
-                    ? `● ${t('Active (Teacher can log in)', 'செயலில் (உள்நுழையலாம்)')}`
-                    : `○ ${t('Inactive (Login disabled)', 'முடக்கம் (உள்நுழைவு தடுக்கப்பட்டது)')}`}
+              <View style={styles.infoNoticePill}>
+                <Text style={styles.infoNoticeText}>
+                  ✨{' '}
+                  {t(
+                    'Teachers are flexible across all Classes 1–12, Subjects & Boards — assign classes individually anytime via Assign Class.',
+                    'ஆசிரியர்களுக்கு நிலையான வகுப்பு அல்லது பாட வரம்பு இல்லை — தேவைக்கேற்ப எந்த வகுப்பையும் ஒதுக்கலாம்.'
+                  )}
                 </Text>
-              </Pressable>
+              </View>
 
               <View style={styles.formFooterBtns}>
                 <Pressable onPress={() => setSubView('list')} style={styles.cancelBtn}>
@@ -1602,21 +1386,10 @@ export function DinoAdminTeachersPanel({
                     ✉️ {profileDetail.teacher.email}
                   </Text>
                   <Text style={styles.profileMetaLine}>
-                    📞 {profileDetail.teacher.phone_number || '—'} • 🪪 @
-                    {profileDetail.teacher.username}
-                  </Text>
-                </View>
-
-                <View style={styles.profileSpecsCol}>
-                  <Text style={styles.profileMetaLine}>
-                    🎓 {t('Subject:', 'பாடம்:')} {profileDetail.teacher.subject_specialty}
+                    📞 {profileDetail.teacher.phone_number || '—'}
                   </Text>
                   <Text style={styles.profileMetaLine}>
-                    📚 {t('Eligible Classes:', 'வகுப்புகள்:')}{' '}
-                    {profileDetail.teacher.eligible_classes_label}
-                  </Text>
-                  <Text style={styles.profileMetaLine}>
-                    📖 {t('Board:', 'வாரியம்:')} {profileDetail.teacher.board_preference}
+                    👤 @{profileDetail.teacher.username} • {profileDetail.teacher.teacher_code}
                   </Text>
                 </View>
 
@@ -1662,9 +1435,9 @@ export function DinoAdminTeachersPanel({
                       onPress={() =>
                         openEditForm(profileDetail.teacher, profileDetail.bio)
                       }
-                      style={styles.outlineGreenBtn}
+                      style={styles.outlineAmberBtn}
                     >
-                      <Text style={styles.outlineGreenBtnTxt}>
+                      <Text style={styles.outlineAmberBtnTxt}>
                         ✏️ {t('Edit Teacher', 'திருத்து')}
                       </Text>
                     </Pressable>
@@ -1675,8 +1448,8 @@ export function DinoAdminTeachersPanel({
                     >
                       <Text style={styles.outlineCoralBtnTxt}>
                         {profileDetail.teacher.is_active
-                          ? `⏸️ ${t('Deactivate', 'முடக்கு')}`
-                          : `▶️ ${t('Activate', 'செயல்படுத்து')}`}
+                          ? `⏸ ${t('Deactivate', 'முடக்கு')}`
+                          : `▶ ${t('Activate', 'செயல்படுத்து')}`}
                       </Text>
                     </Pressable>
 
@@ -1699,7 +1472,7 @@ export function DinoAdminTeachersPanel({
                       style={styles.solidGreenBtnSmall}
                     >
                       <Text style={styles.solidGreenBtnSmallTxt}>
-                        🎓 {t('Open Teacher Portal', 'ஆசிரியர் தளம்')}
+                        ↗ {t('Open Teacher Portal', 'ஆசிரியர் தளம்')}
                       </Text>
                     </Pressable>
                   </View>
@@ -1853,9 +1626,9 @@ export function DinoAdminTeachersPanel({
                 )
               ) : profileTab === 'assigned' && profileDetail.assigned_classes.length > 0 ? (
                 <View style={{ gap: 10 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '900', color: '#064E3B' }}>
-                      📚 {t('Assigned Classes', 'ஒதுக்கப்பட்ட வகுப்புகள்')} ({profileDetail.assigned_classes.length})
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, flexWrap: 'wrap', gap: 8 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '900', color: '#064E3B' }}>
+                      🎓 {t('Assigned Classes', 'ஒதுக்கப்பட்ட வகுப்புகள்')} ({profileDetail.assigned_classes.length})
                     </Text>
                     <Pressable
                       onPress={() => {
@@ -1870,17 +1643,82 @@ export function DinoAdminTeachersPanel({
                       </Text>
                     </Pressable>
                   </View>
-                  {profileDetail.assigned_classes.map((cls) => {
+
+                  {isWide ? (
+                    <View style={styles.tableHeader}>
+                      <Text style={[styles.th, { width: 95 }]}>{t('Class', 'வகுப்பு')}</Text>
+                      <Text style={[styles.th, { flex: 1.0 }]}>{t('Subject', 'பாடம்')}</Text>
+                      <Text style={[styles.th, { flex: 1.2 }]}>{t('Board', 'வாரியம்')}</Text>
+                      <Text style={[styles.th, { flex: 1.5 }]}>{t('Lesson / Topic', 'பாடம் / தலைப்பு')}</Text>
+                      <Text style={[styles.th, { flex: 1.3 }]}>{t('Date & Time', 'தேதி & நேரம்')}</Text>
+                      <Text style={[styles.th, { width: 105 }]}>{t('Status', 'நிலை')}</Text>
+                      <Text style={[styles.th, { width: 100, textAlign: 'right' }]}>{t('Actions', 'செயல்கள்')}</Text>
+                    </View>
+                  ) : null}
+
+                  {profileDetail.assigned_classes.map((cls, cIdx) => {
                     const locked = ['completed', 'ended', 'cancelled'].includes((cls.status || '').toLowerCase());
-                    return (
+                    const pillTone = CLASS_PILL_TONES[cIdx % 4] || CLASS_PILL_TONES[0];
+                    return isWide ? (
+                      <View key={cls.id} style={styles.teacherRow}>
+                        <View style={{ width: 95 }}>
+                          <View style={{ alignSelf: 'flex-start', backgroundColor: pillTone.bg, borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 4 }}>
+                            <Text style={{ fontSize: 12, fontWeight: '900', color: pillTone.text }}>{cls.class_label}</Text>
+                          </View>
+                        </View>
+                        <Text style={[styles.tdText, { flex: 1.0, fontWeight: '800', color: '#0F172A' }]} numberOfLines={1}>
+                          {cls.subject}
+                        </Text>
+                        <Text style={[styles.tdText, { flex: 1.2 }]} numberOfLines={1}>
+                          {cls.board}
+                        </Text>
+                        <Text style={[styles.tdText, { flex: 1.5 }]} numberOfLines={1}>
+                          {cls.chapter ? `${cls.chapter} – ` : ''}{cls.topic || cls.title}
+                        </Text>
+                        <Text style={[styles.tdText, { flex: 1.3 }]} numberOfLines={1}>
+                          📅 {cls.scheduled_date_ist || '—'}{cls.start_time_ist ? `, ${cls.start_time_ist}` : ''}
+                        </Text>
+                        <View style={{ width: 105 }}>
+                          <View style={{ alignSelf: 'flex-start', backgroundColor: locked ? '#F1F5F9' : '#E0F2FE', borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 3 }}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '900', color: locked ? '#475569' : '#0369A1' }}>
+                              {cls.display_status || cls.status}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={[styles.actionsCol, { width: 100 }]}>
+                          {!locked ? (
+                            <>
+                              <Pressable
+                                onPress={() => {
+                                  setAssignModalMode('edit');
+                                  setAssignModalClass(cls);
+                                  setAssignModalOpen(true);
+                                }}
+                                style={[styles.actionIconBtn, { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' }]}
+                              >
+                                <Text>✏️</Text>
+                              </Pressable>
+                              <Pressable
+                                onPress={() => setCancelClassTarget(cls)}
+                                style={[styles.actionIconBtn, { backgroundColor: '#FFE4E6', borderColor: '#FDA4AF' }]}
+                              >
+                                <Text>🗑️</Text>
+                              </Pressable>
+                            </>
+                          ) : null}
+                        </View>
+                      </View>
+                    ) : (
                       <View key={cls.id} style={styles.auditRow}>
-                        <Text style={styles.auditBadge}>{cls.class_label}</Text>
+                        <View style={{ backgroundColor: pillTone.bg, borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 4 }}>
+                          <Text style={{ fontSize: 11.5, fontWeight: '900', color: pillTone.text }}>{cls.class_label}</Text>
+                        </View>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.auditDetail}>
-                            {cls.subject} — {cls.chapter ? `${cls.chapter}: ` : ''}{cls.topic || cls.title}
+                            {cls.subject} — {cls.chapter ? `${cls.chapter} – ` : ''}{cls.topic || cls.title}
                           </Text>
                           <Text style={styles.auditMeta}>
-                            {cls.display_status || cls.status} {!cls.is_published ? `(${t('Draft', 'வரைவு')})` : ''} • {cls.scheduled_date_ist || '—'} {cls.start_time_ist ? `${cls.start_time_ist}–${cls.end_time_ist || ''}` : ''} • {cls.duration_minutes || 45}m • {cls.board}
+                            {cls.board} • 📅 {cls.scheduled_date_ist || '—'} {cls.start_time_ist || ''} • {cls.display_status || cls.status}
                           </Text>
                         </View>
                         {!locked ? (
@@ -1891,19 +1729,15 @@ export function DinoAdminTeachersPanel({
                                 setAssignModalClass(cls);
                                 setAssignModalOpen(true);
                               }}
-                              style={styles.outlineGreenBtn}
+                              style={[styles.actionIconBtn, { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' }]}
                             >
-                              <Text style={styles.outlineGreenBtnTxt}>✏️</Text>
+                              <Text>✏️</Text>
                             </Pressable>
                             <Pressable
-                              onPress={() => {
-                                setAssignModalMode('reschedule');
-                                setAssignModalClass(cls);
-                                setAssignModalOpen(true);
-                              }}
-                              style={styles.outlineBlueBtn}
+                              onPress={() => setCancelClassTarget(cls)}
+                              style={[styles.actionIconBtn, { backgroundColor: '#FFE4E6', borderColor: '#FDA4AF' }]}
                             >
-                              <Text style={styles.outlineBlueBtnTxt}>🔄</Text>
+                              <Text>🗑️</Text>
                             </Pressable>
                           </View>
                         ) : null}
@@ -1918,21 +1752,79 @@ export function DinoAdminTeachersPanel({
                     {profileTab === 'assigned'
                       ? t('No classes assigned yet', 'வகுப்புகள் இன்னும் ஒதுக்கப்படவில்லை')
                       : profileTab === 'students'
-                        ? t('No assigned students yet', 'மாணவர்கள் இன்னும் ஒதுக்கப்படவில்லை')
-                        : t('Attendance data not available yet', 'வருகைப் பதிவு இன்னும் இல்லை')}
+                        ? t('Assigned Students', 'மாணவர்கள்')
+                        : t('Attendance Summary', 'வருகைப் பதிவு')}
                   </Text>
                   <Text style={styles.emptyDesc}>
-                    {t(
-                      'Class eligibility is saved; actual class allotment and attendance tracking will be linked in Step 4.',
-                      'வகுப்புத் தகுதி சேமிக்கப்பட்டது; உண்மையான வகுப்பு ஒதுக்கீடு Step 4-இல் இணைக்கப்படும்.'
-                    )}
+                    {profileTab === 'assigned'
+                      ? t(
+                          'Click "+ Assign Class" above to assign any Class (1–12), Subject, and Board.',
+                          'மேலே உள்ள "+ வகுப்பு ஒதுக்கு" மூலம் எந்த வகுப்பையும் ஒதுக்கலாம்.'
+                        )
+                      : profileTab === 'students'
+                        ? t(
+                            `Currently ${profileDetail.stats.total_students_count} unique enrolled student(s) across ${profileDetail.stats.assigned_classes_count} assigned class(es).`,
+                            `${profileDetail.stats.assigned_classes_count} வகுப்புகளில் ${profileDetail.stats.total_students_count} மாணவர்கள்.`
+                          )
+                        : t(
+                            `Conducted classes: ${profileDetail.stats.classes_conducted_count} • Average attendance: ${profileDetail.stats.attendance_avg_percent ?? 0}%.`,
+                            `நடத்தப்பட்ட வகுப்புகள்: ${profileDetail.stats.classes_conducted_count} • சராசரி வருகை: ${profileDetail.stats.attendance_avg_percent ?? 0}%.`
+                          )}
                   </Text>
+                  {profileTab === 'assigned' ? (
+                    <Pressable
+                      onPress={() => {
+                        setAssignModalMode('create');
+                        setAssignModalClass(null);
+                        setAssignModalOpen(true);
+                      }}
+                      style={[styles.solidGreenBtnSmall, { marginTop: 10 }]}
+                    >
+                      <Text style={styles.solidGreenBtnSmallTxt}>+ {t('Assign New Class', 'புதிய வகுப்பு ஒதுக்கு')}</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               )}
             </View>
           </View>
         )
       ) : null}
+
+      {/* CONFIRM CANCEL ASSIGNED CLASS MODAL */}
+      <Modal
+        visible={Boolean(cancelClassTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCancelClassTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              ⚠️ {t('Cancel Assigned Class?', 'வகுப்பை ரத்து செய்யவா?')}
+            </Text>
+            <Text style={styles.modalDesc}>
+              {t(
+                `Cancel "${cancelClassTarget?.title || ''}" (${cancelClassTarget?.class_label || ''})? Enrolled students with paid XP will be refunded automatically.`,
+                `"${cancelClassTarget?.title || ''}" வகுப்பை ரத்து செய்யவா?`
+              )}
+            </Text>
+            <View style={styles.modalBtns}>
+              <Pressable onPress={() => setCancelClassTarget(null)} style={styles.cancelBtn}>
+                <Text style={styles.cancelBtnText}>{t('Keep Class', 'வைத்திரு')}</Text>
+              </Pressable>
+              <Pressable
+                disabled={cancellingClass}
+                onPress={() => void handleConfirmCancelClass()}
+                style={[styles.submitGreenBtn, { backgroundColor: '#DC2626' }]}
+              >
+                <Text style={styles.submitGreenBtnText}>
+                  {cancellingClass ? '...' : t('Confirm Cancel', 'ரத்து செய்')}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* =================================================================== */}
       {/* CONFIRMATION MODAL: ACTIVATE / DEACTIVATE TEACHER                   */}
@@ -2911,6 +2803,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: '#15803D',
+  },
+  outlineAmberBtn: {
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    backgroundColor: '#FFFBEB',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  outlineAmberBtnTxt: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#B45309',
   },
   outlineCoralBtn: {
     borderWidth: 1.5,
