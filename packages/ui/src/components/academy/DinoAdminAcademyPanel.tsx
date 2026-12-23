@@ -21,6 +21,7 @@ import {
 } from './AcademyCurriculumCatalog';
 import { DinoAcademyLiveRoom } from './DinoAcademyLiveRoom';
 import { DinoAdminClassSchedulingPanel } from './DinoAdminClassSchedulingPanel';
+import { DinoAdminLiveMonitorPanel } from './DinoAdminLiveMonitorPanel';
 import {
   AcademyAssignmentOut,
   AcademyClassOut,
@@ -1801,51 +1802,16 @@ export function DinoAdminAcademyPanel({
         </View>
       ) : null}
 
-      {/* TAB 2: LIVE CLASSROOM HOST */}
+      {/* TAB 2: ADMIN LIVE CLASS MANAGEMENT & AUTHORIZED MONITORING (Step 5) */}
       {subTab === 'live_host' ? (
-        <View style={styles.leftFormCard}>
-          <Text style={styles.formHeading}>📡 Live Classroom Teacher Host & Doubt Moderation</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {classes
-              .filter((c) => c.class_type === 'live' && c.status !== 'cancelled')
-              .map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => setHostClass(c)}
-                  style={[styles.tblFilterChip, hostClass?.id === c.id && styles.tblFilterChipActive]}
-                >
-                  <Text style={[styles.tblFilterTxt, hostClass?.id === c.id && { color: '#FFFFFF' }]}>
-                    {c.status === 'live' ? '🔴 ' : ''}
-                    {c.title}
-                  </Text>
-                </Pressable>
-              ))}
-          </ScrollView>
-
-          {!hostClass ? (
-            <Text style={{ color: '#64748B', fontSize: 13 }}>
-              Create a Live Class on the Classes & Videos tab and click its Live Host button to start broadcasting.
-            </Text>
-          ) : (
-            <View style={{ gap: 12 }}>
-              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                {hostClass.status !== 'live' ? (
-                  <Pressable
-                    onPress={() => handleClassAction(hostClass, 'start-live')}
-                    style={[styles.btnPublish, { backgroundColor: '#DC2626' }]}
-                  >
-                    <Text style={styles.btnPublishTxt}>🔴 Go LIVE Now</Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    onPress={() => handleClassAction(hostClass, 'end-live')}
-                    style={[styles.btnPublish, { backgroundColor: '#0F172A' }]}
-                  >
-                    <Text style={styles.btnPublishTxt}>⏹ End Live Class</Text>
-                  </Pressable>
-                )}
-              </View>
-
+        <View style={{ gap: 16 }}>
+          <DinoAdminLiveMonitorPanel
+            apiUrl={apiUrl}
+            adminToken={adminToken}
+          />
+          {hostClass ? (
+            <View style={styles.leftFormCard}>
+              <Text style={styles.formHeading}>🏫 Quick Class Preview: {hostClass.title}</Text>
               <DinoAcademyLiveRoom
                 apiUrl={apiUrl}
                 classId={hostClass.id}
@@ -1856,66 +1822,8 @@ export function DinoAdminAcademyPanel({
                 classStatus={hostClass.status}
                 onDoubtsRefresh={loadHostDoubts}
               />
-
-              {/* LIVE PARTICIPANTS & ATTENDANCE PANEL */}
-              {liveAttendance ? (
-                <View style={{ gap: 8, marginTop: 6, backgroundColor: '#F8FAFC', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#E2E8F0' }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                    <Text style={styles.formHeading}>
-                      👥 Live Participants & Attendance ({liveAttendance.live_participant_count} online / {liveAttendance.total_enrolled} enrolled)
-                    </Text>
-                    <Pressable onPress={() => void loadHostDoubts()} style={styles.btnClear}>
-                      <Text style={styles.btnClearTxt}>↻ Refresh Attendance</Text>
-                    </Pressable>
-                  </View>
-                  {liveAttendance.participants.length === 0 ? (
-                    <Text style={{ fontSize: 12.5, color: '#64748B' }}>No students enrolled in this live session yet.</Text>
-                  ) : (
-                    liveAttendance.participants.map((p) => (
-                      <View key={p.student_id} style={styles.subItemRow}>
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <Text style={{ fontSize: 13, fontWeight: '900', color: '#0F172A' }}>
-                            {p.student_name} (Class {p.class_level}) • {p.joined_status ? '🟢 LIVE' : p.attendance_status.toUpperCase()}
-                          </Text>
-                          <Text style={{ fontSize: 11.5, color: '#475569', fontWeight: '700' }}>
-                            Enrolled: {p.enrollment_status} • Joined: {p.joined_at ? new Date(p.joined_at).toLocaleTimeString() : '—'} • Left: {p.left_at ? new Date(p.left_at).toLocaleTimeString() : '—'} • Rejoins: {p.rejoin_count} • Connected: {p.connected_seconds}s ({p.attendance_percent}%)
-                          </Text>
-                        </View>
-                      </View>
-                    ))
-                  )}
-                </View>
-              ) : null}
-
-              <View style={{ gap: 8, marginTop: 6 }}>
-                <Text style={styles.formHeading}>💬 Moderated Student Doubts ({liveDoubts.length})</Text>
-                {liveDoubts.map((d) => (
-                  <View key={d.id} style={styles.subItemRow}>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={{ fontWeight: '900', fontSize: 13 }}>
-                        {d.student_name} • ({d.status})
-                      </Text>
-                      <Text style={{ fontSize: 13, color: '#0F172A' }}>{d.question_text}</Text>
-                      <TextInput
-                        value={replyById[d.id] ?? d.teacher_reply ?? ''}
-                        onChangeText={(txt) => setReplyById((p) => ({ ...p, [d.id]: txt }))}
-                        placeholder="Type teacher reply..."
-                        style={styles.input}
-                      />
-                    </View>
-                    <View style={{ gap: 6 }}>
-                      <Pressable onPress={() => moderateDoubt(d.id, 'approved')} style={styles.tinyBlueBtn}>
-                        <Text style={styles.tinyBtnTxt}>Approve</Text>
-                      </Pressable>
-                      <Pressable onPress={() => moderateDoubt(d.id, 'answered')} style={styles.btnPublish}>
-                        <Text style={styles.btnPublishTxt}>Reply</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ))}
-              </View>
             </View>
-          )}
+          ) : null}
         </View>
       ) : null}
 

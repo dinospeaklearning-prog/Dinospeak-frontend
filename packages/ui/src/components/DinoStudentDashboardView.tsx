@@ -232,11 +232,23 @@ export function DinoStudentDashboardView({
       stars_earned: number;
     }[];
   } | null>(null);
+  const [liveAcademyPreview, setLiveAcademyPreview] = useState<Array<{
+    id: number;
+    title: string;
+    tamil_title?: string;
+    subject: string;
+    class_level: number;
+    teacher_name: string;
+    status: string;
+    scheduled_date_ist?: string;
+    start_time_ist?: string;
+    end_time_ist?: string;
+  }>>([]);
 
   const loadModulesOverview = useCallback(async () => {
     if (!sessionToken) return;
     try {
-      const [ovRes, hubRes, bdgRes] = await Promise.all([
+      const [ovRes, hubRes, bdgRes, acadRes] = await Promise.all([
         fetch(`${apiUrl}/student/modules/overview`, {
           headers: { Authorization: `Bearer ${sessionToken}` },
         }),
@@ -244,6 +256,9 @@ export function DinoStudentDashboardView({
           headers: { Authorization: `Bearer ${sessionToken}` },
         }),
         fetch(`${apiUrl}/student/adventure/badges`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+        fetch(`${apiUrl}/student/academy/landing?class_type=live`, {
           headers: { Authorization: `Bearer ${sessionToken}` },
         }),
       ]);
@@ -261,6 +276,10 @@ export function DinoStudentDashboardView({
           unlocked_count: Number(bj.unlocked_count || 0),
           total_count: Number(bj.total_count || 0),
         });
+      }
+      if (acadRes.ok) {
+        const aj = await acadRes.json();
+        setLiveAcademyPreview(Array.isArray(aj?.live_classes) ? aj.live_classes.slice(0, 2) : []);
       }
     } catch {
       // Non-blocking overview fetch
@@ -1845,6 +1864,49 @@ export function DinoStudentDashboardView({
                           </Pressable>
                         ))}
                       </View>
+                      {liveAcademyPreview.length > 0 ? (
+                        <View style={{ marginTop: 8, gap: 6 }}>
+                          {liveAcademyPreview.map((lc) => {
+                            const isLiveNow = lc.status === 'live';
+                            return (
+                              <Pressable
+                                key={lc.id}
+                                onPress={() => {
+                                  setAcademyDropdownOpen(true);
+                                  setSelectedAcademyClassId(lc.id);
+                                  setActiveView('academy_live');
+                                }}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  backgroundColor: isLiveNow ? '#FFF5F5' : '#FFFFFF',
+                                  borderRadius: 12,
+                                  borderWidth: 1.5,
+                                  borderColor: isLiveNow ? '#EF4444' : '#BFDBFE',
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 7,
+                                }}
+                              >
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                  <Text style={{ fontSize: 12, fontWeight: '900', color: isLiveNow ? '#DC2626' : '#1D4ED8' }} numberOfLines={1}>
+                                    {isLiveNow ? '🔴 LIVE NOW' : `📅 ${lc.scheduled_date_ist || 'Scheduled'}`} • Class {lc.class_level} {lc.subject}
+                                  </Text>
+                                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }} numberOfLines={1}>
+                                    {lc.title} • 👩‍🏫 {lc.teacher_name}
+                                  </Text>
+                                </View>
+                                <View style={{ backgroundColor: isLiveNow ? '#16A34A' : '#2563EB', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 }}>
+                                  <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '900' }}>
+                                    {isLiveNow ? `▶ ${t('Join', 'இணைக')}` : t('View', 'பார்')}
+                                  </Text>
+                                </View>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ) : null}
                     </View>
                   </View>
 

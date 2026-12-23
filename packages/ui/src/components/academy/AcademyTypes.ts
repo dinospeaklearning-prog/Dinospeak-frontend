@@ -34,8 +34,15 @@ export interface AcademyClassOut {
   duration_minutes: number;
   required_xp: number;
   reward_xp: number;
-  status: 'draft' | 'published' | 'scheduled' | 'live' | 'completed' | 'cancelled' | 'archived';
+  status: 'draft' | 'published' | 'scheduled' | 'live' | 'completed' | 'ended' | 'cancelled' | 'archived';
   is_published: boolean;
+  teacher_photo_url?: string | null;
+  scheduled_date_ist?: string;
+  start_time_ist?: string;
+  end_time_ist?: string;
+  max_participants?: number;
+  actual_started_at?: string | null;
+  actual_ended_at?: string | null;
   is_unlocked: boolean;
   xp_paid: number;
   watch_position_sec: number;

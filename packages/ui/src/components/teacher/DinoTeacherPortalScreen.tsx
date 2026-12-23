@@ -23,6 +23,7 @@ import { useLanguage } from '../../theme/LanguageContext';
 import { TeacherSessionUser, useTeacherAuth } from '../../theme/TeacherAuthContext';
 import { radii } from '../../theme/tokens';
 import { DinoLanguageSwitch } from '../DinoLanguageSwitch';
+import { DinoLiveClassroomStage } from '../academy/DinoLiveClassroomStage';
 
 export type TeacherNavKey =
   | 'dashboard'
@@ -157,7 +158,11 @@ function getTeacherStatusMeta(
   cls: TeacherAssignedClassItem,
   t: (en: string, ta: string) => string
 ): { label: string; icon: string; bg: string; border: string; text: string } {
+  const st = (cls.status || '').toLowerCase();
   const ds = (cls.display_status || cls.status || 'scheduled').toLowerCase();
+  if (st === 'live' || ds === 'live now') {
+    return { label: t('LIVE NOW', 'நேரலை'), icon: '🔴', bg: '#FEE2E2', border: '#EF4444', text: '#B91C1C' };
+  }
   if (ds === 'cancelled') {
     return { label: t('Cancelled', 'ரத்து செய்யப்பட்டது'), icon: '❌', bg: '#FEE2E2', border: '#FCA5A5', text: '#DC2626' };
   }
@@ -199,6 +204,7 @@ export function DinoTeacherPortalScreen({
   const [notifOpen, setNotifOpen] = useState(false);
   const [selectedClassDetail, setSelectedClassDetail] =
     useState<TeacherAssignedClassItem | null>(null);
+  const [liveRoomClass, setLiveRoomClass] = useState<TeacherAssignedClassItem | null>(null);
 
   const [loadingDash, setLoadingDash] = useState(false);
   const [dashError, setDashError] = useState<string | null>(null);
@@ -980,14 +986,32 @@ export function DinoTeacherPortalScreen({
                                   {cls.end_time_ist ? ` – ${cls.end_time_ist}` : ''}
                                 </Text>
                               </View>
-                              <Pressable
-                                onPress={() => setSelectedClassDetail(cls)}
-                                style={styles.detailsBtn}
-                              >
-                                <Text style={styles.detailsBtnText}>
-                                  {t('View Details', 'விவரம்')}
-                                </Text>
-                              </Pressable>
+                              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                                {cls.live_classroom_available ? (
+                                  <Pressable
+                                    onPress={() => {
+                                      setLiveRoomClass(cls);
+                                      setActiveSection('live');
+                                    }}
+                                    style={[
+                                      styles.detailsBtn,
+                                      { backgroundColor: cls.status === 'live' ? '#DC2626' : '#16A34A' },
+                                    ]}
+                                  >
+                                    <Text style={[styles.detailsBtnText, { color: '#FFFFFF' }]}>
+                                      {cls.status === 'live' ? '🔴 Live' : `▶ ${t('Start', 'தொடங்கு')}`}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+                                <Pressable
+                                  onPress={() => setSelectedClassDetail(cls)}
+                                  style={styles.detailsBtn}
+                                >
+                                  <Text style={styles.detailsBtnText}>
+                                    {t('View Details', 'விவரம்')}
+                                  </Text>
+                                </Pressable>
+                              </View>
                             </View>
                           );
                         })
@@ -1042,14 +1066,32 @@ export function DinoTeacherPortalScreen({
                                   {cls.end_time_ist ? ` – ${cls.end_time_ist}` : ''}
                                 </Text>
                               </View>
-                              <Pressable
-                                onPress={() => setSelectedClassDetail(cls)}
-                                style={styles.detailsBtn}
-                              >
-                                <Text style={styles.detailsBtnText}>
-                                  {t('View Details', 'விவரம்')}
-                                </Text>
-                              </Pressable>
+                              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                                {cls.live_classroom_available ? (
+                                  <Pressable
+                                    onPress={() => {
+                                      setLiveRoomClass(cls);
+                                      setActiveSection('live');
+                                    }}
+                                    style={[
+                                      styles.detailsBtn,
+                                      { backgroundColor: cls.status === 'live' ? '#DC2626' : '#16A34A' },
+                                    ]}
+                                  >
+                                    <Text style={[styles.detailsBtnText, { color: '#FFFFFF' }]}>
+                                      {cls.status === 'live' ? '🔴 Live' : `▶ ${t('Start', 'தொடங்கு')}`}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+                                <Pressable
+                                  onPress={() => setSelectedClassDetail(cls)}
+                                  style={styles.detailsBtn}
+                                >
+                                  <Text style={styles.detailsBtnText}>
+                                    {t('View Details', 'விவரம்')}
+                                  </Text>
+                                </Pressable>
+                              </View>
                             </View>
                           );
                         })
@@ -1149,6 +1191,36 @@ export function DinoTeacherPortalScreen({
                     ) : null}
                   </View>
                 </>
+              ) : (activeSection === 'classes' || activeSection === 'live') && liveRoomClass ? (
+                <DinoLiveClassroomStage
+                  apiUrl={apiUrl}
+                  token={teacherToken}
+                  role="teacher"
+                  classId={liveRoomClass.id}
+                  classTitle={liveRoomClass.title}
+                  classLevel={liveRoomClass.class_level}
+                  subject={liveRoomClass.subject}
+                  board={liveRoomClass.board}
+                  chapter={liveRoomClass.chapter}
+                  topic={liveRoomClass.topic}
+                  teacherName={teacherName}
+                  teacherPhotoUrl={profile?.photo_url}
+                  scheduledDateIst={liveRoomClass.scheduled_date_ist || ''}
+                  startTimeIst={liveRoomClass.start_time_ist || ''}
+                  endTimeIst={liveRoomClass.end_time_ist || ''}
+                  durationMinutes={liveRoomClass.duration_minutes}
+                  maxParticipants={liveRoomClass.max_participants ?? 12}
+                  initialStatus={liveRoomClass.status}
+                  onSessionExpired={() => {
+                    handleTeacherUnauthorized();
+                    onRequireTeacherLogin();
+                  }}
+                  onExitClassroom={(endedNormally) => {
+                    setLiveRoomClass(null);
+                    if (endedNormally) setActiveSection('classes');
+                    void fetchDashboard(teacherToken);
+                  }}
+                />
               ) : activeSection === 'classes' || activeSection === 'live' ? (
                 /* MY ASSIGNED CLASSES VIEW (Step 4 Reference Image 2) */
                 <View style={styles.assignedWrapper}>
@@ -1502,21 +1574,36 @@ export function DinoTeacherPortalScreen({
                                   </View>
 
                                   <Pressable
-                                    disabled
+                                    disabled={!cls.live_classroom_available}
                                     accessibilityRole="button"
-                                    accessibilityState={{ disabled: true }}
-                                    style={styles.disabledStartBtn}
+                                    accessibilityState={{ disabled: !cls.live_classroom_available }}
+                                    onPress={() => {
+                                      setLiveRoomClass(cls);
+                                      setActiveSection('live');
+                                    }}
+                                    style={[
+                                      styles.disabledStartBtn,
+                                      cls.live_classroom_available && {
+                                        backgroundColor: cls.status === 'live' ? '#DC2626' : '#16A34A',
+                                        opacity: 1,
+                                      },
+                                    ]}
                                   >
-                                    <Text style={styles.disabledStartBtnText}>
-                                      ▶ {t('Start Live Class', 'நேரலை வகுப்பைத் தொடங்கு')}
+                                    <Text
+                                      style={[
+                                        styles.disabledStartBtnText,
+                                        cls.live_classroom_available && { color: '#FFFFFF' },
+                                      ]}
+                                    >
+                                      {cls.status === 'live'
+                                        ? `🔴 ${t('Rejoin Live Class', 'நேரலை வகுப்பில் இணைக')}`
+                                        : `▶ ${t('Start Live Class', 'நேரலை வகுப்பைத் தொடங்கு')}`}
                                     </Text>
                                   </Pressable>
                                   <Text style={styles.step5HintText}>
-                                    ℹ️{' '}
-                                    {t(
-                                      cls.live_classroom_note || 'Live classroom will be available in Step 5',
-                                      'நேரலை வகுப்பறை படி 5-ல் கிடைக்கும்'
-                                    )}
+                                    {cls.live_classroom_available
+                                      ? `✅ ${t('Ready to start classroom', 'வகுப்பைத் தொடங்கத் தயார்')}`
+                                      : `ℹ️ ${cls.live_classroom_note || t('Available on scheduled date', 'திட்டமிட்ட தேதியில் கிடைக்கும்')}`}
                                   </Text>
                                 </View>
 

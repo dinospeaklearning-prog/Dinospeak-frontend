@@ -64,5 +64,7 @@ export * from './components/academy/DinoAcademyMyClasses';
 export * from './components/academy/DinoAcademyHomeworkQuizzes';
 export * from './components/academy/DinoAdminAcademyPanel';
 export * from './components/academy/DinoAdminClassSchedulingPanel';
+export * from './components/academy/DinoAdminLiveMonitorPanel';
+export * from './components/academy/DinoLiveClassroomStage';
 export * from './components/teacher/DinoTeacherLoginScreen';
 export * from './components/teacher/DinoTeacherPortalScreen';

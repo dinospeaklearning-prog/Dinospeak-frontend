@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -9,10 +10,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import dinoTeacherLaptop from '../../assets/dino-teacher-laptop.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
-import { DinoAcademyLiveRoom } from './DinoAcademyLiveRoom';
+import { DinoLiveClassroomStage } from './DinoLiveClassroomStage';
 import {
   AcademyClassThumbnail,
   AcademyWoodHeader,
@@ -59,6 +61,20 @@ export function DinoAcademyLiveClasses({
   const [unlockTarget, setUnlockTarget] = useState<AcademyClassOut | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockErr, setUnlockErr] = useState<string | null>(null);
+  const [joinedRoomId, setJoinedRoomId] = useState<number | null>(null);
+  const [waitingMeta, setWaitingMeta] = useState<{
+    live_started: boolean;
+    can_join: boolean;
+    join_blocked_reason?: string | null;
+    participant_count: number;
+    max_live_capacity: number;
+    teacher_name: string;
+    teacher_photo_url?: string | null;
+    scheduled_date_ist: string;
+    start_time_ist: string;
+    end_time_ist: string;
+    status: string;
+  } | null>(null);
 
   const isDesktop = width >= 940;
   const isTablet = width >= 760;
@@ -93,6 +109,12 @@ export function DinoAcademyLiveClasses({
             const currentlyLive = body.live_classes.find((c) => c.status === 'live');
             return (currentlyLive || body.live_classes[0]).id;
           });
+          if (initialClassId) {
+            const matched = body.live_classes.find((c) => c.id === initialClassId);
+            if (matched && matched.status === 'live' && (matched.is_unlocked || matched.required_xp === 0)) {
+              setJoinedRoomId(matched.id);
+            }
+          }
         }
       }
       if (aRes.ok) {
@@ -133,6 +155,49 @@ export function DinoAcademyLiveClasses({
     loadDoubts();
     setParticipantCount(activeClass?.live_participants_count ?? 0);
   }, [loadDoubts, activeClass?.id, activeClass?.live_participants_count]);
+
+  // Periodically sync Academy live class cards so LIVE NOW badge appears automatically
+  useEffect(() => {
+    if (!sessionToken || joinedRoomId !== null) return;
+    const id = setInterval(() => {
+      void loadData();
+    }, 8000);
+    return () => clearInterval(id);
+  }, [joinedRoomId, loadData, sessionToken]);
+
+  // Waiting Room live polling: checks every 3s whether Teacher has started LIVE class
+  useEffect(() => {
+    if (!sessionToken || !activeClass || joinedRoomId !== null) {
+      setWaitingMeta(null);
+      return;
+    }
+    let cancelled = false;
+    const checkWait = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/student/live/${activeClass.id}/waiting-status`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        });
+        if (!res.ok || cancelled) return;
+        const body = await res.json();
+        if (!cancelled) {
+          setWaitingMeta(body);
+          if (body.live_started && body.can_join && activeClass.status === 'live') {
+            // Keep cards updated; student can click Join Live Class or auto-enter if already selected live
+          }
+        }
+      } catch {
+        // ignore transient network check
+      }
+    };
+    void checkWait();
+    const timer = setInterval(() => {
+      void checkWait();
+    }, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeClass, apiUrl, joinedRoomId, sessionToken]);
 
   const handleConfirmUnlock = async () => {
     if (!unlockTarget || !sessionToken) return;
@@ -204,24 +269,82 @@ export function DinoAcademyLiveClasses({
         isWide={isTablet}
       />
 
-      {liveClasses.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }} contentContainerStyle={{ gap: 8 }}>
+      {liveClasses.length > 0 && joinedRoomId === null ? (
+        <View style={{ gap: 10, marginBottom: 14 }}>
+          <Text style={{ fontSize: 16, fontWeight: '900', color: '#064E3B' }}>
+            📡 {lang === 'ta' ? 'என் நேரலை வகுப்புகள்' : 'My Live Classes'} ({liveClasses.length})
+          </Text>
           {liveClasses.map((c) => {
+            const isLive = c.status === 'live';
             const sel = activeClass?.id === c.id;
+            const tPhoto = resolveAcademyAssetUrl(apiUrl, c.teacher_photo_url);
             return (
               <Pressable
                 key={c.id}
                 onPress={() => setSelectedId(c.id)}
-                style={[styles.classSwitchPill, sel && styles.classSwitchPillActive]}
+                style={[styles.liveClassCard, sel && styles.liveClassCardActive]}
               >
-                <Text style={[styles.classSwitchTxt, sel && { color: '#FFFFFF' }]}>
-                  {c.status === 'live' ? '🔴 ' : '📅 '}
-                  {lang === 'ta' && c.tamil_title ? c.tamil_title : c.title}
-                </Text>
+                <View style={styles.liveCardLeft}>
+                  {tPhoto ? (
+                    <Image source={{ uri: tPhoto }} style={styles.liveTeacherPhoto} />
+                  ) : (
+                    <View style={styles.liveTeacherAvatar}>
+                      <Text style={{ fontSize: 22 }}>👩‍🏫</Text>
+                    </View>
+                  )}
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {isLive ? (
+                        <View style={styles.miniLiveTag}>
+                          <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '900' }}>● LIVE NOW</Text>
+                        </View>
+                      ) : (
+                        <View style={[styles.miniLiveTag, { backgroundColor: c.status === 'ended' ? '#64748B' : '#0284C7' }]}>
+                          <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '900' }}>
+                            {c.status.toUpperCase()}
+                          </Text>
+                        </View>
+                      )}
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#4F46E5' }}>
+                        Class {c.class_level} • {c.subject}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#0F172A' }}>
+                      {lang === 'ta' && c.tamil_title ? c.tamil_title : c.title}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>
+                      👩‍🏫 {c.teacher_name} • 📅 {c.scheduled_date_ist || formatLocalSchedule(c.scheduled_at, lang)} {c.start_time_ist ? `| ${c.start_time_ist} – ${c.end_time_ist || ''}` : ''}
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    setSelectedId(c.id);
+                    if (!c.is_unlocked && c.required_xp > 0) {
+                      setUnlockErr(null);
+                      setUnlockTarget(c);
+                    } else if (isLive) {
+                      setJoinedRoomId(c.id);
+                    }
+                  }}
+                  style={[
+                    styles.joinCardBtn,
+                    !isLive && c.is_unlocked && { backgroundColor: '#0284C7' },
+                  ]}
+                >
+                  <Text style={styles.joinCardBtnTxt}>
+                    {!c.is_unlocked && c.required_xp > 0
+                      ? `⭐ ${c.required_xp} XP`
+                      : isLive
+                        ? `▶ ${lang === 'ta' ? 'நேரலை வகுப்பில் சேர்' : 'Join Live Class'}`
+                        : `⏳ ${lang === 'ta' ? 'காத்திருப்பு அறை' : 'Waiting Room'}`}
+                  </Text>
+                </Pressable>
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       ) : null}
 
       {loading && !landing ? (
@@ -273,20 +396,80 @@ export function DinoAcademyLiveClasses({
                   </Text>
                 </Pressable>
               </View>
-            ) : (
-              <DinoAcademyLiveRoom
+            ) : joinedRoomId === activeClass.id && (activeClass.status === 'live' || waitingMeta?.live_started) ? (
+              <DinoLiveClassroomStage
                 apiUrl={apiUrl}
-                classId={activeClass.id}
-                classTitle={lang === 'ta' && activeClass.tamil_title ? activeClass.tamil_title : activeClass.title}
-                teacherName={activeClass.teacher_name}
                 token={sessionToken || ''}
                 role="student"
-                classStatus={activeClass.status}
-                onStatusChanged={() => loadData()}
-                onParticipantCountChanged={(cnt) => setParticipantCount(cnt)}
-                onDoubtsRefresh={loadDoubts}
-                onLeaveClass={() => onNavigate('academy')}
+                classId={activeClass.id}
+                classTitle={lang === 'ta' && activeClass.tamil_title ? activeClass.tamil_title : activeClass.title}
+                classLevel={activeClass.class_level}
+                subject={activeClass.subject}
+                board={activeClass.board}
+                chapter={activeClass.chapter}
+                topic={activeClass.topic}
+                teacherName={waitingMeta?.teacher_name || activeClass.teacher_name}
+                teacherPhotoUrl={waitingMeta?.teacher_photo_url || activeClass.teacher_photo_url}
+                scheduledDateIst={waitingMeta?.scheduled_date_ist || activeClass.scheduled_date_ist || ''}
+                startTimeIst={waitingMeta?.start_time_ist || activeClass.start_time_ist || ''}
+                endTimeIst={waitingMeta?.end_time_ist || activeClass.end_time_ist || ''}
+                durationMinutes={activeClass.duration_minutes}
+                maxParticipants={waitingMeta?.max_live_capacity ?? activeClass.max_participants ?? 12}
+                initialStatus="live"
+                onSessionExpired={handleUnauthorized}
+                onExitClassroom={() => {
+                  setJoinedRoomId(null);
+                  void loadData();
+                }}
               />
+            ) : (
+              /* CLASS WAITING ROOM matching Reference Image 2 top-right */
+              <View style={styles.waitingRoomCard}>
+                <Image source={dinoTeacherLaptop} style={styles.waitingDino} resizeMode="contain" />
+                <View style={{ flex: 1, alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.waitingHeading}>
+                    📹 {lang === 'ta' ? 'வகுப்பு காத்திருப்பு அறை' : 'Class Waiting Room'}
+                  </Text>
+                  <Text style={styles.waitingSubTitle}>
+                    Class {activeClass.class_level} – {activeClass.subject}
+                  </Text>
+                  <Text style={styles.waitingLesson}>
+                    {activeClass.chapter || activeClass.topic || activeClass.title}
+                  </Text>
+                  <Text style={styles.waitingMetaLine}>
+                    👩‍🏫 {waitingMeta?.teacher_name || activeClass.teacher_name} • 📅 {waitingMeta?.scheduled_date_ist || activeClass.scheduled_date_ist || formatLocalSchedule(activeClass.scheduled_at, lang)} {waitingMeta?.start_time_ist ? `| ${waitingMeta.start_time_ist} – ${waitingMeta.end_time_ist}` : ''}
+                  </Text>
+
+                  {waitingMeta?.live_started && waitingMeta?.can_join ? (
+                    <Pressable
+                      onPress={() => setJoinedRoomId(activeClass.id)}
+                      style={[styles.joinCardBtn, { paddingHorizontal: 24, paddingVertical: 12, marginTop: 6 }]}
+                    >
+                      <Text style={[styles.joinCardBtnTxt, { fontSize: 15 }]}>
+                        🔴 {lang === 'ta' ? 'ஆசிரியர் வகுப்பைத் தொடங்கிவிட்டார்! இணையவும் →' : 'Class is LIVE NOW! Join Classroom →'}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <View style={styles.waitingPillBox}>
+                      <ActivityIndicator size="small" color="#15803D" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.waitingPillTitle}>
+                          {waitingMeta?.join_blocked_reason
+                            ? waitingMeta.join_blocked_reason
+                            : lang === 'ta'
+                              ? 'தயவுசெய்து காத்திருக்கவும்...'
+                              : 'Please wait...'}
+                        </Text>
+                        <Text style={styles.waitingPillSub}>
+                          {lang === 'ta'
+                            ? 'உங்கள் ஆசிரியர் நேரலை வகுப்பைத் தொடங்கியவுடன் தானாக இங்கே தோன்றும்.'
+                            : 'Your teacher will start the live class shortly. Status updates automatically.'}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+                </View>
+              </View>
             )}
 
             {/* Info & Materials / Notes / Homework / Quiz Card */}
@@ -784,4 +967,66 @@ const styles = StyleSheet.create({
     borderColor: '#FB7185',
   },
   leaveBigTxt: { color: '#BE123C', fontSize: 14.5, fontWeight: '900' },
+  liveClassCard: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    padding: 12,
+  },
+  liveClassCardActive: { borderColor: '#16A34A', borderWidth: 2, backgroundColor: '#F0FDF4' },
+  liveCardLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 220 },
+  liveTeacherPhoto: { width: 48, height: 48, borderRadius: 24, borderWidth: 1.5, borderColor: '#16A34A' },
+  liveTeacherAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  joinCardBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  joinCardBtnTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
+  waitingRoomCard: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    padding: 20,
+    gap: 16,
+  },
+  waitingDino: { width: 130, height: 130 },
+  waitingHeading: { fontSize: 20, fontWeight: '900', color: '#064E3B', textAlign: 'center' },
+  waitingSubTitle: { fontSize: 16, fontWeight: '800', color: '#15803D', textAlign: 'center' },
+  waitingLesson: { fontSize: 14, fontWeight: '700', color: '#0F172A', textAlign: 'center' },
+  waitingMetaLine: { fontSize: 12.5, fontWeight: '600', color: '#475569', textAlign: 'center' },
+  waitingPillBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#DCFCE7',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 8,
+    maxWidth: 420,
+  },
+  waitingPillTitle: { fontSize: 13.5, fontWeight: '900', color: '#064E3B' },
+  waitingPillSub: { fontSize: 12, fontWeight: '600', color: '#166534' },
 });
