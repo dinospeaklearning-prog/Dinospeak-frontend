@@ -377,7 +377,12 @@ export function DinoTeacherLoginScreen({
                   accessibilityRole="button"
                   onPress={() => {
                     setForgotIdentifier(identifier);
-                    setForgotMessage(null);
+                    setForgotMessage(
+                      t(
+                        'Please contact your administrator to reset your password.',
+                        'உங்கள் கடவுச்சொல்லை மீட்டமைக்க உங்கள் நிர்வாகியைத் தொடர்பு கொள்ளவும்.'
+                      )
+                    );
                     setForgotVisible(true);
                   }}
                 >
@@ -433,49 +438,31 @@ export function DinoTeacherLoginScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              🔑 {t('Teacher Password Recovery', 'ஆசிரியர் கடவுச்சொல் மீட்பு')}
+              🔑 {t('Forgot Password?', 'கடவுச்சொல் மறந்ததா?')}
             </Text>
+            <View style={styles.modalInfoBox}>
+              <Text style={styles.modalInfoText}>
+                {forgotMessage ||
+                  t(
+                    'Please contact your administrator to reset your password.',
+                    'உங்கள் கடவுச்சொல்லை மீட்டமைக்க உங்கள் நிர்வாகியைத் தொடர்பு கொள்ளவும்.'
+                  )}
+              </Text>
+            </View>
             <Text style={styles.modalDesc}>
               {t(
-                'Teacher accounts are provisioned securely by your DinoSpeak Administrator. Enter your email or username to confirm recovery guidance.',
-                'ஆசிரியர் கணக்குகள் DinoSpeak நிர்வாகியால் பாதுகாப்பாக நிர்வகிக்கப்படுகின்றன. வழிகாட்டுதலைப் பெற உங்கள் மின்னஞ்சல் அல்லது பயனர்பெயரை உள்ளிடவும்.'
+                'Teacher passwords are created and reset securely by your school Administrator.',
+                'ஆசிரியர் கடவுச்சொற்கள் நிர்வாகியால் மட்டுமே பாதுகாப்பாக உருவாக்கப்பட்டு மீட்டமைக்கப்படுகின்றன.'
               )}
             </Text>
-
-            <TextInput
-              value={forgotIdentifier}
-              onChangeText={setForgotIdentifier}
-              placeholder={t('Email or Username', 'மின்னஞ்சல் அல்லது பயனர்பெயர்')}
-              placeholderTextColor="#64748B"
-              autoCapitalize="none"
-              style={styles.modalInput}
-            />
-
-            {forgotMessage ? (
-              <View style={styles.modalInfoBox}>
-                <Text style={styles.modalInfoText}>{forgotMessage}</Text>
-              </View>
-            ) : null}
 
             <View style={styles.modalBtnRow}>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setForgotVisible(false)}
-                style={styles.modalCancelBtn}
-              >
-                <Text style={styles.modalCancelText}>{t('Close', 'மூடு')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void handleForgotSubmit()}
-                disabled={forgotBusy}
                 style={styles.modalConfirmBtn}
               >
-                <Text style={styles.modalConfirmText}>
-                  {forgotBusy
-                    ? t('Checking...', 'சரிபார்க்கிறது...')
-                    : t('Contact Admin Guide', 'நிர்வாகி வழிகாட்டி')}
-                </Text>
+                <Text style={styles.modalConfirmText}>{t('OK', 'சரி')}</Text>
               </Pressable>
             </View>
           </View>

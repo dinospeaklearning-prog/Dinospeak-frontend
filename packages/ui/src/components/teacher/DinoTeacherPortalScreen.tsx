@@ -24,6 +24,9 @@ import { TeacherSessionUser, useTeacherAuth } from '../../theme/TeacherAuthConte
 import { radii } from '../../theme/tokens';
 import { DinoLanguageSwitch } from '../DinoLanguageSwitch';
 import { DinoLiveClassroomStage } from '../academy/DinoLiveClassroomStage';
+import { DinoTeacherAttendancePanel } from './DinoTeacherAttendancePanel';
+import { DinoTeacherQuizzesPanel } from './DinoTeacherQuizzesPanel';
+import { DinoTeacherRecordedPanel } from './DinoTeacherRecordedPanel';
 
 export type TeacherNavKey =
   | 'dashboard'
@@ -224,88 +227,6 @@ export function DinoTeacherPortalScreen({
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
 
-  // Password form states
-  const [currPw, setCurrPw] = useState('');
-  const [newPw, setNewPw] = useState('');
-  const [confirmPw, setConfirmPw] = useState('');
-  const [savingPw, setSavingPw] = useState(false);
-  const [pwFeedback, setPwFeedback] = useState<{ ok: boolean; msg: string } | null>(
-    null
-  );
-
-  // First-login mandatory password change states
-  const [firstCurrPw, setFirstCurrPw] = useState('');
-  const [firstNewPw, setFirstNewPw] = useState('');
-  const [firstConfirmPw, setFirstConfirmPw] = useState('');
-  const [firstShowPw, setFirstShowPw] = useState(false);
-  const [firstPwError, setFirstPwError] = useState<string | null>(null);
-  const [savingFirstPw, setSavingFirstPw] = useState(false);
-
-  async function handleFirstLoginPasswordChange() {
-    if (!teacherToken || savingFirstPw) return;
-    setFirstPwError(null);
-    if (!firstCurrPw) {
-      setFirstPwError(t('Enter your temporary password.', 'தற்காலிக கடவுச்சொல்லை உள்ளிடவும்.'));
-      return;
-    }
-    if (
-      firstNewPw.length < 8 ||
-      !/[A-Za-z]/.test(firstNewPw) ||
-      !/\d/.test(firstNewPw)
-    ) {
-      setFirstPwError(
-        t(
-          'New password must be 8+ characters with both letters and numbers.',
-          'புதிய கடவுச்சொல் 8+ எழுத்துக்கள் மற்றும் எண்களைக் கொண்டிருக்க வேண்டும்.'
-        )
-      );
-      return;
-    }
-    if (firstNewPw !== firstConfirmPw) {
-      setFirstPwError(
-        t('New passwords do not match.', 'புதிய கடவுச்சொற்கள் பொருந்தவில்லை.')
-      );
-      return;
-    }
-    setSavingFirstPw(true);
-    try {
-      const res = await fetch(`${apiUrl}/teacher/change-password`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${teacherToken}`,
-        },
-        body: JSON.stringify({
-          current_password: firstCurrPw,
-          new_password: firstNewPw,
-        }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setFirstPwError(
-          body?.error?.message ||
-            body?.detail ||
-            t('Could not update temporary password.', 'கடவுச்சொல்லை மாற்ற முடியவில்லை.')
-        );
-        return;
-      }
-      setFirstCurrPw('');
-      setFirstNewPw('');
-      setFirstConfirmPw('');
-      const currentProf = dashboard?.teacher ?? teacher;
-      if (currentProf) {
-        const nextProf: TeacherSessionUser = {
-          ...currentProf,
-          must_change_password: false,
-        };
-        updateLocalTeacher(nextProf);
-        setDashboard((prev) => (prev ? { ...prev, teacher: nextProf } : prev));
-      }
-    } finally {
-      setSavingFirstPw(false);
-    }
-  }
-
   useEffect(() => {
     if (hydrated && !teacherToken) {
       onRequireTeacherLogin();
@@ -472,62 +393,6 @@ export function DinoTeacherPortalScreen({
       );
     } finally {
       setSavingProfile(false);
-    }
-  }
-
-  async function handleChangePassword() {
-    if (!teacherToken || savingPw) return;
-    setPwFeedback(null);
-    if (!currPw || newPw.length < 8) {
-      setPwFeedback({
-        ok: false,
-        msg: t(
-          'Enter current password and a new password (8+ chars).',
-          'தற்போதைய கடவுச்சொல் மற்றும் புதிய கடவுச்சொல்லை (8+ எழுத்துக்கள்) உள்ளிடவும்.'
-        ),
-      });
-      return;
-    }
-    if (newPw !== confirmPw) {
-      setPwFeedback({
-        ok: false,
-        msg: t('New passwords do not match.', 'புதிய கடவுச்சொற்கள் பொருந்தவில்லை.'),
-      });
-      return;
-    }
-    setSavingPw(true);
-    try {
-      const res = await fetch(`${apiUrl}/teacher/change-password`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${teacherToken}`,
-        },
-        body: JSON.stringify({
-          current_password: currPw,
-          new_password: newPw,
-        }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setPwFeedback({
-          ok: false,
-          msg:
-            body?.error?.message ||
-            body?.detail ||
-            t('Could not update password.', 'கடவுச்சொல்லை மாற்ற முடியவில்லை.'),
-        });
-        return;
-      }
-      setCurrPw('');
-      setNewPw('');
-      setConfirmPw('');
-      setPwFeedback({
-        ok: true,
-        msg: t('Password updated successfully!', 'கடவுச்சொல் மாற்றப்பட்டது!'),
-      });
-    } finally {
-      setSavingPw(false);
     }
   }
 
@@ -1772,53 +1637,78 @@ export function DinoTeacherPortalScreen({
                     </View>
                   </View>
 
-                  <Text style={styles.pwSectionHeading}>
-                    🔒 {t('Change Password', 'கடவுச்சொல்லை மாற்றவும்')}
-                  </Text>
-                  <TextInput
-                    value={currPw}
-                    onChangeText={setCurrPw}
-                    secureTextEntry
-                    placeholder={t('Current Password', 'தற்போதைய கடவுச்சொல்')}
-                    placeholderTextColor="#64748B"
-                    style={styles.formInput}
-                  />
-                  <TextInput
-                    value={newPw}
-                    onChangeText={setNewPw}
-                    secureTextEntry
-                    placeholder={t('New Password (8+ characters)', 'புதிய கடவுச்சொல்')}
-                    placeholderTextColor="#64748B"
-                    style={styles.formInput}
-                  />
-                  <TextInput
-                    value={confirmPw}
-                    onChangeText={setConfirmPw}
-                    secureTextEntry
-                    placeholder={t('Confirm New Password', 'புதிய கடவுச்சொல் உறுதிப்படுத்தல்')}
-                    placeholderTextColor="#64748B"
-                    style={styles.formInput}
-                  />
-
-                  {pwFeedback ? (
-                    <Text
-                      style={pwFeedback.ok ? styles.feedbackOk : styles.feedbackErr}
-                    >
-                      {pwFeedback.msg}
+                  <View style={styles.emptyBox}>
+                    <Text style={styles.emptyTitle}>
+                      🔒 {t('Admin-Managed Account Security', 'நிர்வாகியால் நிர்வகிக்கப்படும் கடவுச்சொல்')}
                     </Text>
-                  ) : null}
-
-                  <Pressable
-                    onPress={() => void handleChangePassword()}
-                    disabled={savingPw}
-                    style={styles.primaryGreenBtn}
-                  >
-                    <Text style={styles.primaryGreenBtnText}>
-                      {savingPw
-                        ? t('Updating...', 'புதுப்பிக்கிறது...')
-                        : t('Update Password', 'கடவுச்சொல்லைப் புதுப்பி')}
+                    <Text style={styles.emptySub}>
+                      {t(
+                        'Teacher passwords are created and reset only by your DinoSpeak Administrator. Please contact your administrator to reset your password.',
+                        'ஆசிரியர் கடவுச்சொற்கள் நிர்வாகியால் மட்டுமே நிர்வகிக்கப்படுகின்றன. கடவுச்சொல்லை மீட்டமைக்க உங்கள் நிர்வாகியைத் தொடர்பு கொள்ளவும்.'
+                      )}
                     </Text>
-                  </Pressable>
+                  </View>
+                </View>
+              ) : activeSection === 'quizzes' && teacherToken ? (
+                <View style={styles.sectionCard}>
+                  <View style={styles.subPageHeader}>
+                    <Pressable onPress={() => handleSelectNav('dashboard')} style={styles.backArrowBtn}>
+                      <Text style={styles.backArrowText}>←</Text>
+                    </Pressable>
+                    <Text style={styles.subPageTitle}>{currentNavLabel}</Text>
+                  </View>
+                  <DinoTeacherQuizzesPanel
+                    apiUrl={apiUrl}
+                    teacherToken={teacherToken}
+                    eligibleClasses={teacher?.eligible_classes || []}
+                    defaultSubject={teacher?.subject_specialty || 'English'}
+                    defaultBoard={teacher?.board_preference || 'Tamil Nadu State Board'}
+                    assignedClasses={classesCatalog.map((c) => ({
+                      id: c.id,
+                      title: c.title,
+                      class_level: c.class_level,
+                      subject: c.subject,
+                    }))}
+                    onSessionExpired={handleTeacherUnauthorized}
+                  />
+                </View>
+              ) : (activeSection === 'attendance' || activeSection === 'reports') && teacherToken ? (
+                <View style={styles.sectionCard}>
+                  <View style={styles.subPageHeader}>
+                    <Pressable onPress={() => handleSelectNav('dashboard')} style={styles.backArrowBtn}>
+                      <Text style={styles.backArrowText}>←</Text>
+                    </Pressable>
+                    <Text style={styles.subPageTitle}>{currentNavLabel}</Text>
+                  </View>
+                  <DinoTeacherAttendancePanel
+                    apiUrl={apiUrl}
+                    teacherToken={teacherToken}
+                    eligibleClasses={teacher?.eligible_classes || []}
+                    assignedClasses={classesCatalog.map((c) => ({
+                      id: c.id,
+                      title: c.title,
+                      class_level: c.class_level,
+                      subject: c.subject,
+                    }))}
+                    onSessionExpired={handleTeacherUnauthorized}
+                  />
+                </View>
+              ) : activeSection === 'recorded' && teacherToken ? (
+                <View style={styles.sectionCard}>
+                  <View style={styles.subPageHeader}>
+                    <Pressable onPress={() => handleSelectNav('dashboard')} style={styles.backArrowBtn}>
+                      <Text style={styles.backArrowText}>←</Text>
+                    </Pressable>
+                    <Text style={styles.subPageTitle}>{currentNavLabel}</Text>
+                  </View>
+                  <DinoTeacherRecordedPanel
+                    apiUrl={apiUrl}
+                    teacherToken={teacherToken}
+                    eligibleClasses={teacher?.eligible_classes || []}
+                    defaultSubject={teacher?.subject_specialty || 'English'}
+                    defaultBoard={teacher?.board_preference || 'Tamil Nadu State Board'}
+                    onSessionExpired={handleTeacherUnauthorized}
+                  />
                 </View>
               ) : (
                 /* HONEST EMPTY-STATE VIEWS FOR SUBSEQUENT STEPS */
@@ -1988,81 +1878,6 @@ export function DinoTeacherPortalScreen({
               style={styles.drawerDimTapArea}
               onPress={() => setDrawerOpen(false)}
             />
-          </View>
-        </Modal>
-
-        {/* FIRST-LOGIN MANDATORY PASSWORD CHANGE MODAL (Step 3 Security) */}
-        <Modal
-          visible={Boolean(profile?.must_change_password)}
-          transparent
-          animationType="fade"
-          onRequestClose={() => {}}
-        >
-          <View style={styles.detailOverlay}>
-            <View style={styles.detailCard}>
-              <Text style={styles.detailTitle}>
-                🔐 {t('Set Your New Password', 'உங்கள் புதிய கடவுச்சொல்லை அமைக்கவும்')}
-              </Text>
-              <Text style={styles.emptySub}>
-                {t(
-                  'A temporary password was issued by Admin. Please set a new personal password (8+ chars, letters & numbers) before continuing.',
-                  'நிர்வாகியால் தற்காலிக கடவுச்சொல் வழங்கப்பட்டுள்ளது. தொடர்வதற்கு முன் புதிய கடவுச்சொல்லை அமைக்கவும்.'
-                )}
-              </Text>
-              <TextInput
-                value={firstCurrPw}
-                onChangeText={setFirstCurrPw}
-                secureTextEntry={!firstShowPw}
-                placeholder={t('Current Temporary Password', 'தற்போதைய தற்காலிக கடவுச்சொல்')}
-                placeholderTextColor="#64748B"
-                style={[styles.formInput, { marginTop: 8, marginBottom: 8 }]}
-              />
-              <TextInput
-                value={firstNewPw}
-                onChangeText={setFirstNewPw}
-                secureTextEntry={!firstShowPw}
-                placeholder={t('New Password (8+ chars, letters + numbers)', 'புதிய கடவுச்சொல்')}
-                placeholderTextColor="#64748B"
-                style={[styles.formInput, { marginBottom: 8 }]}
-              />
-              <TextInput
-                value={firstConfirmPw}
-                onChangeText={setFirstConfirmPw}
-                secureTextEntry={!firstShowPw}
-                placeholder={t('Confirm New Password', 'புதிய கடவுச்சொல் உறுதிப்படுத்தல்')}
-                placeholderTextColor="#64748B"
-                style={[styles.formInput, { marginBottom: 8 }]}
-              />
-              <Pressable onPress={() => setFirstShowPw((s) => !s)} style={{ marginBottom: 6 }}>
-                <Text style={styles.viewAllLink}>
-                  {firstShowPw
-                    ? `🙈 ${t('Hide Passwords', 'கடவுச்சொற்களை மறை')}`
-                    : `👁️ ${t('Show Passwords', 'கடவுச்சொற்களைக் காட்டு')}`}
-                </Text>
-              </Pressable>
-              {firstPwError ? (
-                <Text style={styles.feedbackErr}>{firstPwError}</Text>
-              ) : null}
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
-                <Pressable
-                  onPress={() => void handleLogout()}
-                  style={[styles.backArrowBtn, { width: 'auto', paddingHorizontal: 14 }]}
-                >
-                  <Text style={styles.viewAllLink}>{t('Logout', 'வெளியேறு')}</Text>
-                </Pressable>
-                <Pressable
-                  disabled={savingFirstPw}
-                  onPress={() => void handleFirstLoginPasswordChange()}
-                  style={styles.primaryGreenBtn}
-                >
-                  <Text style={styles.primaryGreenBtnText}>
-                    {savingFirstPw
-                      ? t('Updating...', 'புதுப்பிக்கிறது...')
-                      : t('Save & Continue', 'சேமித்துத் தொடர்')}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
           </View>
         </Modal>
 

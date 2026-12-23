@@ -1341,7 +1341,7 @@ export function DinoAdminTeachersPanel({
                   <View style={[styles.twoFieldRow, isWide && styles.twoFieldRowDesktop]}>
                     <View style={styles.fieldCol}>
                       <Text style={styles.inputLabel}>
-                        🔒 {t('Temporary Password *', 'தற்காலிக கடவுச்சொல் *')}
+                        🔒 {t('Password *', 'கடவுச்சொல் *')}
                       </Text>
                       <View style={styles.pwInputShell}>
                         <TextInput
@@ -1366,7 +1366,7 @@ export function DinoAdminTeachersPanel({
                         value={fConfirmPw}
                         onChangeText={setFConfirmPw}
                         secureTextEntry={!fShowPw}
-                        placeholder={t('Re-enter temporary password', 'மீண்டும் உள்ளிடவும்')}
+                        placeholder={t('Re-enter password', 'கடவுச்சொல்லை மீண்டும் உள்ளிடவும்')}
                         placeholderTextColor="#94A3B8"
                         style={styles.inputBox}
                       />
@@ -1376,8 +1376,8 @@ export function DinoAdminTeachersPanel({
                     <Text style={styles.infoNoticeText}>
                       ℹ️{' '}
                       {t(
-                        'Teacher will be prompted to change this temporary password after first login.',
-                        'முதல் உள்நுழைவுக்குப் பிறகு ஆசிரியர் இந்தத் தற்காலிக கடவுச்சொல்லை மாற்ற வேண்டும்.'
+                        'Teachers log in directly using this Admin-managed password.',
+                        'ஆசிரியர்கள் இந்த கடவுச்சொல்லைப் பயன்படுத்தி நேரடியாக உள்நுழைவார்கள்.'
                       )}
                     </Text>
                   </View>
@@ -1816,10 +1816,8 @@ export function DinoAdminTeachersPanel({
                       profileDetail.teacher.is_active ? 'Active' : 'Inactive',
                     ],
                     [
-                      t('Password State', 'கடவுச்சொல் நிலை'),
-                      profileDetail.teacher.must_change_password
-                        ? t('Temporary (Change on next login)', 'தற்காலிகம்')
-                        : t('Set by Teacher', 'ஆசிரியரால் அமைக்கப்பட்டது'),
+                      t('Password Management', 'கடவுச்சொல் நிர்வாகம்'),
+                      t('Admin-Managed (Direct Login)', 'நிர்வாகியால் நிர்வகிக்கப்பட்டது'),
                     ],
                     [
                       t('Last Login', 'கடைசி உள்நுழைவு'),
@@ -2007,17 +2005,18 @@ export function DinoAdminTeachersPanel({
             </Text>
             <Text style={styles.modalDesc}>
               {t(
-                `Set a new temporary password for ${resetModalTeacher?.full_name}. All active Teacher Portal sessions will be revoked.`,
-                `${resetModalTeacher?.full_name} அவர்களுக்குப் புதிய தற்காலிக கடவுச்சொல்லை அமைக்கவும்.`
+                `Set a new password for ${resetModalTeacher?.full_name}. All active Teacher Portal sessions will be revoked immediately.`,
+                `${resetModalTeacher?.full_name} அவர்களுக்குப் புதிய கடவுச்சொல்லை அமைக்கவும். பழைய அமர்வுகள் உடனே நீக்கப்படும்.`
               )}
             </Text>
 
+            <Text style={styles.inputLabel}>🔒 {t('New Password', 'புதிய கடவுச்சொல்')}</Text>
             <View style={[styles.pwInputShell, { marginBottom: 10 }]}>
               <TextInput
                 value={resetPw1}
                 onChangeText={setResetPw1}
                 secureTextEntry={!resetShowPw}
-                placeholder={t('New temporary password (8+ chars)', 'புதிய தற்காலிக கடவுச்சொல்')}
+                placeholder={t('New password (8+ chars, letters + numbers)', 'புதிய கடவுச்சொல் (8+ எழுத்துக்கள்)')}
                 placeholderTextColor="#94A3B8"
                 style={styles.pwInputInner}
               />
@@ -2025,6 +2024,7 @@ export function DinoAdminTeachersPanel({
                 <Text>{resetShowPw ? '🙈' : '👁️'}</Text>
               </Pressable>
             </View>
+            <Text style={styles.inputLabel}>🔒 {t('Confirm New Password', 'கடவுச்சொல் உறுதிப்படுத்தல்')}</Text>
             <TextInput
               value={resetPw2}
               onChangeText={setResetPw2}
@@ -2049,7 +2049,7 @@ export function DinoAdminTeachersPanel({
                 style={styles.submitGreenBtn}
               >
                 <Text style={styles.submitGreenBtnText}>
-                  {resetBusy ? t('Resetting...', 'மாற்றுகிறது...') : t('Reset Password', 'மீட்டமை')}
+                  {resetBusy ? t('Saving...', 'சேமிக்கிறது...') : t('Save New Password', 'புதிய கடவுச்சொல்லை சேமி')}
                 </Text>
               </Pressable>
             </View>

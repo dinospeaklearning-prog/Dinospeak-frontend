@@ -17,6 +17,8 @@ import dinoTeacherLaptop from '../../assets/dino-teacher-laptop.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { radii } from '../../theme/tokens';
+import { LiveQuizStateOut } from './AcademyTypes';
+import { DinoLiveCompletionScreen, DinoLiveQuizPanel } from './DinoLiveQuizAndCompletion';
 
 export interface LiveParticipantEntry {
   peer_id: string;
@@ -88,6 +90,7 @@ export interface LiveSyncPayload {
   }>;
   last_signal_id: number;
   last_chat_id: number;
+  live_quiz?: LiveQuizStateOut | null;
 }
 
 export interface DinoLiveClassroomStageProps {
@@ -169,7 +172,10 @@ export function DinoLiveClassroomStage({
   const [participants, setParticipants] = useState<LiveParticipantEntry[]>([]);
   const [messages, setMessages] = useState<LiveChatEntry[]>([]);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [rightTab, setRightTab] = useState<'chat' | 'participants' | 'info'>('chat');
+  const [rightTab, setRightTab] = useState<'chat' | 'participants' | 'quiz' | 'info'>('chat');
+  const [liveQuiz, setLiveQuiz] = useState<LiveQuizStateOut | null>(null);
+  const [selfPeerIdState, setSelfPeerIdState] = useState('');
+  const lastQuizPromptRef = useRef<string>('');
   const [chatInput, setChatInput] = useState('');
   const [sendingChat, setSendingChat] = useState(false);
   const [startingLive, setStartingLive] = useState(false);
@@ -579,6 +585,18 @@ export function DinoLiveClassroomStage({
   const applySyncPayload = useCallback(
     async (data: LiveSyncPayload) => {
       selfPeerRef.current = data.self_peer_id;
+      setSelfPeerIdState(data.self_peer_id);
+      if (data.live_quiz !== undefined) {
+        const nextLq = data.live_quiz ?? null;
+        setLiveQuiz(nextLq);
+        if (role === 'student' && nextLq && nextLq.status === 'active' && nextLq.question_status === 'active') {
+          const promptKey = `${nextLq.live_quiz_id}:${nextLq.current_question_index}`;
+          if (lastQuizPromptRef.current !== promptKey) {
+            lastQuizPromptRef.current = promptKey;
+            setRightTab('quiz');
+          }
+        }
+      }
       setSessionInfo(data.session);
       setElapsedSec(data.session.elapsed_seconds);
       setParticipants(data.participants);
@@ -1021,6 +1039,20 @@ export function DinoLiveClassroomStage({
   const effectiveCap = sessionInfo?.max_live_capacity ?? Math.min(maxParticipants, 12);
 
   // CLASS ENDED / REMOVED SCREEN
+  if (phase === 'ended' && role === 'student') {
+    return (
+      <DinoLiveCompletionScreen
+        apiUrl={apiUrl}
+        token={token}
+        classId={classId}
+        classTitle={classTitle}
+        subject={subject}
+        teacherName={sessionInfo?.teacher_name || teacherName}
+        endReason={endReason}
+        onReturnAcademy={() => onExitClassroom(true)}
+      />
+    );
+  }
   if (phase === 'ended' || phase === 'removed') {
     return (
       <View style={styles.endedCard}>
@@ -1323,6 +1355,18 @@ export function DinoLiveClassroomStage({
                     </Pressable>
                   ) : null}
 
+                  {phase === 'live' ? (
+                    <Pressable
+                      onPress={() => setRightTab('quiz')}
+                      style={[styles.ctrlBtn, (rightTab === 'quiz' || liveQuiz?.status === 'active') && styles.ctrlBtnActive]}
+                    >
+                      <Text style={styles.ctrlIcon}>🏆</Text>
+                      <Text style={[styles.ctrlLabel, rightTab === 'quiz' && styles.ctrlLabelActive]}>
+                        {t('Live Quiz', 'வினாடி-வினா')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
                   <Pressable onPress={handleFullscreen} style={styles.ctrlBtn}>
                     <Text style={styles.ctrlIcon}>⛶</Text>
                     <Text style={styles.ctrlLabel}>{t('Fullscreen', 'முழுத்திரை')}</Text>
@@ -1387,6 +1431,18 @@ export function DinoLiveClassroomStage({
                     </Text>
                   </Pressable>
 
+                  {phase === 'live' ? (
+                    <Pressable
+                      onPress={() => setRightTab('quiz')}
+                      style={[styles.ctrlBtn, (rightTab === 'quiz' || liveQuiz?.status === 'active') && styles.ctrlBtnActive]}
+                    >
+                      <Text style={styles.ctrlIcon}>🏆</Text>
+                      <Text style={[styles.ctrlLabel, rightTab === 'quiz' && styles.ctrlLabelActive]}>
+                        {t('Live Quiz', 'வினாடி-வினா')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
                   <Pressable onPress={handleFullscreen} style={styles.ctrlBtn}>
                     <Text style={styles.ctrlIcon}>⛶</Text>
                     <Text style={styles.ctrlLabel}>{t('Fullscreen', 'முழுத்திரை')}</Text>
@@ -1420,6 +1476,15 @@ export function DinoLiveClassroomStage({
             >
               <Text style={[styles.sideTabTxt, rightTab === 'participants' && styles.sideTabTxtActive]}>
                 👥 {t('Participants', 'பங்கேற்பாளர்')} ({participants.length})
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setRightTab('quiz')}
+              style={[styles.sideTabBtn, rightTab === 'quiz' && styles.sideTabBtnActive]}
+            >
+              <Text style={[styles.sideTabTxt, rightTab === 'quiz' && styles.sideTabTxtActive]}>
+                {liveQuiz?.status === 'active' ? '🔴 🏆 ' : '🏆 '}
+                {t('Quiz', 'வினா')}
               </Text>
             </Pressable>
             {role === 'student' ? (
@@ -1571,6 +1636,19 @@ export function DinoLiveClassroomStage({
                 ))
               )}
             </ScrollView>
+          ) : rightTab === 'quiz' ? (
+            <DinoLiveQuizPanel
+              apiUrl={apiUrl}
+              token={token}
+              role={role}
+              classId={classId}
+              sessionLive={phase === 'live'}
+              participantCount={participants.length}
+              liveQuiz={liveQuiz}
+              selfPeerId={selfPeerIdState}
+              onQuizUpdated={(q) => setLiveQuiz(q)}
+              onSessionExpired={onSessionExpired}
+            />
           ) : (
             /* Class Info Tab for Student */
             <ScrollView style={styles.chatListScroll} contentContainerStyle={{ gap: 8, padding: 12 }}>

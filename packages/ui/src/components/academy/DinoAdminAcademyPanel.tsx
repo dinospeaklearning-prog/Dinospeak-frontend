@@ -22,6 +22,7 @@ import {
 import { DinoAcademyLiveRoom } from './DinoAcademyLiveRoom';
 import { DinoAdminClassSchedulingPanel } from './DinoAdminClassSchedulingPanel';
 import { DinoAdminLiveMonitorPanel } from './DinoAdminLiveMonitorPanel';
+import { DinoAdminAttendanceReportsPanel, DinoAdminRecordedReviewPanel } from './DinoAdminStep6Panels';
 import {
   AcademyAssignmentOut,
   AcademyClassOut,
@@ -168,12 +169,12 @@ export function DinoAdminAcademyPanel({
   apiUrl: string;
   adminToken: string;
   lang: 'en' | 'ta';
-  initialSubTab?: 'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments';
+  initialSubTab?: 'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments' | 'recorded_review' | 'attendance_reports';
 }) {
   const { width } = useResponsive();
   const isTwoColDesktop = width >= 1020;
 
-  const [subTab, setSubTab] = useState<'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments'>(
+  const [subTab, setSubTab] = useState<'classes' | 'scheduling' | 'live_host' | 'tasks' | 'enrollments' | 'recorded_review' | 'attendance_reports'>(
     initialSubTab
   );
 
@@ -913,8 +914,10 @@ export function DinoAdminAcademyPanel({
           [
             { k: 'scheduling', icon: '📅', lbl: lang === 'ta' ? 'வகுப்பு அட்டவணை' : 'Class Scheduling' },
             { k: 'classes', icon: '🎬', lbl: lang === 'ta' ? 'வகுப்புகள் & வீடியோக்கள்' : 'Classes & Videos' },
+            { k: 'recorded_review', icon: '🎞️', lbl: lang === 'ta' ? 'பதிவு ஒப்புதல்' : 'Recorded Review' },
             { k: 'live_host', icon: '📡', lbl: lang === 'ta' ? 'நேரலை ஆசிரியர் அறை' : 'Live Classroom Host' },
             { k: 'tasks', icon: '📝', lbl: lang === 'ta' ? 'வீட்டுப்பாடம் & வினாடி வினா' : 'Homework & Quizzes' },
+            { k: 'attendance_reports', icon: '📋', lbl: lang === 'ta' ? 'வருகை & அறிக்கைகள்' : 'Attendance & Reports' },
             { k: 'enrollments', icon: '📊', lbl: lang === 'ta' ? 'சேர்க்கைகள் & XP' : 'Enrollments & XP' },
           ] as const
         ).map((tb) => {
@@ -2037,6 +2040,14 @@ export function DinoAdminAcademyPanel({
             </View>
           </View>
         </View>
+      ) : null}
+
+      {subTab === 'recorded_review' ? (
+        <DinoAdminRecordedReviewPanel apiUrl={apiUrl} adminToken={adminToken} />
+      ) : null}
+
+      {subTab === 'attendance_reports' ? (
+        <DinoAdminAttendanceReportsPanel apiUrl={apiUrl} adminToken={adminToken} />
       ) : null}
 
       {/* STUDENT-WISE ACADEMY HISTORY MODAL */}

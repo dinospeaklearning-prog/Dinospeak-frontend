@@ -195,8 +195,7 @@ export function DinoAcademyRecordedClasses({
         }
         const tokData = await res.json();
         if (cancelled) return;
-        const base = apiUrl.replace(/\/+$/, '');
-        const full = `${base}${tokData.stream_url}`;
+        const full = resolveAcademyAssetUrl(apiUrl, tokData.stream_url) || tokData.stream_url;
         setStreamFullUrl(full);
         setInitialResumeSec(Number(tokData.last_position_sec || 0));
       } catch {

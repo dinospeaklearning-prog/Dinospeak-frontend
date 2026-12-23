@@ -27,6 +27,7 @@ import { DinoAdminRoundsPanel } from './DinoAdminRoundsPanel';
 import { DinoAdminTeachersPanel } from './DinoAdminTeachersPanel';
 import { DinoAdminFunZonePanel } from './fun_zone/DinoAdminFunZonePanel';
 import { DinoAdminAcademyPanel } from './academy/DinoAdminAcademyPanel';
+import { DinoAdminAttendanceReportsPanel } from './academy/DinoAdminStep6Panels';
 import {
   StudentsByClassChartCard,
   WeeklyLearningActivityChartCard,
@@ -1430,6 +1431,12 @@ export function DinoAdminDashboardScreen({
                   adminToken={authToken}
                   onSessionExpired={handleAuthFail}
                 />
+
+                <DinoAdminAttendanceReportsPanel
+                  apiUrl={apiUrl}
+                  adminToken={authToken}
+                  onSessionExpired={handleAuthFail}
+                />
               </View>
             ) : null}
 
@@ -1437,6 +1444,12 @@ export function DinoAdminDashboardScreen({
             {activeSection === 'reports' ? (
               <View style={styles.sectionStack}>
                 <DinoAdminEngagementPanel
+                  apiUrl={apiUrl}
+                  adminToken={authToken}
+                  onSessionExpired={handleAuthFail}
+                />
+
+                <DinoAdminAttendanceReportsPanel
                   apiUrl={apiUrl}
                   adminToken={authToken}
                   onSessionExpired={handleAuthFail}

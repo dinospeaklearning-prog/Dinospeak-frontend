@@ -34,7 +34,7 @@ export interface AcademyClassOut {
   duration_minutes: number;
   required_xp: number;
   reward_xp: number;
-  status: 'draft' | 'published' | 'scheduled' | 'live' | 'completed' | 'ended' | 'cancelled' | 'archived';
+  status: 'draft' | 'pending_review' | 'rejected' | 'published' | 'scheduled' | 'live' | 'completed' | 'ended' | 'cancelled' | 'archived';
   is_published: boolean;
   teacher_photo_url?: string | null;
   scheduled_date_ist?: string;
@@ -193,4 +193,174 @@ export function resolveAcademyAssetUrl(apiUrl: string, rawUrl?: string | null): 
   }
   const base = apiUrl.replace(/\/+$/, '');
   return rawUrl.startsWith('/') ? `${base}${rawUrl}` : `${base}/${rawUrl}`;
+}
+
+export interface LiveLeaderboardEntryOut {
+  rank: number;
+  student_id: number;
+  student_name: string;
+  correct_answers: number;
+  total_questions: number;
+  points_earned: number;
+  total_response_ms?: number;
+}
+
+export interface LiveQuizStateOut {
+  live_quiz_id: number;
+  title: string;
+  status: 'active' | 'completed';
+  total_questions: number;
+  current_question_index: number;
+  question_status: 'idle' | 'active' | 'revealed' | 'ended';
+  question_text: string;
+  options: string[];
+  points: number;
+  time_limit_sec: number;
+  seconds_remaining: number;
+  question_deadline_at?: string | null;
+  response_count: number;
+  correct_index?: number | null;
+  explanation: string;
+  self_submitted: boolean;
+  self_selected_index?: number | null;
+  self_is_correct?: boolean | null;
+  self_points_earned: number;
+  self_total_score: number;
+  self_correct_count: number;
+  leaderboard: LiveLeaderboardEntryOut[];
+}
+
+export interface TeacherQuizQuestionForm {
+  question_en: string;
+  question_ta?: string;
+  options_en: [string, string, string, string];
+  options_ta?: string[];
+  correct_index: number;
+  explanation_en: string;
+  points: number;
+  time_limit_sec: number;
+}
+
+export interface TeacherAssignmentOut {
+  id: number;
+  academy_class_id?: number | null;
+  teacher_id?: number | null;
+  kind: 'quiz' | 'homework';
+  class_level: number;
+  class_label: string;
+  board: string;
+  subject: string;
+  chapter: string;
+  topic: string;
+  title: string;
+  tamil_title?: string;
+  instructions: string;
+  points_per_question: number;
+  time_limit_sec: number;
+  max_marks: number;
+  xp_reward: number;
+  status: 'draft' | 'published';
+  is_published: boolean;
+  questions_count: number;
+  questions_json: TeacherQuizQuestionForm[];
+  submissions_count: number;
+  created_at: string;
+}
+
+export interface AttendancePolicyOut {
+  present_min_percent: number;
+  late_join_grace_minutes: number;
+  min_duration_minutes: number;
+  rule_summary: string;
+}
+
+export interface AttendanceRecordOut {
+  student_id: number;
+  student_name: string;
+  class_level: number;
+  class_id: number;
+  class_title: string;
+  subject: string;
+  session_id?: number | null;
+  scheduled_date_ist: string;
+  join_time?: string | null;
+  leave_time?: string | null;
+  rejoin_count: number;
+  total_duration_seconds: number;
+  actual_class_duration_seconds: number;
+  attendance_percent: number;
+  attendance_status: 'present' | 'late' | 'partial' | 'absent';
+  is_late: boolean;
+}
+
+export interface TeacherAttendanceSummaryOut {
+  policy: AttendancePolicyOut;
+  total_eligible_students: number;
+  actual_attended_students: number;
+  present_students: number;
+  late_joiners: number;
+  absent_students: number;
+  average_attendance_percent: number;
+  records: AttendanceRecordOut[];
+  sessions: Array<{
+    session_id: number;
+    class_id: number;
+    title: string;
+    class_level: number;
+    subject: string;
+    status: string;
+    date_ist: string;
+    duration_seconds: number;
+    peak_participants: number;
+  }>;
+}
+
+export interface StudentCompletionResultOut {
+  class_id: number;
+  title: string;
+  subject: string;
+  chapter: string;
+  topic: string;
+  teacher_name: string;
+  class_status: string;
+  actual_started_at?: string | null;
+  actual_ended_at?: string | null;
+  attendance_duration_seconds: number;
+  actual_class_duration_seconds: number;
+  attendance_percent: number;
+  attendance_status: 'present' | 'late' | 'partial' | 'absent';
+  attendance_rule: string;
+  quiz_conducted: boolean;
+  quiz_title: string;
+  quiz_score: number;
+  quiz_correct_answers: number;
+  quiz_total_questions: number;
+  quiz_rank?: number | null;
+  leaderboard: LiveLeaderboardEntryOut[];
+}
+
+export interface RecordingClassOut {
+  id: number;
+  code: string;
+  title: string;
+  tamil_title?: string;
+  class_level: number;
+  class_label: string;
+  board: string;
+  subject: string;
+  chapter: string;
+  topic: string;
+  description: string;
+  language: 'en' | 'ta' | 'both';
+  teacher_id?: number | null;
+  teacher_name: string;
+  thumbnail_url?: string | null;
+  video_url?: string | null;
+  duration_minutes: number;
+  required_xp: number;
+  reward_xp: number;
+  status: 'draft' | 'pending_review' | 'published' | 'rejected';
+  is_published: boolean;
+  rejection_reason?: string | null;
+  created_at: string;
 }

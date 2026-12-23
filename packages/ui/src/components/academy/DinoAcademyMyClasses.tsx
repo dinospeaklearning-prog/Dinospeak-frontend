@@ -22,6 +22,8 @@ import {
   AcademyClassOut,
   AcademyMyClassesResponse,
   AcademySectionKey,
+  StudentCompletionResultOut,
+  formatDurationClock,
   formatLocalSchedule,
   formatMinutesLabel,
   resolveAcademyAssetUrl,
@@ -44,6 +46,7 @@ export function DinoAcademyMyClasses({
 
   const [subject, setSubject] = useState('all');
   const [data, setData] = useState<AcademyMyClassesResponse | null>(null);
+  const [liveResults, setLiveResults] = useState<StudentCompletionResultOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [unlockTarget, setUnlockTarget] = useState<AcademyClassOut | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
@@ -57,14 +60,20 @@ export function DinoAcademyMyClasses({
     setLoading(true);
     try {
       const qs = subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : '';
-      const res = await fetch(`${apiUrl}/student/academy/my-classes${qs}`, {
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      });
-      if (res.status === 401) {
+      const [res, rRes] = await Promise.all([
+        fetch(`${apiUrl}/student/academy/my-classes${qs}`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+        fetch(`${apiUrl}/student/academy/results`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+      ]);
+      if (res.status === 401 || rRes.status === 401) {
         handleUnauthorized();
         return;
       }
       if (res.ok) setData(await res.json());
+      if (rRes.ok) setLiveResults((await rRes.json()) as StudentCompletionResultOut[]);
     } finally {
       setLoading(false);
     }
@@ -338,6 +347,33 @@ export function DinoAcademyMyClasses({
               </View>
             </View>
           </View>
+
+          {liveResults.length > 0 ? (
+            <View style={styles.panelCard}>
+              <Text style={styles.panelTitle}>
+                🏆 {lang === 'ta' ? 'நேரலை வகுப்பு வருகை & வினாடி-வினா முடிவுகள்' : 'Live Class Attendance & Quiz Results'}
+              </Text>
+              {liveResults.map((lr) => (
+                <View key={lr.class_id} style={styles.miniClassRow}>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text numberOfLines={1} style={styles.cardTitle}>
+                      {lr.title} ({lr.subject})
+                    </Text>
+                    <Text style={styles.cardMeta}>
+                      👩‍🏫 {lr.teacher_name} • 📋 {lr.attendance_status.toUpperCase()} ({lr.attendance_percent}% •{' '}
+                      {formatDurationClock(lr.attendance_duration_seconds)})
+                    </Text>
+                    {lr.quiz_conducted ? (
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#4338CA' }}>
+                        🏆 {lr.quiz_title}: {lr.quiz_score} pts ({lr.quiz_correct_answers}/{lr.quiz_total_questions})
+                        {lr.quiz_rank ? ` • Rank #${lr.quiz_rank}` : ''}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
 
         {/* Right Sidebar: Recommendations + Achievements + Keep Learning Leo */}
