@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -34,6 +35,9 @@ export function DinoAdminCoursesPanel({
   const [registrations, setRegistrations] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
   const [teachers, setTeachers] = useState<any[]>([]);
+  const [teachersLoading, setTeachersLoading] = useState(false);
+  const [teachersError, setTeachersError] = useState<string | null>(null);
+  const [teacherPickerOpen, setTeacherPickerOpen] = useState(false);
   const [schedules, setSchedules] = useState<any[]>([]);
   const [payConfig, setPayConfig] = useState<any | null>(null);
   const [paymentLedger, setPaymentLedger] = useState<any[]>([]);
@@ -86,20 +90,68 @@ export function DinoAdminCoursesPanel({
     [authToken]
   );
 
+  const loadActiveTeachers = useCallback(async () => {
+    if (!authToken) return;
+    setTeachersLoading(true);
+    setTeachersError(null);
+    try {
+      const firstRes = await fetch(`${apiUrl}/admin/teachers?status=active&page=1&page_size=50`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (firstRes.status === 401 || firstRes.status === 403) {
+        onUnauthorized();
+        return;
+      }
+      const firstBody = await firstRes.json().catch(() => null);
+      if (!firstRes.ok) {
+        setTeachers([]);
+        setTeachersError(firstBody?.detail || firstBody?.error?.message || 'Could not load active teachers.');
+        return;
+      }
+      let collected: any[] = Array.isArray(firstBody)
+        ? firstBody
+        : Array.isArray(firstBody?.items)
+          ? firstBody.items
+          : Array.isArray(firstBody?.teachers)
+            ? firstBody.teachers
+            : [];
+      const totalPages = Number(firstBody?.total_pages || 1);
+      if (totalPages > 1) {
+        for (let p = 2; p <= totalPages; p += 1) {
+          const pRes = await fetch(`${apiUrl}/admin/teachers?status=active&page=${p}&page_size=50`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+          });
+          if (pRes.ok) {
+            const pBody = await pRes.json().catch(() => null);
+            const pItems = Array.isArray(pBody) ? pBody : pBody?.items || pBody?.teachers || [];
+            collected = collected.concat(pItems);
+          }
+        }
+      }
+      const activeOnly = collected.filter((tc) => tc && tc.is_active !== false);
+      setTeachers(activeOnly);
+      setBTeacherId((prev) => (prev && activeOnly.some((tc) => tc.id === prev) ? prev : null));
+    } catch {
+      setTeachersError('Network error while loading active teachers.');
+    } finally {
+      setTeachersLoading(false);
+    }
+  }, [apiUrl, authToken, onUnauthorized]);
+
   const loadAll = useCallback(async () => {
     if (!authToken) return;
     setLoading(true);
     try {
-      const [cRes, rRes, bRes, tRes, sRes, pcRes, plRes] = await Promise.all([
+      const [cRes, rRes, bRes, sRes, pcRes, plRes] = await Promise.all([
         fetch(`${apiUrl}/admin/courses`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/courses/registrations`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/courses/batches`, { headers: { Authorization: `Bearer ${authToken}` } }),
-        fetch(`${apiUrl}/admin/teachers?status_filter=active`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/courses/schedule`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/payments/config-status`, { headers: { Authorization: `Bearer ${authToken}` } }),
         fetch(`${apiUrl}/admin/payments/transactions`, { headers: { Authorization: `Bearer ${authToken}` } }),
+        loadActiveTeachers(),
       ]);
-      if ([cRes, rRes, bRes, tRes, sRes, pcRes, plRes].some((r) => r.status === 401 || r.status === 403)) {
+      if ([cRes, rRes, bRes, sRes, pcRes, plRes].some((r) => r.status === 401 || r.status === 403)) {
         onUnauthorized();
         return;
       }
@@ -113,19 +165,13 @@ export function DinoAdminCoursesPanel({
       }
       if (rRes.ok) setRegistrations(await rRes.json());
       if (bRes.ok) setBatches(await bRes.json());
-      if (tRes.ok) {
-        const tBody = await tRes.json();
-        const tList = Array.isArray(tBody) ? tBody : tBody.teachers || [];
-        setTeachers(tList);
-        if (tList.length > 0) setBTeacherId((prev) => prev || tList[0].id);
-      }
       if (sRes.ok) setSchedules(await sRes.json());
       if (pcRes.ok) setPayConfig(await pcRes.json());
       if (plRes.ok) setPaymentLedger(await plRes.json());
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, authToken, onUnauthorized]);
+  }, [apiUrl, authToken, loadActiveTeachers, onUnauthorized]);
 
   useEffect(() => {
     void loadAll();
@@ -205,14 +251,17 @@ export function DinoAdminCoursesPanel({
     setBDays('Mon, Wed, Fri');
     setBTiming('04:00 PM - 05:00 PM');
     setBStatus('active');
+    setBTeacherId(null);
+    setTeacherPickerOpen(false);
     setBSelectedSids({});
   };
 
   const handleSaveBatch = async () => {
     setErrMsg(null);
     setStatusMsg(null);
-    if (!bCourseId || !bName.trim() || !bCode.trim() || !bTeacherId) {
-      setErrMsg('Course, Batch Name, Unique Batch ID, and Active Teacher are required.');
+    const validTeacher = teachers.find((tc) => tc.id === bTeacherId && tc.is_active !== false);
+    if (!bCourseId || !bName.trim() || !bCode.trim() || !validTeacher) {
+      setErrMsg('Course, Batch Name, Unique Batch ID, and a valid Active Teacher selection are required.');
       return;
     }
     const chosenIds = Object.entries(bSelectedSids)
@@ -644,19 +693,98 @@ export function DinoAdminCoursesPanel({
             </View>
 
             <Text style={styles.fieldLbl}>2. Assign Active Teacher:</Text>
-            <View style={styles.formRow}>
-              {teachers.map((tc) => (
-                <Pressable
-                  key={tc.id}
-                  onPress={() => setBTeacherId(tc.id)}
-                  style={[styles.pillChoice, bTeacherId === tc.id && styles.pillChoiceActive]}
-                >
-                  <Text style={styles.pillChoiceTxt}>
-                    👩‍🏫 {tc.full_name} ({tc.teacher_code || `TEA${tc.id}`})
-                  </Text>
+            {teachersLoading ? (
+              <View style={styles.formRow}>
+                <ActivityIndicator size="small" color="#16A34A" />
+                <Text style={styles.itemSub}>Loading active teachers...</Text>
+              </View>
+            ) : teachersError ? (
+              <View style={styles.errBanner}>
+                <Text style={styles.errTxt}>⚠️ {teachersError}</Text>
+                <Pressable onPress={() => void loadActiveTeachers()} style={[styles.editBtn, { marginTop: 6, alignSelf: 'flex-start' }]}>
+                  <Text style={styles.editBtnTxt}>↻ Retry Loading Teachers</Text>
                 </Pressable>
-              ))}
-            </View>
+              </View>
+            ) : teachers.length === 0 ? (
+              <View style={styles.waitBanner}>
+                <Text style={styles.waitBannerTxt}>
+                  ⚠️ No active teachers found. Activate or add a teacher in Teachers Management before creating a batch.
+                </Text>
+                <Pressable onPress={() => void loadActiveTeachers()} style={[styles.editBtn, { marginTop: 6, alignSelf: 'flex-start' }]}>
+                  <Text style={styles.editBtnTxt}>↻ Refresh Teachers</Text>
+                </Pressable>
+              </View>
+            ) : Platform.OS === 'web' ? (
+              <View style={styles.formRow}>
+                <select
+                  aria-label="Assign Active Teacher"
+                  value={bTeacherId ? String(bTeacherId) : ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setBTeacherId(val ? Number(val) : null);
+                  }}
+                  style={{
+                    flex: 1,
+                    minWidth: 220,
+                    maxWidth: 420,
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 10,
+                    border: '1.5px solid #16A34A',
+                    padding: '9px 12px',
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    color: '#0F172A',
+                  }}
+                >
+                  <option value="">-- Select Active Teacher ({teachers.length} available) --</option>
+                  {teachers.map((tc) => (
+                    <option key={tc.id} value={String(tc.id)}>
+                      {tc.full_name} ({tc.teacher_code || `TEA${String(tc.id).padStart(3, '0')}`})
+                    </option>
+                  ))}
+                </select>
+                <Pressable onPress={() => void loadActiveTeachers()} style={styles.editBtn}>
+                  <Text style={styles.editBtnTxt}>↻ Refresh</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={{ gap: 6 }}>
+                <Pressable
+                  onPress={() => setTeacherPickerOpen((prev) => !prev)}
+                  style={styles.dropdownTrigger}
+                >
+                  <Text style={styles.dropdownTriggerTxt}>
+                    {bTeacherId
+                      ? (() => {
+                          const found = teachers.find((tc) => tc.id === bTeacherId);
+                          return found
+                            ? `👩‍🏫 ${found.full_name} (${found.teacher_code || `TEA${found.id}`})`
+                            : '-- Select Active Teacher --';
+                        })()
+                      : `-- Select Active Teacher (${teachers.length} active) --`}
+                  </Text>
+                  <Text style={styles.dropdownChevron}>{teacherPickerOpen ? '▲' : '▼'}</Text>
+                </Pressable>
+                {teacherPickerOpen ? (
+                  <View style={styles.dropdownMenu}>
+                    {teachers.map((tc) => (
+                      <Pressable
+                        key={tc.id}
+                        onPress={() => {
+                          setBTeacherId(tc.id);
+                          setTeacherPickerOpen(false);
+                        }}
+                        style={[styles.dropdownOption, bTeacherId === tc.id && styles.dropdownOptionActive]}
+                      >
+                        <Text style={styles.pillChoiceTxt}>
+                          👩‍🏫 {tc.full_name} ({tc.teacher_code || `TEA${tc.id}`})
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            )}
 
             <Text style={styles.fieldLbl}>3. Batch Status:</Text>
             <View style={styles.formRow}>
@@ -702,7 +830,11 @@ export function DinoAdminCoursesPanel({
             )}
 
             <View style={styles.formRow}>
-              <Pressable onPress={() => void handleSaveBatch()} style={styles.addBtn}>
+              <Pressable
+                disabled={teachersLoading || teachers.length === 0 || !bTeacherId}
+                onPress={() => void handleSaveBatch()}
+                style={[styles.addBtn, (teachersLoading || teachers.length === 0 || !bTeacherId) && { opacity: 0.55 }]}
+              >
                 <Text style={styles.addBtnTxt}>
                   {bEditId ? '💾 Update Batch & Add Selected' : '+ Create Batch & Assign Students'}
                 </Text>
@@ -1130,4 +1262,29 @@ const styles = StyleSheet.create({
   removeBtnTxt: { fontSize: 11.5, fontWeight: '800', color: '#B91C1C' },
   autoFetchBanner: { backgroundColor: '#ECFDF5', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#86EFAC' },
   autoFetchTxt: { fontSize: 12.5, fontWeight: '900', color: '#14532D' },
+  waitBanner: { backgroundColor: '#FEF9C3', borderRadius: 12, borderWidth: 1.5, borderColor: '#FACC15', padding: 10 },
+  waitBannerTxt: { fontSize: 12.5, fontWeight: '800', color: '#854D0E' },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#16A34A',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  dropdownTriggerTxt: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
+  dropdownChevron: { fontSize: 12, fontWeight: '900', color: '#16A34A' },
+  dropdownMenu: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    padding: 6,
+    gap: 4,
+  },
+  dropdownOption: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  dropdownOptionActive: { backgroundColor: '#DCFCE7' },
 });
