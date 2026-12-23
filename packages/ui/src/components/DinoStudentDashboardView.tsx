@@ -55,6 +55,7 @@ import { DinoAcademyLiveClasses } from './academy/DinoAcademyLiveClasses';
 import { DinoAcademyMyClasses } from './academy/DinoAcademyMyClasses';
 import { DinoAcademyRecordedClasses } from './academy/DinoAcademyRecordedClasses';
 import { DinoAcademySchedule } from './academy/DinoAcademySchedule';
+import { DinoStudentCoursesModule } from './courses/DinoStudentCoursesModule';
 
 export type DashboardSubView =
   | 'dashboard'
@@ -73,7 +74,9 @@ export type DashboardSubView =
   | 'academy_recorded'
   | 'academy_schedule'
   | 'academy_my_classes'
-  | 'academy_homework';
+  | 'academy_homework'
+  | 'courses_explore'
+  | 'courses_my';
 
 export interface ActiveModuleSpec {
   module_key: string;
@@ -153,6 +156,7 @@ export function DinoStudentDashboardView({
   const [gamesDropdownOpen, setGamesDropdownOpen] = useState(false);
   const [funZoneDropdownOpen, setFunZoneDropdownOpen] = useState(false);
   const [academyDropdownOpen, setAcademyDropdownOpen] = useState(false);
+  const [coursesDropdownOpen, setCoursesDropdownOpen] = useState(false);
   const [rewardsDropdownOpen, setRewardsDropdownOpen] = useState(false);
   const [selectedAcademyClassId, setSelectedAcademyClassId] = useState<number | null>(null);
 
@@ -568,6 +572,8 @@ export function DinoStudentDashboardView({
       activeView === 'academy_schedule' ||
       activeView === 'academy_my_classes' ||
       activeView === 'academy_homework';
+    const isCoursesActive =
+      activeView === 'courses_explore' || activeView === 'courses_my';
 
     return (
       <ScrollView
@@ -939,6 +945,83 @@ export function DinoStudentDashboardView({
                     style={[styles.subNavLabel, selected && styles.subNavLabelActive]}
                   >
                     {t(fz.en, fz.ta)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {/* 3.6. Independent Expandable Courses Section */}
+        <View
+          style={[
+            styles.navRow,
+            styles.funZoneSplitRow,
+            isCoursesActive ? styles.navRowSubActive : null,
+            compactMode && styles.navRowCentered,
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Courses', 'பாடப்பிரிவுகள்')}
+            onPress={() => {
+              if (compactMode) setSidebarCollapsed(false);
+              setActiveView('courses_explore');
+              setActiveModule(null);
+              setCoursesDropdownOpen(true);
+              setMobileMenuOpen(false);
+            }}
+            style={styles.funZoneTitleTap}
+          >
+            <Text style={styles.navIcon}>📚</Text>
+            {!compactMode ? (
+              <Text
+                numberOfLines={1}
+                style={[styles.navLabel, isCoursesActive ? styles.navLabelSubActive : null]}
+              >
+                {t('Courses', 'பாடப்பிரிவுகள்')}
+              </Text>
+            ) : null}
+          </Pressable>
+          {!compactMode ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Toggle Courses menu', 'பாடப்பிரிவுகள் பட்டியல்')}
+              onPress={() => setCoursesDropdownOpen((v) => !v)}
+              style={styles.chevronWrap}
+            >
+              <Image
+                source={{ uri: getChevronSvgUri('down', isCoursesActive ? '#15803D' : '#334155') }}
+                style={styles.chevronIconImg}
+                resizeMode="contain"
+              />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {!compactMode && coursesDropdownOpen ? (
+          <View style={styles.subMenuStack}>
+            {(
+              [
+                { view: 'courses_explore', icon: '🧭', en: 'Explore Courses', ta: 'பாடப்பிரிவுகள்' },
+                { view: 'courses_my', icon: '📖', en: 'My Courses', ta: 'என் பாடப்பிரிவுகள்' },
+              ] as const
+            ).map((sub) => {
+              const subActive = activeView === sub.view;
+              return (
+                <Pressable
+                  key={sub.view}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setActiveView(sub.view);
+                    setActiveModule(null);
+                    setMobileMenuOpen(false);
+                  }}
+                  style={[styles.subNavRow, subActive && styles.subNavRowActive]}
+                >
+                  <Text style={styles.subNavIcon}>{sub.icon}</Text>
+                  <Text style={[styles.subNavLabel, subActive && styles.subNavLabelActive]} numberOfLines={1}>
+                    {t(sub.en, sub.ta)}
                   </Text>
                 </Pressable>
               );
@@ -1412,7 +1495,11 @@ export function DinoStudentDashboardView({
                                                     ? t('My Classes', 'என் வகுப்புகள்')
                                                     : activeView === 'academy_homework'
                                                       ? t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')
-                                                      : activeModule
+                                                      : activeView === 'courses_explore'
+                                                        ? t('Explore Courses', 'பாடப்பிரிவுகள்')
+                                                        : activeView === 'courses_my'
+                                                          ? t('My Courses', 'என் பாடப்பிரிவுகள்')
+                                                          : activeModule
                                                         ? t(activeModule.title, activeModule.tamil_title)
                                                         : t('Dashboard', 'டாஷ்போர்டு')}
                       </Text>
@@ -1481,7 +1568,11 @@ export function DinoStudentDashboardView({
                                             ? `📖 ${t('My Classes', 'என் வகுப்புகள்')}`
                                             : activeView === 'academy_homework'
                                               ? `✅ ${t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')}`
-                                              : activeModule
+                                              : activeView === 'courses_explore'
+                                                ? `🧭 ${t('Explore Courses', 'பாடப்பிரிவுகள்')}`
+                                                : activeView === 'courses_my'
+                                                  ? `📖 ${t('My Courses', 'என் பாடப்பிரிவுகள்')}`
+                                                  : activeModule
                                                 ? `${activeModule.emoji} ${t(activeModule.title, activeModule.tamil_title)}`
                                                 : t('Dashboard', 'டாஷ்போர்டு')}
               </Text>
@@ -2607,6 +2698,21 @@ export function DinoStudentDashboardView({
                     );
                   })}
                 </ScrollView>
+              ) : null}
+
+              {activeView === 'courses_explore' || activeView === 'courses_my' ? (
+                <DinoStudentCoursesModule
+                  apiUrl={apiUrl}
+                  mode={activeView === 'courses_explore' ? 'explore' : 'my_courses'}
+                  onSwitchMode={(nextMode) =>
+                    setActiveView(nextMode === 'explore' ? 'courses_explore' : 'courses_my')
+                  }
+                  onJoinLiveClass={(cid) => {
+                    setSelectedAcademyClassId(cid);
+                    setAcademyDropdownOpen(true);
+                    setActiveView('academy_live');
+                  }}
+                />
               ) : null}
 
               {activeView === 'academy' ? (

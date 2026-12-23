@@ -174,6 +174,28 @@ export function DinoLiveClassroomStage({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [rightTab, setRightTab] = useState<'chat' | 'participants' | 'quiz' | 'info'>('chat');
   const [liveQuiz, setLiveQuiz] = useState<LiveQuizStateOut | null>(null);
+  const [batchRoster, setBatchRoster] = useState<{
+    course_name?: string;
+    batch_name?: string;
+    total_assigned: number;
+    connected_count: number;
+    joined_count: number;
+    not_joined_count: number;
+    left_count: number;
+    roster: Array<{
+      student_id: number;
+      student_code: string;
+      student_name: string;
+      peer_id: string;
+      status: string;
+      hand_raised: boolean;
+      mic_permitted: boolean;
+      is_muted_by_teacher: boolean;
+      joined_at?: string | null;
+      left_at?: string | null;
+      connected_seconds: number;
+    }>;
+  } | null>(null);
   const [selfPeerIdState, setSelfPeerIdState] = useState('');
   const lastQuizPromptRef = useRef<string>('');
   const [chatInput, setChatInput] = useState('');
@@ -712,6 +734,19 @@ export function DinoLiveClassroomStage({
     })();
   }, [apiUrl, applySyncPayload, cameraOn, classId, initialStatus, micOn, role, token]);
 
+  useEffect(() => {
+    if (role !== 'teacher' || !token) return;
+    const fetchRoster = async () => {
+      const r = await fetch(`${apiUrl}/teacher/live/${classId}/roster`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => null);
+      if (r && r.ok) setBatchRoster(await r.json());
+    };
+    void fetchRoster();
+    const rt = setInterval(() => void fetchRoster(), 4000);
+    return () => clearInterval(rt);
+  }, [apiUrl, classId, role, token]);
+
   // 1.3s polling sync loop while live
   useEffect(() => {
     if (phase !== 'live' || !token) return;
@@ -933,6 +968,12 @@ export function DinoLiveClassroomStage({
     if (studentMicOn && studentMicStreamRef.current) {
       studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
       studentMicStreamRef.current = null;
+      pcsRef.current.forEach((pc) => {
+        const audioSender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+        if (audioSender) {
+          void audioSender.replaceTrack(null).catch(() => {});
+        }
+      });
       setStudentMicOn(false);
       return;
     }
@@ -941,7 +982,11 @@ export function DinoLiveClassroomStage({
       studentMicStreamRef.current = stream;
       const track = stream.getAudioTracks()[0];
       pcsRef.current.forEach((pc) => {
-        const audioSender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+        const audioTransceiver = pc
+          .getTransceivers()
+          .find((tr) => tr.receiver?.track?.kind === 'audio' || tr.sender?.track?.kind === 'audio');
+        const audioSender =
+          audioTransceiver?.sender || pc.getSenders().find((s) => s.track?.kind === 'audio');
         if (audioSender && track) {
           void audioSender.replaceTrack(track).catch(() => {});
         }
@@ -1579,7 +1624,34 @@ export function DinoLiveClassroomStage({
                 <Text style={styles.partHeaderTxt}>
                   👩‍🏫 {sessionInfo?.teacher_name || teacherName} ({t('Host', 'ஆசிரியர்')})
                 </Text>
+                {role === 'teacher' && batchRoster ? (
+                  <Text style={styles.partMeta}>
+                    {t('Assigned', 'ஒதுக்கப்பட்டது')}: {batchRoster.total_assigned} •{' '}
+                    {t('Connected', 'இணைந்தது')}: {batchRoster.connected_count} •{' '}
+                    {t('Joined', 'சேர்ந்தது')}: {batchRoster.joined_count} •{' '}
+                    {t('Left', 'வெளியேறியது')}: {batchRoster.left_count} •{' '}
+                    {t('Not Joined', 'இணையாதது')}: {batchRoster.not_joined_count}
+                  </Text>
+                ) : null}
               </View>
+
+              {role === 'teacher' && batchRoster && batchRoster.roster.filter((r) => r.status !== 'connected').length > 0 ? (
+                <View style={{ backgroundColor: '#F8FAFC', borderRadius: 10, padding: 8, gap: 4 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#475569' }}>
+                    📋 {t('Assigned Batch Roster Status', 'ஒதுக்கப்பட்ட குழு பட்டியல்')}
+                  </Text>
+                  {batchRoster.roster
+                    .filter((r) => r.status !== 'connected')
+                    .map((r) => (
+                      <Text key={r.student_id} style={{ fontSize: 11.5, fontWeight: '700', color: '#334155' }}>
+                        {r.status === 'left' ? '🟠' : '⚪'} {r.student_name} ({r.student_code}) —{' '}
+                        {r.status === 'left'
+                          ? `${t('Left', 'வெளியேறியது')} (${r.connected_seconds}s)`
+                          : t('Not Yet Joined', 'இன்னும் இணையவில்லை')}
+                      </Text>
+                    ))}
+                </View>
+              ) : null}
 
               {participants.length === 0 ? (
                 <View style={styles.emptyChatBox}>

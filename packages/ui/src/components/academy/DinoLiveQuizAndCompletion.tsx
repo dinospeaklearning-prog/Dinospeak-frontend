@@ -572,6 +572,21 @@ export function DinoLiveCompletionScreen({
   const { t } = useLanguage();
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<StudentCompletionResultOut | null>(null);
+  const [autoSec, setAutoSec] = useState(6);
+
+  useEffect(() => {
+    const tmr = setInterval(() => {
+      setAutoSec((prev) => {
+        if (prev <= 1) {
+          clearInterval(tmr);
+          onReturnAcademy();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(tmr);
+  }, [onReturnAcademy]);
 
   useEffect(() => {
     let mounted = true;
@@ -605,9 +620,12 @@ export function DinoLiveCompletionScreen({
     <ScrollView contentContainerStyle={styles.compContainer}>
       <View style={styles.compCard}>
         <Image source={dinoTeacherLaptop} style={styles.compMascot} resizeMode="contain" />
-        <Text style={styles.compTitle}>🎉 {t('Class Completed!', 'வகுப்பு முடிந்தது!')}</Text>
+        <Text style={styles.compTitle}>🎉 {t('Class Has Ended', 'வகுப்பு முடிந்தது!')}</Text>
         <Text style={styles.compSub}>
           {classTitle} • {subject} • 👩‍🏫 {teacherName}
+        </Text>
+        <Text style={styles.ruleHint}>
+          ⏳ {t(`Returning to Live Classes in ${autoSec}s...`, `${autoSec} வினாடிகளில் நேரலை வகுப்புகளுக்குத் திரும்பும்...`)}
         </Text>
         {endReason ? <Text style={styles.compReason}>{endReason}</Text> : null}
 

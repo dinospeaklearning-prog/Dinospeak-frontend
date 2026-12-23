@@ -27,9 +27,14 @@ import { DinoLiveClassroomStage } from '../academy/DinoLiveClassroomStage';
 import { DinoTeacherAttendancePanel } from './DinoTeacherAttendancePanel';
 import { DinoTeacherQuizzesPanel } from './DinoTeacherQuizzesPanel';
 import { DinoTeacherRecordedPanel } from './DinoTeacherRecordedPanel';
+import {
+  DinoTeacherMyBatchesPanel,
+  DinoTeacherMyStudentsPanel,
+} from '../courses/DinoTeacherCoursesPanels';
 
 export type TeacherNavKey =
   | 'dashboard'
+  | 'batches'
   | 'classes'
   | 'live'
   | 'recorded'
@@ -73,6 +78,9 @@ export interface TeacherAssignedClassItem {
   cancel_reason?: string | null;
   live_classroom_available?: boolean;
   live_classroom_note?: string | null;
+  course_id?: number | null;
+  batch_id?: number | null;
+  is_course_batch_class?: boolean;
 }
 
 interface TeacherDashboardPayload {
@@ -327,6 +335,7 @@ export function DinoTeacherPortalScreen({
     label: string;
   }[] = [
     { id: 'dashboard', icon: '🏠', label: t('Dashboard', 'முகப்பு') },
+    { id: 'batches', icon: '🧩', label: t('My Batches', 'என் குழுக்கள்') },
     { id: 'classes', icon: '📅', label: t('My Classes', 'என் வகுப்புகள்') },
     { id: 'live', icon: '📡', label: t('Live Classes', 'நேரலை வகுப்புகள்') },
     { id: 'recorded', icon: '▶️', label: t('Recorded Classes', 'பதிவு வகுப்புகள்') },
@@ -1411,7 +1420,7 @@ export function DinoTeacherPortalScreen({
                                 <View style={styles.kvLine}>
                                   <Text style={styles.kvKey}>⏳ {t('Duration', 'கால அளவு')} :</Text>
                                   <Text style={styles.kvVal}>
-                                    {formatDurationLabel(cls.duration_minutes, t)}
+                                    {formatDurationLabel(cls.duration_minutes, t)} • 👥 {cls.student_count} {t('Students', 'மாணவர்கள்')}
                                   </Text>
                                 </View>
                               </View>
@@ -1702,6 +1711,23 @@ export function DinoTeacherPortalScreen({
                     onSessionExpired={handleTeacherUnauthorized}
                   />
                 </View>
+              ) : activeSection === 'batches' ? (
+                <View style={styles.sectionCard}>
+                  <DinoTeacherMyBatchesPanel
+                    apiUrl={apiUrl}
+                    teacherToken={teacherToken}
+                    onUnauthorized={handleTeacherUnauthorized}
+                    onOpenSchedule={() => handleSelectNav('classes')}
+                  />
+                </View>
+              ) : activeSection === 'students' ? (
+                <View style={styles.sectionCard}>
+                  <DinoTeacherMyStudentsPanel
+                    apiUrl={apiUrl}
+                    teacherToken={teacherToken}
+                    onUnauthorized={handleTeacherUnauthorized}
+                  />
+                </View>
               ) : (
                 /* HONEST EMPTY-STATE VIEWS FOR SUBSEQUENT STEPS */
                 <View style={styles.sectionCard}>
@@ -1722,9 +1748,7 @@ export function DinoTeacherPortalScreen({
                       resizeMode="contain"
                     />
                     <Text style={styles.emptyTitle}>
-                      {activeSection === 'students'
-                        ? t('No students assigned yet', 'இன்னும் மாணவர்கள் ஒதுக்கப்படவில்லை')
-                        : activeSection === 'attendance'
+                      {activeSection === 'attendance'
                           ? t(
                               'Attendance data not available yet',
                               'வருகைப் பதிவுத் தரவு இன்னும் இல்லை'

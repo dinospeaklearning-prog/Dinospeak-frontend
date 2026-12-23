@@ -27,6 +27,7 @@ import { DinoAdminRoundsPanel } from './DinoAdminRoundsPanel';
 import { DinoAdminTeachersPanel } from './DinoAdminTeachersPanel';
 import { DinoAdminFunZonePanel } from './fun_zone/DinoAdminFunZonePanel';
 import { DinoAdminAcademyPanel } from './academy/DinoAdminAcademyPanel';
+import { DinoAdminCoursesPanel } from './courses/DinoAdminCoursesPanel';
 import { DinoAdminAttendanceReportsPanel } from './academy/DinoAdminStep6Panels';
 import {
   StudentsByClassChartCard,
@@ -163,6 +164,7 @@ export type AdminSection =
   | 'dashboard'
   | 'students'
   | 'teachers'
+  | 'courses'
   | 'classes'
   | 'materials'
   | 'direct_pdf'
@@ -456,6 +458,7 @@ export function DinoAdminDashboardScreen({
     { id: 'dashboard', icon: '📊', label: t('Dashboard', 'டாஷ்போர்டு') },
     { id: 'students', icon: '👩‍🎓', label: t('Students', 'மாணவர்கள்') },
     { id: 'teachers', icon: '👩‍🏫', label: t('Teachers', 'ஆசிரியர்கள்') },
+    { id: 'courses', icon: '📚', label: t('Courses & Batches', 'பாடங்கள் & குழுக்கள்') },
     { id: 'classes', icon: '🏫', label: t('Class Management', 'வகுப்பு மேலாண்மை') },
     { id: 'direct_pdf', icon: '📄', label: t('Direct PDF Upload', 'நேரடி PDF பதிவேற்றம்') },
     { id: 'notes', icon: '📒', label: t('My Smart Notes', 'என் ஸ்மார்ட் குறிப்புகள்') },
@@ -1312,6 +1315,14 @@ export function DinoAdminDashboardScreen({
                 authToken={authToken}
                 onSessionExpired={handleAuthFail}
                 onOpenTeacherPortal={onOpenTeacherPortal}
+              />
+            ) : null}
+
+            {activeSection === 'courses' ? (
+              <DinoAdminCoursesPanel
+                apiUrl={apiUrl}
+                authToken={authToken}
+                onUnauthorized={handleAuthFail}
               />
             ) : null}
 
