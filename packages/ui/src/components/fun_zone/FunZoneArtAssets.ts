@@ -68,257 +68,472 @@ function buildColouringTemplateSvgBody(templateKey: string, colored: boolean): s
   switch (templateKey) {
     case 'dino_happy':
       return `
-        <!-- Grass tufts (closed enclosed regions so Fill works cleanly!) -->
+        <!-- Grass tufts -->
         <path d="M126 392 L106 346 L138 368 L148 334 L164 366 L192 344 L178 392 Z" fill="${f('#16A34A')}"/>
-        <path d="M498 394 L478 348 L510 370 L520 336 L536 368 L564 346 L550 394 Z" fill="${f('#16A34A')}"/>
+        <path d="M510 394 L490 348 L522 370 L532 336 L548 368 L576 346 L562 394 Z" fill="${f('#16A34A')}"/>
         <!-- Orange & Yellow back/head spikes -->
-        <path d="M350 74 C368 48, 405 56, 406 88 Z" fill="${f('#F97316')}"/>
-        <path d="M300 105 C304 72, 342 70, 355 102 Z" fill="${f('#F97316')}"/>
-        <path d="M270 152 C264 122, 298 112, 316 142 Z" fill="${f('#FACC15')}"/>
-        <path d="M242 225 C228 198, 255 184, 280 205 Z" fill="${f('#F97316')}"/>
-        <path d="M198 286 C178 264, 202 246, 232 268 Z" fill="${f('#FACC15')}"/>
-        <!-- Cute Happy Baby Dino torso + head + tail -->
+        <path d="M350 74 C368 46, 408 54, 408 88 Z" fill="${f('#F97316')}"/>
+        <path d="M298 106 C302 72, 342 68, 355 102 Z" fill="${f('#F97316')}"/>
+        <path d="M268 154 C262 122, 298 112, 316 142 Z" fill="${f('#FACC15')}"/>
+        <path d="M240 226 C226 198, 255 182, 280 205 Z" fill="${f('#F97316')}"/>
+        <path d="M196 286 C176 264, 202 246, 232 268 Z" fill="${f('#FACC15')}"/>
+        <!-- Cute Happy Baby Dino full body -->
         <path d="M148 272 C175 352, 252 372, 305 344 C312 382, 342 396, 376 396 L376 416 C376 426, 422 426, 422 416 L422 396 C444 396, 456 382, 464 374 L464 416 C464 426, 506 426, 506 416 L506 346 C512 308, 492 264, 462 238 C520 242, 574 202, 566 142 C558 84, 476 62, 412 88 C360 110, 338 164, 308 214 C268 276, 194 294, 148 272 Z" fill="${f('#4ADE80')}"/>
-        <!-- Cream belly patch -->
+        <!-- Belly & spots -->
         <path d="M388 242 C438 250, 460 304, 444 360 C412 378, 362 368, 354 316 C348 276, 364 246, 388 242 Z" fill="${f('#FEF08A')}"/>
-        <!-- Cute spots on lower back -->
         <ellipse cx="268" cy="296" rx="18" ry="12" transform="rotate(-14 268 296)" fill="${f('#16A34A')}"/>
         <ellipse cx="308" cy="284" rx="16" ry="11" transform="rotate(-10 308 284)" fill="${f('#16A34A')}"/>
         <ellipse cx="232" cy="308" rx="14" ry="9" transform="rotate(-18 232 308)" fill="${f('#16A34A')}"/>
-        <!-- Eye & Smile -->
         <circle cx="468" cy="144" r="24" fill="#111827"/>
         <circle cx="461" cy="136" r="8" fill="#FFFFFF" stroke="none"/>
         <circle cx="477" cy="152" r="4" fill="#FFFFFF" stroke="none"/>
         <circle cx="525" cy="156" r="4" fill="#111827" stroke="none"/>
+        <ellipse cx="522" cy="175" rx="12" ry="7" fill="${f('#FDA4AF')}" stroke="none"/>
         <path d="M476 184 Q514 222 544 186 Q512 198 476 184 Z" fill="${f('#FB7185')}"/>
       `;
     case 'dino_stego':
       return `
-        <polygon points="260,180 285,115 315,172" fill="${f('#F97316')}"/>
-        <polygon points="315,165 355,95 385,165" fill="${f('#FACC15')}"/>
-        <polygon points="385,172 425,112 452,185" fill="${f('#F97316')}"/>
-        <path d="M140 315 C195 270, 265 180, 365 172 C465 166, 515 245, 555 248 C595 252, 608 295, 578 320 C540 342, 495 322, 465 335 L465 405 L418 405 L418 338 L335 338 L335 405 L288 405 L288 338 C225 340, 170 338, 140 315 Z" fill="${f('#34D399')}"/>
-        <circle cx="545" cy="272" r="10" fill="#111827"/>
-      `;
-    case 'dino_bronto':
-      return `
-        <path d="M210 345 C255 315, 290 250, 335 250 C405 250, 445 200, 468 120 C482 72, 548 75, 560 112 C568 140, 520 155, 505 148 C482 225, 470 305, 455 355 L455 415 L412 415 L412 360 L340 360 L340 415 L298 415 L298 355 C258 360, 226 360, 210 345 Z" fill="${f('#60A5FA')}"/>
-        <circle cx="525" cy="108" r="8" fill="#111827"/>
-        <ellipse cx="180" cy="135" rx="68" ry="42" fill="${f('#BAE6FD')}"/>
-      `;
-    case 'animal_lion':
-      return `
-        <circle cx="360" cy="220" r="128" fill="${f('#EA580C')}"/>
-        <circle cx="360" cy="220" r="86" fill="${f('#FCD34D')}"/>
-        <circle cx="278" cy="142" r="28" fill="${f('#FBBF24')}"/>
-        <circle cx="442" cy="142" r="28" fill="${f('#FBBF24')}"/>
-        <circle cx="328" cy="206" r="10" fill="#111827"/>
-        <circle cx="392" cy="206" r="10" fill="#111827"/>
-        <polygon points="348,232 372,232 360,248" fill="${f('#9A3412')}"/>
-        <path d="M332 262 Q360 282 388 262" fill="none"/>
-        <rect x="292" y="330" width="136" height="96" rx="34" fill="${f('#F59E0B')}"/>
-      `;
-    case 'animal_cat':
-      return `
-        <polygon points="278,158 292,82 342,135" fill="${f('#FB923C')}"/>
-        <polygon points="442,158 428,82 378,135" fill="${f('#FB923C')}"/>
-        <circle cx="360" cy="195" r="82" fill="${f('#FDE68A')}"/>
-        <ellipse cx="360" cy="340" rx="88" ry="96" fill="${f('#FDBA74')}"/>
-        <path d="M442 385 C520 390, 540 300, 495 275" fill="none"/>
-        <circle cx="332" cy="185" r="10" fill="#111827"/>
-        <circle cx="388" cy="185" r="10" fill="#111827"/>
-        <polygon points="350,208 370,208 360,220" fill="${f('#EC4899')}"/>
-        <line x1="255" y1="205" x2="310" y2="212"/>
-        <line x1="465" y1="205" x2="410" y2="212"/>
+        <!-- Grass tuft -->
+        <path d="M135 408 L120 374 L144 388 L155 362 L168 388 L190 374 L178 408 Z" fill="${f('#22C55E')}"/>
+        <!-- Stegosaurus Tail Spikes -->
+        <path d="M120 278 L86 244 L144 266 Z" fill="${f('#F97316')}"/>
+        <path d="M106 300 L72 282 L126 292 Z" fill="${f('#FACC15')}"/>
+        <!-- 6 Rounded Iconic Back Plates -->
+        <path d="M188 265 C180 218, 224 205, 240 248 Z" fill="${f('#F97316')}"/>
+        <path d="M236 240 C225 180, 278 164, 294 218 Z" fill="${f('#FACC15')}"/>
+        <path d="M292 214 C284 138, 352 126, 364 198 Z" fill="${f('#F97316')}"/>
+        <path d="M362 200 C362 128, 428 128, 424 198 Z" fill="${f('#FACC15')}"/>
+        <path d="M422 206 C432 146, 488 156, 478 218 Z" fill="${f('#F97316')}"/>
+        <path d="M476 226 C488 178, 534 190, 520 244 Z" fill="${f('#FACC15')}"/>
+        <!-- Cute Curved Stegosaurus Body + Head + Tail + 4 Legs -->
+        <path d="M104 304 C155 270, 225 196, 358 192 C448 190, 514 236, 540 242 C574 226, 616 244, 614 282 C612 318, 566 330, 524 316 C512 332, 496 340, 480 344 L480 402 C480 412, 434 412, 434 402 L434 348 L392 348 L392 402 C392 412, 348 412, 348 402 L348 348 L294 348 L294 402 C294 412, 248 412, 248 402 L248 344 C184 346, 128 332, 104 304 Z" fill="${f('#84CC16')}"/>
+        <!-- Belly & Cute Dino Spots -->
+        <path d="M310 344 C338 308, 418 308, 444 344 Z" fill="${f('#FEF08A')}"/>
+        <circle cx="315" cy="256" r="16" fill="${f('#16A34A')}"/>
+        <circle cx="372" cy="242" r="20" fill="${f('#16A34A')}"/>
+        <circle cx="430" cy="258" r="15" fill="${f('#16A34A')}"/>
+        <circle cx="264" cy="280" r="12" fill="${f('#16A34A')}"/>
+        <!-- Expressive Face -->
+        <circle cx="566" cy="264" r="16" fill="#111827"/>
+        <circle cx="561" cy="259" r="5" fill="#FFFFFF" stroke="none"/>
+        <circle cx="596" cy="272" r="3.5" fill="#111827" stroke="none"/>
+        <path d="M548 292 Q578 310 598 292" fill="none"/>
       `;
     case 'animal_elephant':
       return `
-        <ellipse cx="255" cy="225" rx="75" ry="96" fill="${f('#93C5FD')}"/>
-        <ellipse cx="465" cy="225" rx="75" ry="96" fill="${f('#93C5FD')}"/>
-        <circle cx="360" cy="220" r="95" fill="${f('#60A5FA')}"/>
-        <path d="M340 245 C335 335, 385 375, 425 335 C438 322, 415 305, 400 315 C382 325, 372 285, 376 245" fill="${f('#3B82F6')}"/>
-        <circle cx="322" cy="195" r="10" fill="#111827"/>
-        <circle cx="398" cy="195" r="10" fill="#111827"/>
+        <!-- Sunny Grass Underfoot -->
+        <ellipse cx="360" cy="414" rx="205" ry="22" fill="${f('#86EFAC')}"/>
+        <!-- Cute Grey Tail -->
+        <path d="M210 264 C162 272, 152 325, 174 344" fill="none"/>
+        <ellipse cx="174" cy="348" rx="14" ry="10" fill="${f('#64748B')}"/>
+        <!-- Big Back Floppy Ear -->
+        <ellipse cx="288" cy="184" rx="68" ry="86" transform="rotate(-12 288 184)" fill="${f('#94A3B8')}"/>
+        <ellipse cx="290" cy="188" rx="44" ry="60" transform="rotate(-12 290 188)" fill="${f('#F9A8D4')}"/>
+        <!-- Full Body & 4 Chunky Legs -->
+        <path d="M206 276 C204 205, 272 172, 344 186 L344 198 C355 120, 468 106, 502 182 C518 220, 508 265, 488 286 C480 342, 468 408, 434 408 L404 408 L404 352 L364 352 L364 408 L330 408 L330 348 L292 348 L292 408 L254 408 L254 344 C224 338, 206 312, 206 276 Z" fill="${f('#CBD5E1')}"/>
+        <!-- Front Floppy Ear -->
+        <ellipse cx="372" cy="188" rx="64" ry="80" transform="rotate(8 372 188)" fill="${f('#94A3B8')}"/>
+        <ellipse cx="372" cy="192" rx="40" ry="54" transform="rotate(8 372 192)" fill="${f('#F9A8D4')}"/>
+        <!-- Raised Playful Trunk -->
+        <path d="M474 218 C525 232, 566 206, 560 162 C556 144, 530 148, 532 168 C534 188, 506 196, 472 188" fill="${f('#CBD5E1')}"/>
+        <!-- Cute Eyes, Cheeks, Smile & Toenails -->
+        <circle cx="456" cy="176" r="16" fill="#111827"/>
+        <circle cx="452" cy="171" r="5.5" fill="#FFFFFF" stroke="none"/>
+        <ellipse cx="446" cy="204" rx="12" ry="7" fill="${f('#FDA4AF')}" stroke="none"/>
+        <path d="M454 228 Q476 244 494 226" fill="none"/>
+        <path d="M260 408 A10 10 0 0 1 280 408 M334 408 A10 10 0 0 1 354 408 M408 408 A10 10 0 0 1 428 408" fill="${f('#FFFFFF')}"/>
+      `;
+    case 'animal_lion':
+      return `
+        <!-- Tufted Tail -->
+        <path d="M428 368 C504 378, 540 315, 504 270" fill="none"/>
+        <path d="M490 264 C504 236, 538 250, 522 282 C508 292, 490 282, 490 264 Z" fill="${f('#B45309')}"/>
+        <!-- Sitting Lion Body & Paws -->
+        <ellipse cx="360" cy="346" rx="88" ry="86" fill="${f('#FBBF24')}"/>
+        <ellipse cx="360" cy="356" rx="52" ry="58" fill="${f('#FEF3C7')}"/>
+        <ellipse cx="316" cy="414" rx="34" ry="20" fill="${f('#F59E0B')}"/>
+        <ellipse cx="404" cy="414" rx="34" ry="20" fill="${f('#F59E0B')}"/>
+        <!-- Fluffy Scalloped Mane -->
+        <path d="M360 72 C392 72, 412 88, 434 94 C458 100, 476 126, 482 152 C502 174, 496 208, 480 232 C478 264, 452 284, 424 294 C402 316, 368 318, 360 318 C352 318, 318 316, 296 294 C268 284, 242 264, 240 232 C224 208, 218 174, 238 152 C244 126, 262 100, 286 94 C308 88, 328 72, 360 72 Z" fill="${f('#D97706')}"/>
+        <!-- Round Lion Ears -->
+        <circle cx="280" cy="128" r="24" fill="${f('#FBBF24')}"/>
+        <circle cx="440" cy="128" r="24" fill="${f('#FBBF24')}"/>
+        <!-- Cute Face -->
+        <circle cx="360" cy="196" r="82" fill="${f('#FDE68A')}"/>
+        <circle cx="326" cy="182" r="16" fill="#111827"/>
+        <circle cx="321" cy="177" r="5.5" fill="#FFFFFF" stroke="none"/>
+        <circle cx="394" cy="182" r="16" fill="#111827"/>
+        <circle cx="389" cy="177" r="5.5" fill="#FFFFFF" stroke="none"/>
+        <ellipse cx="304" cy="212" rx="12" ry="7" fill="${f('#FDA4AF')}" stroke="none"/>
+        <ellipse cx="416" cy="212" rx="12" ry="7" fill="${f('#FDA4AF')}" stroke="none"/>
+        <path d="M342 212 Q360 202 378 212 L360 232 Z" fill="${f('#9A3412')}"/>
+        <path d="M330 240 Q345 256 360 238 Q375 256 390 240" fill="none"/>
+      `;
+    case 'animal_cat':
+      return `
+        <!-- Curled Kitty Tail -->
+        <path d="M432 378 C516 392, 548 308, 500 264 C478 244, 456 266, 474 288 C496 312, 468 352, 428 344" fill="${f('#FB923C')}"/>
+        <!-- Cute Sitting Body & Paws -->
+        <path d="M276 312 C264 248, 304 226, 360 226 C416 226, 456 248, 444 312 C448 366, 434 414, 398 416 L322 416 C286 414, 272 366, 276 312 Z" fill="${f('#FDBA74')}"/>
+        <ellipse cx="360" cy="340" rx="46" ry="54" fill="${f('#FEF3C7')}"/>
+        <ellipse cx="322" cy="408" rx="28" ry="18" fill="${f('#FFFFFF')}"/>
+        <ellipse cx="398" cy="408" rx="28" ry="18" fill="${f('#FFFFFF')}"/>
+        <!-- Collar & Golden Bell -->
+        <path d="M294 256 Q360 278 426 256 L422 276 Q360 296 298 276 Z" fill="${f('#EC4899')}"/>
+        <circle cx="360" cy="286" r="14" fill="${f('#FACC15')}"/>
+        <!-- Pointed Ears + Inner Pink Ears -->
+        <polygon points="274,154 286,74 340,126" fill="${f('#FB923C')}"/>
+        <polygon points="446,154 434,74 380,126" fill="${f('#FB923C')}"/>
+        <polygon points="288,142 296,94 328,124" fill="${f('#F9A8D4')}"/>
+        <polygon points="432,142 424,94 392,124" fill="${f('#F9A8D4')}"/>
+        <!-- Cute Kitty Head -->
+        <ellipse cx="360" cy="182" rx="92" ry="78" fill="${f('#FDBA74')}"/>
+        <circle cx="324" cy="172" r="15" fill="#111827"/>
+        <circle cx="319" cy="167" r="5" fill="#FFFFFF" stroke="none"/>
+        <circle cx="396" cy="172" r="15" fill="#111827"/>
+        <circle cx="391" cy="167" r="5" fill="#FFFFFF" stroke="none"/>
+        <polygon points="348,196 372,196 360,210" fill="${f('#EC4899')}"/>
+        <path d="M336 218 Q348 232 360 214 Q372 232 384 218" fill="none"/>
+        <line x1="238" y1="184" x2="294" y2="194"/>
+        <line x1="236" y1="210" x2="294" y2="208"/>
+        <line x1="482" y1="184" x2="426" y2="194"/>
+        <line x1="484" y1="210" x2="426" y2="208"/>
+      `;
+    case 'dino_bronto':
+      return `
+        <!-- Leafy Branch at Top Right -->
+        <path d="M558 148 C595 112, 648 118, 636 164 C606 184, 572 172, 558 148 Z" fill="${f('#22C55E')}"/>
+        <path d="M578 124 C608 78, 658 84, 650 124 C624 142, 594 134, 578 124 Z" fill="${f('#4ADE80')}"/>
+        <!-- Long-Neck Cute Bronto -->
+        <path d="M168 352 C216 322, 248 242, 326 244 C382 246, 412 194, 434 114 C446 68, 514 64, 536 96 C552 122, 524 156, 488 154 C462 224, 462 300, 444 352 L444 416 L402 416 L402 362 L364 362 L364 416 L324 416 L324 360 L282 360 L282 416 L244 416 L244 358 C210 364, 182 364, 168 352 Z" fill="${f('#60A5FA')}"/>
+        <path d="M312 356 C332 312, 398 312, 418 356 Z" fill="${f('#FEF08A')}"/>
+        <circle cx="298" cy="292" r="16" fill="${f('#2563EB')}"/>
+        <circle cx="344" cy="284" r="18" fill="${f('#2563EB')}"/>
+        <circle cx="386" cy="300" r="13" fill="${f('#2563EB')}"/>
+        <circle cx="496" cy="106" r="14" fill="#111827"/>
+        <circle cx="492" cy="101" r="4.5" fill="#FFFFFF" stroke="none"/>
+        <path d="M498 132 Q518 144 532 128" fill="none"/>
       `;
     case 'bird_owl':
       return `
-        <ellipse cx="360" cy="258" rx="112" ry="138" fill="${f('#A855F7')}"/>
-        <circle cx="315" cy="202" r="40" fill="${f('#FEF9C3')}"/>
-        <circle cx="405" cy="202" r="40" fill="${f('#FEF9C3')}"/>
-        <circle cx="315" cy="202" r="12" fill="#111827"/>
-        <circle cx="405" cy="202" r="12" fill="#111827"/>
-        <polygon points="346,232 374,232 360,262" fill="${f('#F97316')}"/>
-        <path d="M248 245 C210 295, 225 360, 265 368" fill="${f('#9333EA')}"/>
-        <path d="M472 245 C510 295, 495 360, 455 368" fill="${f('#9333EA')}"/>
-        <line x1="160" y1="406" x2="560" y2="406"/>
+        <!-- Tree Branch + Leaves -->
+        <rect x="135" y="394" width="450" height="24" rx="12" fill="${f('#92400E')}"/>
+        <path d="M518 394 C548 352, 594 354, 588 394 Z" fill="${f('#22C55E')}"/>
+        <!-- Ear Tufts -->
+        <polygon points="264,138 232,78 308,118" fill="${f('#7E22CE')}"/>
+        <polygon points="456,138 488,78 412,118" fill="${f('#7E22CE')}"/>
+        <!-- Plump Owl Body -->
+        <ellipse cx="360" cy="252" rx="116" ry="142" fill="${f('#A855F7')}"/>
+        <!-- Scalloped Cream Belly -->
+        <ellipse cx="360" cy="312" rx="74" ry="74" fill="${f('#FEF3C7')}"/>
+        <!-- Left & Right Folded Wings -->
+        <path d="M244 220 C206 278, 220 356, 266 368 C274 316, 264 256, 244 220 Z" fill="${f('#7E22CE')}"/>
+        <path d="M476 220 C514 278, 500 356, 454 368 C446 316, 456 256, 476 220 Z" fill="${f('#7E22CE')}"/>
+        <!-- Big Owl Eye Circles -->
+        <circle cx="312" cy="186" r="46" fill="#FFFFFF"/>
+        <circle cx="408" cy="186" r="46" fill="#FFFFFF"/>
+        <circle cx="314" cy="188" r="18" fill="#111827"/>
+        <circle cx="308" cy="182" r="6" fill="#FFFFFF" stroke="none"/>
+        <circle cx="406" cy="188" r="18" fill="#111827"/>
+        <circle cx="400" cy="182" r="6" fill="#FFFFFF" stroke="none"/>
+        <polygon points="342,216 378,216 360,254" fill="${f('#F97316')}"/>
+        <!-- Claws gripping branch -->
+        <path d="M312 394 L302 414 M324 394 L324 416 M396 394 L396 416 M408 394 L418 414" fill="none"/>
       `;
     case 'bird_parrot':
       return `
-        <path d="M295 155 C305 92, 405 92, 415 162 C445 235, 430 335, 345 368 L305 445 L278 430 L300 355 C265 300, 272 215, 295 155 Z" fill="${f('#22C55E')}"/>
-        <path d="M410 142 C455 138, 465 182, 415 192" fill="${f('#EF4444')}"/>
-        <ellipse cx="348" cy="260" rx="46" ry="72" fill="${f('#FACC15')}"/>
-        <circle cx="372" cy="148" r="9" fill="#111827"/>
+        <!-- Wooden Perch + Tropical Leaf -->
+        <rect x="175" y="368" width="370" height="22" rx="11" fill="${f('#92400E')}"/>
+        <!-- Crest Feathers -->
+        <path d="M342 104 C332 62, 362 56, 372 96 Z" fill="${f('#EF4444')}"/>
+        <path d="M368 100 C376 62, 404 68, 392 104 Z" fill="${f('#FACC15')}"/>
+        <!-- Spread Colourful Tail Feathers -->
+        <polygon points="300,342 254,444 292,450 326,356" fill="${f('#3B82F6')}"/>
+        <polygon points="326,352 298,454 338,454 352,356" fill="${f('#EF4444')}"/>
+        <!-- Body + Head -->
+        <path d="M290 162 C298 96, 408 92, 422 162 C448 232, 434 328, 354 366 C284 352, 266 254, 290 162 Z" fill="${f('#22C55E')}"/>
+        <!-- Bright Wing & Belly -->
+        <ellipse cx="320" cy="264" rx="44" ry="72" transform="rotate(-10 320 264)" fill="${f('#38BDF8')}"/>
+        <ellipse cx="394" cy="252" rx="28" ry="56" fill="${f('#FACC15')}"/>
+        <!-- Curved Parrot Beak & Cheek Patch -->
+        <ellipse cx="386" cy="146" rx="28" ry="22" fill="#FFFFFF"/>
+        <circle cx="384" cy="144" r="10" fill="#111827"/>
+        <path d="M412 130 C464 128, 472 178, 420 186 C420 164, 416 146, 412 130 Z" fill="${f('#F97316')}"/>
       `;
     case 'bird_duck':
       return `
-        <ellipse cx="345" cy="295" rx="125" ry="78" fill="${f('#FDE047')}"/>
-        <circle cx="435" cy="175" r="58" fill="${f('#FEF08A')}"/>
-        <path d="M490 165 L548 182 L488 198 Z" fill="${f('#F97316')}"/>
-        <ellipse cx="332" cy="292" rx="68" ry="38" fill="${f('#FACC15')}"/>
-        <circle cx="448" cy="162" r="8" fill="#111827"/>
-        <path d="M140 392 Q250 365 360 392 T580 392" fill="none"/>
+        <!-- Gentle Pond Water Base -->
+        <path d="M126 364 Q240 342 360 364 T594 364 L594 422 L126 422 Z" fill="${f('#BAE6FD')}"/>
+        <!-- Cute Swimming Duckling Body -->
+        <path d="M214 276 C210 226, 286 210, 358 234 C378 214, 386 198, 386 175 C386 122, 476 116, 494 168 C504 202, 476 232, 448 242 C466 286, 444 352, 344 362 C254 368, 218 328, 214 276 Z" fill="${f('#FDE047')}"/>
+        <!-- Folded Duck Wing -->
+        <ellipse cx="322" cy="288" rx="68" ry="38" fill="${f('#FACC15')}"/>
+        <!-- Orange Beak + Expressive Eye -->
+        <path d="M492 162 L554 176 C560 186, 544 202, 488 196 Z" fill="${f('#F97316')}"/>
+        <circle cx="446" cy="160" r="14" fill="#111827"/>
+        <circle cx="442" cy="156" r="4.5" fill="#FFFFFF" stroke="none"/>
       `;
     case 'fruit_apple':
       return `
-        <path d="M360 155 C270 112, 185 185, 210 298 C232 395, 310 422, 360 396 C410 422, 488 395, 510 298 C535 185, 450 112, 360 155 Z" fill="${f('#EF4444')}"/>
-        <rect x="348" y="88" width="22" height="68" rx="8" fill="${f('#92400E')}"/>
-        <path d="M370 112 C425 78, 475 95, 445 135 C418 152, 382 142, 370 112 Z" fill="${f('#22C55E')}"/>
+        <rect x="346" y="76" width="26" height="80" rx="10" fill="${f('#92400E')}"/>
+        <path d="M372 106 C432 64, 496 86, 462 138 C428 160, 384 146, 372 106 Z" fill="${f('#22C55E')}"/>
+        <path d="M360 148 C258 106, 178 190, 206 308 C230 402, 314 426, 360 400 C406 426, 490 402, 514 308 C542 190, 462 106, 360 148 Z" fill="${f('#EF4444')}"/>
+        <!-- Cute Apple Shine Highlight + Smile -->
+        <ellipse cx="268" cy="222" rx="22" ry="42" transform="rotate(-18 268 222)" fill="${f('#FCA5A5')}"/>
+        <circle cx="324" cy="264" r="12" fill="#111827"/>
+        <circle cx="396" cy="264" r="12" fill="#111827"/>
+        <path d="M336 304 Q360 326 384 304" fill="none"/>
       `;
     case 'fruit_mango':
       return `
-        <path d="M395 110 C285 115, 225 225, 250 328 C275 415, 385 435, 448 372 C515 302, 495 155, 395 110 Z" fill="${f('#FACC15')}"/>
-        <path d="M392 108 L405 68" fill="none"/>
-        <path d="M402 82 C460 68, 495 102, 445 128 Z" fill="${f('#22C55E')}"/>
+        <rect x="386" y="64" width="22" height="54" rx="8" fill="${f('#92400E')}"/>
+        <path d="M408 88 C472 62, 522 96, 474 136 C442 146, 414 124, 408 88 Z" fill="${f('#22C55E')}"/>
+        <path d="M398 112 C278 112, 214 232, 246 340 C276 424, 396 442, 462 372 C532 296, 512 146, 398 112 Z" fill="${f('#FACC15')}"/>
+        <ellipse cx="324" cy="212" rx="22" ry="44" transform="rotate(18 324 212)" fill="${f('#FEF08A')}"/>
+        <circle cx="348" cy="252" r="11" fill="#111827"/>
+        <circle cx="408" cy="252" r="11" fill="#111827"/>
+        <path d="M358 288 Q378 308 398 288" fill="none"/>
       `;
     case 'fruit_pineapple':
       return `
-        <polygon points="360,48 328,150 392,150" fill="${f('#16A34A')}"/>
-        <polygon points="280,75 318,155 348,142" fill="${f('#22C55E')}"/>
-        <polygon points="440,75 402,155 372,142" fill="${f('#22C55E')}"/>
-        <ellipse cx="360" cy="295" rx="108" ry="142" fill="${f('#F59E0B')}"/>
-        <line x1="278" y1="220" x2="442" y2="370"/>
-        <line x1="278" y1="370" x2="442" y2="220"/>
+        <polygon points="360,44 324,154 396,154" fill="${f('#16A34A')}"/>
+        <polygon points="270,74 314,162 348,144" fill="${f('#22C55E')}"/>
+        <polygon points="450,74 406,162 372,144" fill="${f('#22C55E')}"/>
+        <ellipse cx="360" cy="300" rx="114" ry="142" fill="${f('#F59E0B')}"/>
+        <!-- Crisp Diamond Criss-Cross Lines + Cute Face -->
+        <line x1="278" y1="215" x2="442" y2="385"/>
+        <line x1="262" y1="275" x2="395" y2="418"/>
+        <line x1="325" y1="182" x2="458" y2="325"/>
+        <line x1="442" y1="215" x2="278" y2="385"/>
+        <line x1="395" y1="182" x2="262" y2="325"/>
+        <line x1="458" y1="275" x2="325" y2="418"/>
       `;
     case 'flower_sunflower':
       return `
-        <circle cx="360" cy="185" r="128" fill="${f('#FACC15')}"/>
-        <circle cx="360" cy="185" r="70" fill="${f('#92400E')}"/>
-        <rect x="348" y="313" width="24" height="145" rx="8" fill="${f('#16A34A')}"/>
-        <ellipse cx="420" cy="390" rx="52" ry="26" transform="rotate(-22 420 390)" fill="${f('#22C55E')}"/>
-        <ellipse cx="300" cy="405" rx="52" ry="26" transform="rotate(22 300 405)" fill="${f('#22C55E')}"/>
+        <rect x="346" y="294" width="28" height="162" rx="10" fill="${f('#16A34A')}"/>
+        <path d="M374 374 C432 344, 484 364, 464 404 C430 416, 392 400, 374 374 Z" fill="${f('#22C55E')}"/>
+        <path d="M346 392 C288 362, 236 382, 256 422 C290 434, 328 418, 346 392 Z" fill="${f('#22C55E')}"/>
+        <!-- 10 Individual Sunflower Petals around Center -->
+        <ellipse cx="360" cy="74" rx="28" ry="52" fill="${f('#FACC15')}"/>
+        <ellipse cx="360" cy="296" rx="28" ry="52" fill="${f('#FACC15')}"/>
+        <ellipse cx="248" cy="185" rx="52" ry="28" fill="${f('#FACC15')}"/>
+        <ellipse cx="472" cy="185" rx="52" ry="28" fill="${f('#FACC15')}"/>
+        <ellipse cx="282" cy="108" rx="44" ry="26" transform="rotate(42 282 108)" fill="${f('#FDE047')}"/>
+        <ellipse cx="438" cy="108" rx="44" ry="26" transform="rotate(-42 438 108)" fill="${f('#FDE047')}"/>
+        <ellipse cx="282" cy="262" rx="44" ry="26" transform="rotate(-42 282 262)" fill="${f('#FDE047')}"/>
+        <ellipse cx="438" cy="262" rx="44" ry="26" transform="rotate(42 438 262)" fill="${f('#FDE047')}"/>
+        <!-- Happy Brown Flower Center -->
+        <circle cx="360" cy="185" r="76" fill="${f('#92400E')}"/>
+        <circle cx="332" cy="174" r="10" fill="#111827"/>
+        <circle cx="388" cy="174" r="10" fill="#111827"/>
+        <path d="M336 206 Q360 226 384 206" fill="none" stroke="#FDE047"/>
       `;
     case 'flower_lotus':
       return `
-        <path d="M360 95 C412 165, 412 275, 360 335 C308 275, 308 165, 360 95 Z" fill="${f('#EC4899')}"/>
-        <path d="M335 330 C255 295, 215 195, 252 135 C298 175, 325 255, 335 330 Z" fill="${f('#F472B6')}"/>
-        <path d="M385 330 C465 295, 505 195, 468 135 C422 175, 395 255, 385 330 Z" fill="${f('#F472B6')}"/>
-        <ellipse cx="360" cy="368" rx="195" ry="42" fill="${f('#22C55E')}"/>
+        <ellipse cx="360" cy="368" rx="212" ry="44" fill="${f('#22C55E')}"/>
+        <path d="M324 334 C208 320, 168 232, 206 178 C264 204, 304 268, 324 334 Z" fill="${f('#F9A8D4')}"/>
+        <path d="M396 334 C512 320, 552 232, 514 178 C456 204, 416 268, 396 334 Z" fill="${f('#F9A8D4')}"/>
+        <path d="M338 332 C256 292, 224 192, 268 128 C314 172, 334 256, 338 332 Z" fill="${f('#F472B6')}"/>
+        <path d="M382 332 C464 292, 496 192, 452 128 C406 172, 386 256, 382 332 Z" fill="${f('#F472B6')}"/>
+        <path d="M360 88 C418 164, 418 278, 360 338 C302 278, 302 164, 360 88 Z" fill="${f('#EC4899')}"/>
       `;
     case 'flower_rose':
       return `
-        <circle cx="360" cy="195" r="108" fill="${f('#EF4444')}"/>
-        <path d="M360 195 m-18,0 a18,18 0 1,0 36,0 a34,34 0 1,0 -68,0 a52,52 0 1,0 104,0" fill="none"/>
-        <rect x="350" y="303" width="20" height="145" rx="6" fill="${f('#16A34A')}"/>
-        <ellipse cx="418" cy="378" rx="46" ry="22" fill="${f('#22C55E')}"/>
+        <rect x="348" y="294" width="24" height="162" rx="8" fill="${f('#16A34A')}"/>
+        <path d="M372 368 C432 338, 482 362, 458 402 C424 414, 388 396, 372 368 Z" fill="${f('#22C55E')}"/>
+        <path d="M348 392 C288 362, 238 386, 262 426 C296 438, 332 420, 348 392 Z" fill="${f('#22C55E')}"/>
+        <!-- Outer Scalloped Petals -->
+        <ellipse cx="300" cy="196" rx="74" ry="86" fill="${f('#EF4444')}"/>
+        <ellipse cx="420" cy="196" rx="74" ry="86" fill="${f('#EF4444')}"/>
+        <ellipse cx="360" cy="148" rx="82" ry="72" fill="${f('#F87171')}"/>
+        <circle cx="360" cy="204" r="88" fill="${f('#DC2626')}"/>
+        <path d="M360 202 C376 186, 396 202, 384 222 C366 244, 326 232, 326 196 C326 154, 384 146, 408 182" fill="none"/>
       `;
     case 'nature_tree':
       return `
-        <rect x="322" y="255" width="76" height="175" rx="14" fill="${f('#92400E')}"/>
-        <circle cx="360" cy="175" r="95" fill="${f('#22C55E')}"/>
-        <circle cx="272" cy="215" r="72" fill="${f('#16A34A')}"/>
-        <circle cx="448" cy="215" r="72" fill="${f('#16A34A')}"/>
-        <circle cx="150" cy="95" r="42" fill="${f('#FACC15')}"/>
+        <!-- Sun in Corner -->
+        <circle cx="144" cy="96" r="44" fill="${f('#FACC15')}"/>
+        <!-- Sturdy Trunk + Root Flare -->
+        <path d="M294 422 L322 252 L398 252 L426 422 Z" fill="${f('#92400E')}"/>
+        <circle cx="360" cy="316" r="26" fill="${f('#451A03')}"/>
+        <!-- Fluffy Scalloped Leafy Crown -->
+        <circle cx="268" cy="212" r="78" fill="${f('#16A34A')}"/>
+        <circle cx="452" cy="212" r="78" fill="${f('#16A34A')}"/>
+        <circle cx="360" cy="162" r="102" fill="${f('#22C55E')}"/>
+        <circle cx="308" cy="134" r="18" fill="${f('#EF4444')}"/>
+        <circle cx="424" cy="182" r="18" fill="${f('#EF4444')}"/>
+        <circle cx="256" cy="224" r="16" fill="${f('#F97316')}"/>
       `;
     case 'nature_rainbow':
       return `
-        <path d="M120 350 A240 220 0 0 1 600 350" fill="${f('#EF4444')}"/>
-        <path d="M170 350 A190 175 0 0 1 550 350" fill="${f('#FACC15')}"/>
-        <path d="M220 350 A140 130 0 0 1 500 350" fill="${f('#3B82F6')}"/>
-        <ellipse cx="145" cy="360" rx="85" ry="48" fill="${f('#E0F2FE')}"/>
-        <ellipse cx="575" cy="360" rx="85" ry="48" fill="${f('#E0F2FE')}"/>
+        <path d="M120 342 A240 218 0 0 1 600 342" fill="${f('#EF4444')}"/>
+        <path d="M164 342 A196 176 0 0 1 556 342" fill="${f('#F97316')}"/>
+        <path d="M208 342 A152 136 0 0 1 512 342" fill="${f('#FACC15')}"/>
+        <path d="M252 342 A108 98 0 0 1 468 342" fill="${f('#22C55E')}"/>
+        <path d="M294 342 A66 60 0 0 1 426 342" fill="${f('#3B82F6')}"/>
+        <!-- Fluffy Scalloped Clouds -->
+        <path d="M100 374 C76 374, 72 332, 108 326 C122 292, 184 294, 198 326 C228 328, 228 374, 196 374 Z" fill="${f('#E0F2FE')}"/>
+        <path d="M518 374 C486 374, 484 328, 514 326 C528 292, 592 292, 606 326 C640 330, 636 374, 608 374 Z" fill="${f('#E0F2FE')}"/>
       `;
     case 'nature_butterfly':
       return `
-        <path d="M342 230 C225 110, 120 155, 165 258 C188 308, 285 288, 342 268 Z" fill="${f('#F472B6')}"/>
-        <path d="M378 230 C495 110, 600 155, 555 258 C532 308, 435 288, 378 268 Z" fill="${f('#F472B6')}"/>
-        <path d="M342 272 C240 290, 185 395, 265 415 C315 425, 340 345, 342 272 Z" fill="${f('#FACC15')}"/>
-        <path d="M378 272 C480 290, 535 395, 455 415 C405 425, 380 345, 378 272 Z" fill="${f('#FACC15')}"/>
-        <ellipse cx="360" cy="265" rx="22" ry="96" fill="${f('#9333EA')}"/>
-        <circle cx="235" cy="212" r="28" fill="${f('#38BDF8')}"/>
-        <circle cx="485" cy="212" r="28" fill="${f('#38BDF8')}"/>
+        <!-- Antennae -->
+        <path d="M348 158 Q318 96 292 104" fill="none"/>
+        <path d="M372 158 Q402 96 428 104" fill="none"/>
+        <circle cx="292" cy="104" r="10" fill="${f('#A855F7')}"/>
+        <circle cx="428" cy="104" r="10" fill="${f('#A855F7')}"/>
+        <!-- Upper & Lower Symmetrical Wings -->
+        <path d="M342 214 C216 96, 108 156, 160 264 C188 318, 286 290, 342 268 Z" fill="${f('#EC4899')}"/>
+        <path d="M378 214 C504 96, 612 156, 560 264 C532 318, 434 290, 378 268 Z" fill="${f('#EC4899')}"/>
+        <path d="M342 272 C224 292, 178 404, 266 422 C318 430, 340 344, 342 272 Z" fill="${f('#FACC15')}"/>
+        <path d="M378 272 C496 292, 542 404, 454 422 C402 430, 380 344, 378 272 Z" fill="${f('#FACC15')}"/>
+        <!-- Decorative Wing Dots -->
+        <circle cx="232" cy="210" r="30" fill="${f('#38BDF8')}"/>
+        <circle cx="488" cy="210" r="30" fill="${f('#38BDF8')}"/>
+        <circle cx="268" cy="356" r="22" fill="${f('#A855F7')}"/>
+        <circle cx="452" cy="356" r="22" fill="${f('#A855F7')}"/>
+        <!-- Body + Cute Head -->
+        <ellipse cx="360" cy="284" rx="22" ry="96" fill="${f('#7C3AED')}"/>
+        <circle cx="360" cy="176" r="30" fill="${f('#A855F7')}"/>
+        <circle cx="350" cy="170" r="5" fill="#111827"/>
+        <circle cx="370" cy="170" r="5" fill="#111827"/>
       `;
     case 'vehicle_car':
       return `
-        <path d="M210 245 L268 158 L465 158 L522 245 Z" fill="${f('#FACC15')}"/>
-        <rect x="135" y="242" width="450" height="106" rx="32" fill="${f('#F97316')}"/>
-        <rect x="275" y="176" width="80" height="58" rx="8" fill="${f('#BAE6FD')}"/>
-        <rect x="372" y="176" width="82" height="58" rx="8" fill="${f('#BAE6FD')}"/>
-        <circle cx="238" cy="352" r="52" fill="${f('#334155')}"/>
-        <circle cx="238" cy="352" r="22" fill="${f('#CBD5E1')}"/>
-        <circle cx="482" cy="352" r="52" fill="${f('#334155')}"/>
-        <circle cx="482" cy="352" r="22" fill="${f('#CBD5E1')}"/>
+        <!-- School Bus Body -->
+        <path d="M138 148 C138 120, 166 106, 206 106 L510 106 C552 106, 584 148, 594 236 L594 348 L126 348 L126 236 Z" fill="${f('#FACC15')}"/>
+        <rect x="172" y="136" width="98" height="82" rx="14" fill="${f('#BAE6FD')}"/>
+        <rect x="292" y="136" width="98" height="82" rx="14" fill="${f('#BAE6FD')}"/>
+        <rect x="412" y="136" width="112" height="82" rx="14" fill="${f('#BAE6FD')}"/>
+        <rect x="126" y="252" width="468" height="28" fill="${f('#F97316')}"/>
+        <circle cx="578" cy="286" r="18" fill="${f('#EF4444')}"/>
+        <!-- Wheels -->
+        <circle cx="242" cy="356" r="54" fill="${f('#334155')}"/>
+        <circle cx="242" cy="356" r="24" fill="${f('#CBD5E1')}"/>
+        <circle cx="484" cy="356" r="54" fill="${f('#334155')}"/>
+        <circle cx="484" cy="356" r="24" fill="${f('#CBD5E1')}"/>
       `;
     case 'vehicle_boat':
       return `
-        <polygon points="350,82 350,275 510,275" fill="${f('#F97316')}"/>
-        <polygon points="334,115 334,275 215,275" fill="${f('#FACC15')}"/>
-        <polygon points="165,295 555,295 495,382 225,382" fill="${f('#3B82F6')}"/>
-        <path d="M100 412 Q230 385 360 412 T620 412" fill="none"/>
+        <rect x="336" y="66" width="16" height="238" rx="6" fill="${f('#92400E')}"/>
+        <polygon points="352,78 524,274 352,274" fill="${f('#F97316')}"/>
+        <polygon points="336,112 204,274 336,274" fill="${f('#FACC15')}"/>
+        <polygon points="154,296 566,296 502,386 218,386" fill="${f('#3B82F6')}"/>
+        <circle cx="300" cy="340" r="16" fill="#FFFFFF"/>
+        <circle cx="360" cy="340" r="16" fill="#FFFFFF"/>
+        <circle cx="420" cy="340" r="16" fill="#FFFFFF"/>
+        <path d="M98 416 Q230 388 360 416 T622 416" fill="none"/>
       `;
     case 'vehicle_rocket':
       return `
-        <path d="M360 64 C425 145, 425 290, 398 355 L322 355 C295 290, 295 145, 360 64 Z" fill="${f('#EF4444')}"/>
-        <polygon points="315,272 252,368 322,345" fill="${f('#3B82F6')}"/>
-        <polygon points="405,272 468,368 398,345" fill="${f('#3B82F6')}"/>
-        <circle cx="360" cy="195" r="38" fill="${f('#BAE6FD')}"/>
-        <polygon points="335,355 385,355 360,435" fill="${f('#FACC15')}"/>
+        <!-- Stars in Background -->
+        <polygon points="172,118 182,140 206,144 188,160 192,184 172,172 152,184 156,160 138,144 162,140" fill="${f('#FACC15')}"/>
+        <circle cx="566" cy="144" r="38" fill="${f('#A855F7')}"/>
+        <!-- Rocket Body + Nose + Fins + Exhaust -->
+        <polygon points="312,272 240,378 320,352" fill="${f('#3B82F6')}"/>
+        <polygon points="408,272 480,378 400,352" fill="${f('#3B82F6')}"/>
+        <path d="M360 58 C432 142, 434 292, 404 362 L316 362 C286 292, 288 142, 360 58 Z" fill="${f('#F8FAFC')}"/>
+        <path d="M360 58 C398 104, 412 146, 414 166 L306 166 C308 146, 322 104, 360 58 Z" fill="${f('#EF4444')}"/>
+        <circle cx="360" cy="242" r="42" fill="${f('#38BDF8')}"/>
+        <polygon points="332,362 388,362 360,444" fill="${f('#F97316')}"/>
       `;
     case 'shape_castle':
       return `
-        <rect x="210" y="205" width="300" height="210" rx="8" fill="${f('#FDE68A')}"/>
-        <rect x="150" y="160" width="76" height="255" fill="${f('#FDBA74')}"/>
-        <rect x="494" y="160" width="76" height="255" fill="${f('#FDBA74')}"/>
-        <polygon points="142,160 188,88 234,160" fill="${f('#EF4444')}"/>
-        <polygon points="486,160 532,88 578,160" fill="${f('#EF4444')}"/>
-        <polygon points="312,205 360,115 408,205" fill="${f('#9333EA')}"/>
-        <path d="M320 415 L320 330 A40 40 0 0 1 400 330 L400 415 Z" fill="${f('#92400E')}"/>
+        <rect x="208" y="200" width="304" height="222" rx="6" fill="${f('#FDE68A')}"/>
+        <rect x="138" y="156" width="84" height="266" fill="${f('#FDBA74')}"/>
+        <rect x="498" y="156" width="84" height="266" fill="${f('#FDBA74')}"/>
+        <polygon points="128,156 180,76 232,156" fill="${f('#EF4444')}"/>
+        <polygon points="488,156 540,76 592,156" fill="${f('#EF4444')}"/>
+        <polygon points="304,200 360,104 416,200" fill="${f('#9333EA')}"/>
+        <path d="M314 422 L314 328 A46 46 0 0 1 406 328 L406 422 Z" fill="${f('#92400E')}"/>
+        <rect x="164" y="220" width="32" height="48" rx="16" fill="${f('#BAE6FD')}"/>
+        <rect x="524" y="220" width="32" height="48" rx="16" fill="${f('#BAE6FD')}"/>
       `;
     case 'shape_mandala':
       return `
-        <circle cx="360" cy="250" r="185" fill="${f('#DBEAFE')}"/>
-        <circle cx="360" cy="250" r="128" fill="${f('#FDE68A')}"/>
-        <polygon points="360,72 405,195 535,195 430,275 468,398 360,322 252,398 290,275 185,195 315,195" fill="${f('#EC4899')}"/>
-        <circle cx="360" cy="250" r="46" fill="${f('#22C55E')}"/>
+        <circle cx="360" cy="250" r="190" fill="${f('#DBEAFE')}"/>
+        <circle cx="360" cy="250" r="144" fill="${f('#FDE68A')}"/>
+        <polygon points="360,64 408,192 544,192 434,274 474,404 360,324 246,404 286,274 176,192 312,192" fill="${f('#EC4899')}"/>
+        <circle cx="360" cy="250" r="64" fill="${f('#4ADE80')}"/>
+        <circle cx="360" cy="250" r="28" fill="${f('#F97316')}"/>
       `;
     case 'shape_robot':
       return `
-        <rect x="285" y="95" width="150" height="110" rx="20" fill="${f('#93C5FD')}"/>
-        <circle cx="328" cy="145" r="16" fill="${f('#FACC15')}"/>
-        <circle cx="392" cy="145" r="16" fill="${f('#FACC15')}"/>
-        <rect x="330" y="175" width="60" height="14" rx="6" fill="${f('#EF4444')}"/>
-        <rect x="255" y="218" width="210" height="145" rx="18" fill="${f('#60A5FA')}"/>
-        <rect x="295" y="248" width="130" height="65" rx="10" fill="${f('#4ADE80')}"/>
-        <rect x="285" y="363" width="48" height="72" fill="${f('#3B82F6')}"/>
-        <rect x="387" y="363" width="48" height="72" fill="${f('#3B82F6')}"/>
+        <line x1="360" y1="62" x2="360" y2="96"/>
+        <circle cx="360" cy="54" r="14" fill="${f('#EF4444')}"/>
+        <rect x="278" y="96" width="164" height="114" rx="22" fill="${f('#93C5FD')}"/>
+        <circle cx="324" cy="144" r="18" fill="${f('#FACC15')}"/>
+        <circle cx="396" cy="144" r="18" fill="${f('#FACC15')}"/>
+        <rect x="326" y="178" width="68" height="16" rx="8" fill="#FFFFFF"/>
+        <rect x="248" y="222" width="224" height="148" rx="20" fill="${f('#60A5FA')}"/>
+        <rect x="292" y="252" width="136" height="68" rx="12" fill="${f('#4ADE80')}"/>
+        <rect x="196" y="236" width="44" height="106" rx="16" fill="${f('#F97316')}"/>
+        <rect x="480" y="236" width="44" height="106" rx="16" fill="${f('#F97316')}"/>
+        <rect x="282" y="370" width="52" height="68" rx="10" fill="${f('#3B82F6')}"/>
+        <rect x="386" y="370" width="52" height="68" rx="10" fill="${f('#3B82F6')}"/>
       `;
     case 'alpha_a':
       return `
-        <polygon points="360,74 210,418 275,418 308,338 412,338 445,418 510,418" fill="${f('#EF4444')}"/>
-        <polygon points="360,175 326,282 394,282" fill="#FFFFFF"/>
+        <!-- Block Letter A + Companion Apple -->
+        <polygon points="274,82 126,414 196,414 226,336 322,336 352,414 422,414" fill="${f('#3B82F6')}"/>
+        <polygon points="274,178 240,282 308,282" fill="#FFFFFF"/>
+        <!-- Mini Apple beside A -->
+        <rect x="526" y="206" width="14" height="44" rx="5" fill="${f('#92400E')}"/>
+        <path d="M540 220 C574 198, 608 214, 586 242 C568 252, 548 242, 540 220 Z" fill="${f('#22C55E')}"/>
+        <path d="M532 246 C468 220, 424 274, 442 350 C456 410, 504 422, 532 406 C560 422, 608 410, 622 350 C640 274, 596 220, 532 246 Z" fill="${f('#EF4444')}"/>
       `;
     case 'alpha_b':
       return `
-        <path d="M235 82 L385 82 C448 82, 478 122, 478 165 C478 205, 448 232, 420 242 C465 252, 495 288, 495 335 C495 388, 452 418, 385 418 L235 418 Z" fill="${f('#3B82F6')}"/>
-        <rect x="295" y="130" width="108" height="82" rx="34" fill="#FFFFFF"/>
-        <rect x="295" y="272" width="122" height="92" rx="38" fill="#FFFFFF"/>
+        <!-- Block Letter B + Party Balloon -->
+        <path d="M168 84 L318 84 C382 84, 412 124, 412 168 C412 208, 382 234, 354 244 C398 254, 428 290, 428 336 C428 390, 386 416, 318 416 L168 416 Z" fill="${f('#22C55E')}"/>
+        <rect x="228" y="132" width="108" height="82" rx="34" fill="#FFFFFF"/>
+        <rect x="228" y="274" width="122" height="90" rx="38" fill="#FFFFFF"/>
+        <ellipse cx="546" cy="204" rx="68" ry="86" fill="${f('#EC4899')}"/>
+        <path d="M546 290 Q530 356 562 422" fill="none"/>
       `;
     case 'alpha_d':
       return `
-        <path d="M235 82 L375 82 C475 82, 520 155, 520 250 C520 345, 475 418, 375 418 L235 418 Z" fill="${f('#22C55E')}"/>
-        <path d="M300 140 L370 140 C432 140, 456 188, 456 250 C456 312, 432 360, 370 360 L300 360 Z" fill="#FFFFFF"/>
+        <!-- Block Letter D + Mini Cute Dino -->
+        <path d="M156 84 L292 84 C388 84, 428 158, 428 250 C428 342, 388 416, 292 416 L156 416 Z" fill="${f('#F97316')}"/>
+        <path d="M218 142 L286 142 C348 142, 368 188, 368 250 C368 312, 348 358, 286 358 L218 358 Z" fill="#FFFFFF"/>
+        <path d="M460 356 C480 392, 540 400, 560 374 L560 412 L592 412 L592 346 C618 332, 628 278, 594 252 C560 226, 514 252, 504 294 C490 332, 466 346, 460 356 Z" fill="${f('#4ADE80')}"/>
+        <circle cx="578" cy="284" r="10" fill="#111827"/>
       `;
     case 'num_1':
-      return `<polygon points="325,95 405,95 405,365 462,365 462,418 268,418 268,365 335,365 335,165 275,188 262,140" fill="${f('#F97316')}"/>`;
+      return `
+        <polygon points="244,104 322,104 322,364 378,364 378,416 190,416 190,364 254,364 254,174 196,196 184,148" fill="${f('#3B82F6')}"/>
+        <rect x="478" y="218" width="58" height="196" rx="14" fill="${f('#F97316')}"/>
+        <path d="M507 132 C536 168, 536 208, 507 214 C478 208, 478 168, 507 132 Z" fill="${f('#FACC15')}"/>
+      `;
     case 'num_2':
-      return `<path d="M245 162 C255 95, 325 78, 385 85 C445 92, 488 135, 482 195 C476 252, 405 302, 338 358 L485 358 L485 415 L235 415 L235 368 C312 295, 412 248, 415 190 C418 152, 388 135, 355 135 C322 135, 302 155, 295 182 Z" fill="${f('#9333EA')}"/>`;
+      return `
+        <path d="M188 166 C198 100, 266 84, 326 90 C386 96, 428 138, 422 198 C416 254, 346 304, 280 358 L426 358 L426 414 L180 414 L180 368 C256 296, 354 250, 356 194 C358 156, 330 140, 296 140 C264 140, 244 160, 238 186 Z" fill="${f('#9333EA')}"/>
+        <ellipse cx="530" cy="348" rx="76" ry="44" fill="${f('#F8FAFC')}"/>
+        <path d="M578 332 C594 268, 560 228, 584 202 C602 184, 628 200, 616 226" fill="none"/>
+      `;
     case 'num_5':
     default:
-      return `<path d="M262 85 L465 85 L465 145 L322 145 L312 215 C345 198, 405 202, 445 235 C488 272, 488 345, 442 388 C395 428, 305 426, 252 382 L288 332 C325 362, 378 364, 405 338 C425 318, 422 282, 392 268 C362 252, 318 260, 295 278 L248 258 Z" fill="${f('#EC4899')}"/>`;
+      return `
+        <path d="M196 92 L396 92 L396 150 L256 150 L246 218 C278 202, 338 206, 378 238 C420 274, 420 346, 374 388 C328 426, 238 424, 186 380 L222 332 C258 360, 312 362, 338 336 C358 318, 354 282, 324 268 C294 254, 252 260, 228 278 L182 258 Z" fill="${f('#EC4899')}"/>
+        <polygon points="528,154 550,204 604,210 564,248 574,302 528,274 482,302 492,248 452,210 506,204" fill="${f('#FACC15')}"/>
+      `;
   }
 }
 
 export function getColouringTemplateUri(templateKey: string): string {
   return wrapColourSvg(buildColouringTemplateSvgBody(templateKey, false), '#FFFFFF', '');
+}
+
+const THUMB_MEADOW_STRIP = `
+  <path d="M40 426 Q360 398 680 426 L680 470 L40 470 Z" fill="#DCFCE7" opacity="0.9"/>
+`;
+
+export function getColouringThumbUri(templateKey: string): string {
+  return wrapColourSvg(
+    buildColouringTemplateSvgBody(templateKey, true),
+    '#FFFFFF',
+    THUMB_MEADOW_STRIP,
+  );
 }
 
 const REFERENCE_SCENIC_BACKDROP = `

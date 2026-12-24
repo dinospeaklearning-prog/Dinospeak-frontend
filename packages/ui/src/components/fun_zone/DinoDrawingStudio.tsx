@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -18,11 +20,12 @@ import { invalidateFunZoneOverviewCache } from './DinoFunZoneLanding';
 import {
   getColouringReferenceUri,
   getColouringTemplateUri,
+  getColouringThumbUri,
   resolveDrawingTemplateKey,
 } from './FunZoneArtAssets';
 import {
-  DrawingEaselArtwork,
   FunZoneMascot,
+  TripodRainbowEaselArtwork,
   WoodenTitleBoard,
 } from './FunZoneShared';
 
@@ -161,8 +164,11 @@ export function DinoDrawingStudio({
   const [activeColor, setActiveColor] = useState('#22C55E');
   const [brushSize, setBrushSize] = useState<10 | 18 | 28>(18);
   const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingGallery, setSavingGallery] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<{
     kind: 'ok' | 'warn';
     text: string;
@@ -285,6 +291,7 @@ export function DinoDrawingStudio({
     historyRef.current = trimmed;
     historyIdxRef.current = trimmed.length - 1;
     setCanUndo(historyIdxRef.current > 0);
+    setCanRedo(false);
   }, []);
 
   const clearPaintCanvas = useCallback(
@@ -300,6 +307,7 @@ export function DinoDrawingStudio({
         historyRef.current = [initialSnap];
         historyIdxRef.current = 0;
         setCanUndo(false);
+        setCanRedo(false);
       } else {
         pushSnapshot();
       }
@@ -378,6 +386,7 @@ export function DinoDrawingStudio({
         historyRef.current = [initialSnap];
         historyIdxRef.current = 0;
         setCanUndo(false);
+        setCanRedo(false);
 
         const savedArt = artworks.find(
           (a) =>
@@ -396,6 +405,7 @@ export function DinoDrawingStudio({
             historyRef.current = [loadedSnap];
             historyIdxRef.current = 0;
             setCanUndo(false);
+            setCanRedo(false);
           };
           artImg.src = savedArt.canvas_data;
         }
@@ -622,6 +632,67 @@ export function DinoDrawingStudio({
     historyIdxRef.current -= 1;
     pCtx.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
     setCanUndo(historyIdxRef.current > 0);
+    setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
+  };
+
+  const handleRedo = () => {
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    const pCvs = paintCanvasRef.current;
+    const pCtx = pCvs?.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return;
+    historyIdxRef.current += 1;
+    pCtx.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
+    setCanUndo(historyIdxRef.current > 0);
+    setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
+  };
+
+  const handleSaveToGallery = async () => {
+    if (!activeTemplate || !sessionToken || savingGallery) return;
+    setSavingGallery(true);
+    setFeedbackBanner(null);
+    try {
+      const compositeData = buildCompositeDataUrl();
+      if (!compositeData) return;
+      const existingArt = artworks.find((a) => a.template_code === activeTemplate.code);
+      const res = await fetch(`${apiUrl}/student/fun-zone/drawing/artworks`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({
+          artwork_id: existingArt?.id ?? null,
+          title: activeTemplate.title,
+          mode: 'colouring',
+          template_code: activeTemplate.code,
+          canvas_data: compositeData,
+          thumbnail_url: compositeData,
+        }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        drawingCatalogCache.delete(cacheKey);
+        onCoinsChanged?.();
+        await loadCatalog();
+        setFeedbackBanner({
+          kind: 'ok',
+          text:
+            data.message ||
+            (isTamil ? 'உங்கள் ஓவியக் கூடத்தில் சேமிக்கப்பட்டது!' : 'Saved cleanly to My Art Gallery!'),
+        });
+      } else {
+        setFeedbackBanner({
+          kind: 'warn',
+          text: data?.detail || (isTamil ? 'சேமிக்க முடியவில்லை.' : 'Could not save artwork right now.'),
+        });
+      }
+    } finally {
+      setSavingGallery(false);
+    }
   };
 
   const evaluateDrawing = (): EvaluationMetrics => {
@@ -817,41 +888,35 @@ export function DinoDrawingStudio({
     }
   };
 
-  // ── REFERENCE IMAGE 1: DRAWING & COLOURING ROUND SELECTION PAGE ──────────────
+  // ── REFERENCE IMAGE: DRAWING & COLOURING ROUND SELECTION PAGE ──────────────
   if (viewMode === 'rounds') {
+    const pctNum = Math.round(progressFraction * 100);
     return (
       <View style={styles.container}>
-        {/* Single Top Title Strip directly under Main Navbar */}
-        <View style={styles.singleTitleStrip}>
-          {onBackToFunZone ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isTamil ? 'மகிழ் உலகம் செல்' : 'Back to Fun Zone'}
-              onPress={onBackToFunZone}
-              style={styles.stripBackArrow}
-            >
-              <Text style={styles.stripBackArrowTxt}>←</Text>
-            </Pressable>
-          ) : null}
-          <Text style={styles.singleTitleIcon}>🎨</Text>
-          <Text style={styles.singleTitleText} numberOfLines={1}>
-            {isTamil ? 'வரைதல் & வண்ணம்' : 'Drawing & Colouring'}
-          </Text>
-        </View>
-
-        {/* Jungle Artwork Banner (Central Wooden Easel Rainbow Board) */}
+        {/* Hero Banner Matching Reference Image (Painter Dino + Wood Board + Tripod Rainbow Easel) */}
         <View style={styles.bannerWrapper}>
           <View style={styles.forestBannerCard}>
             <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
             <View style={styles.bannerMascotsRow}>
-              <DrawingEaselArtwork
-                width={isCompact ? (isTightPhone ? 204 : 230) : 276}
-                height={isCompact ? (isTightPhone ? 108 : 122) : 146}
+              <FunZoneMascot
+                activity="painting"
+                size={isCompact ? (isTightPhone ? 68 : 78) : 102}
+              />
+              <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+                <WoodenTitleBoard
+                  title={`🎨 ${isTamil ? 'வரைதல் & வண்ணம்' : 'Drawing & Colouring'}`}
+                  subtitle={isTamil ? 'வரை • வண்ணம் • உருவாக்கு • கற்றுக்கொள்' : 'Draw • Colour • Create • Learn'}
+                  compact={isCompact}
+                />
+              </View>
+              <TripodRainbowEaselArtwork
+                width={isCompact ? (isTightPhone ? 66 : 74) : 96}
+                height={isCompact ? (isTightPhone ? 70 : 80) : 102}
               />
             </View>
           </View>
 
-          {/* Progress Bar overlapping bottom edge of banner cleanly */}
+          {/* Rounded Progress Pill with Count, Bar & Percentage */}
           <View style={styles.progressBarCapsule}>
             <View style={styles.starCircle}>
               <Text style={styles.starCircleEmoji}>⭐</Text>
@@ -863,10 +928,11 @@ export function DinoDrawingStudio({
               <View
                 style={[
                   styles.progressFill,
-                  { width: `${Math.round(progressFraction * 100)}%` },
+                  { width: `${pctNum}%` },
                 ]}
               />
             </View>
+            <Text style={styles.progressPctTxt}>{pctNum}%</Text>
           </View>
         </View>
 
@@ -897,84 +963,166 @@ export function DinoDrawingStudio({
             <ActivityIndicator size="large" color="#16A34A" />
           </View>
         ) : (
-          <View style={styles.roundList}>
-            {templates.map((item, idx) => {
-              const titleText = isTamil && item.title_ta ? item.title_ta : item.title;
-              const descText =
-                item.description?.trim() ||
-                (isTamil ? `${titleText} வண்ணம் தீட்டவும்.` : `Draw and colour a cute ${item.title.toLowerCase()}.`);
-              const theme = ROUND_CARD_THEMES[idx % ROUND_CARD_THEMES.length];
-              const tplKey = resolveDrawingTemplateKey(item);
-              const thumbUri = getColouringTemplateUri(tplKey);
+          <View style={styles.jungleListBackdrop}>
+            <View style={styles.roundList}>
+              {templates.map((item, idx) => {
+                const titleText = isTamil && item.title_ta ? item.title_ta : item.title;
+                const descText =
+                  item.description?.trim() ||
+                  (isTamil ? `${titleText} வண்ணம் தீட்டவும்.` : `Draw and colour a cute ${item.title.toLowerCase()}.`);
+                const theme = ROUND_CARD_THEMES[idx % ROUND_CARD_THEMES.length];
+                const tplKey = resolveDrawingTemplateKey(item);
+                const thumbUri = getColouringThumbUri(tplKey);
 
-              return (
+                return (
+                  <Pressable
+                    key={item.code}
+                    accessibilityRole="button"
+                    onPress={() => openRound(item)}
+                    style={({ pressed }) => [
+                      styles.roundCard,
+                      { backgroundColor: theme.bg, borderColor: theme.border },
+                      !item.unlocked && styles.roundCardLockedTint,
+                      pressed && styles.cardPressed,
+                    ]}
+                  >
+                    {/* Matching Coloured Cartoon Thumbnail on Left */}
+                    <View
+                      style={[
+                        styles.roundThumbBox,
+                        { borderColor: theme.border },
+                        isTightPhone && { width: 82, height: 68 },
+                      ]}
+                    >
+                      <Image
+                        source={{ uri: thumbUri }}
+                        style={styles.roundThumbImg}
+                        resizeMode="contain"
+                      />
+                    </View>
+
+                    {/* Middle: Round Badge + Full Wrapped Title + Description + Score Pill */}
+                    <View style={styles.roundMiddleCol}>
+                      <View style={[styles.roundBadgePill, { backgroundColor: theme.pill }]}>
+                        <Text style={styles.roundBadgePillTxt}>
+                          {isTamil ? `சுற்று ${item.round_number}` : `Round ${item.round_number}`}
+                        </Text>
+                      </View>
+                      <Text style={styles.roundTitleTxt}>
+                        {titleText}
+                      </Text>
+                      <Text style={styles.roundDescTxt}>
+                        {descText}
+                      </Text>
+                      <View style={styles.scoreGoldPill}>
+                        <Text style={styles.scoreGoldTxt}>
+                          ⭐ {item.best_score || 0} / 100
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Right Action Column: Completed+Redraw OR Orange Start OR Locked */}
+                    <View style={styles.roundRightAction}>
+                      {!item.unlocked ? (
+                        <View style={styles.lockedActionPill}>
+                          <Text style={styles.lockedActionTxt}>
+                            🔒 {isTamil ? 'பூட்டு' : 'Locked'}
+                          </Text>
+                        </View>
+                      ) : item.completed ? (
+                        <View style={styles.completedActionCol}>
+                          <View style={styles.completedGreenBadge}>
+                            <Text style={styles.completedGreenTxt}>✓ {isTamil ? 'முடிந்தது' : 'Completed'}</Text>
+                          </View>
+                          <View style={styles.redrawPurpleBtn}>
+                            <Text style={styles.redrawPurpleTxt}>
+                              ▶ {isTamil ? 'மீண்டும் வரை' : 'Redraw'}
+                            </Text>
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={styles.startOrangePill}>
+                          <Text style={styles.startActionTxt}>
+                            ▶ {isTamil ? 'தொடங்கு' : 'Start'}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Compact Gallery & Back Footer Links */}
+            <View style={styles.footerQuickRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setGalleryOpen(true)}
+                style={styles.galleryOpenBtn}
+              >
+                <Text style={styles.galleryOpenTxt}>
+                  🖼️ {isTamil ? 'என் ஓவியக் கூடம்' : 'My Art Gallery'} ({artworks.length})
+                </Text>
+              </Pressable>
+              {onBackToFunZone ? (
                 <Pressable
-                  key={item.code}
                   accessibilityRole="button"
-                  onPress={() => openRound(item)}
-                  style={({ pressed }) => [
-                    styles.roundCard,
-                    { backgroundColor: theme.bg, borderColor: theme.border },
-                    !item.unlocked && styles.roundCardLockedTint,
-                    pressed && styles.cardPressed,
-                  ]}
+                  onPress={onBackToFunZone}
+                  style={styles.backFunBtn}
                 >
-                  {/* Matching Crisp B&W Line-Art Thumbnail */}
-                  <View style={[styles.roundThumbBox, isTightPhone && { width: 78, height: 62 }]}>
-                    <Image
-                      source={{ uri: thumbUri }}
-                      style={styles.roundThumbImg}
-                      resizeMode="contain"
-                    />
-                  </View>
-
-                  {/* Middle: Round Badge + Title + Description + Score Pill */}
-                  <View style={styles.roundMiddleCol}>
-                    <View style={[styles.roundBadgePill, { backgroundColor: theme.pill }]}>
-                      <Text style={styles.roundBadgePillTxt} numberOfLines={1}>
-                        {isTamil ? `சுற்று ${item.round_number}` : `Round ${item.round_number}`}
-                      </Text>
-                    </View>
-                    <Text style={styles.roundTitleTxt} numberOfLines={1}>
-                      {titleText}
-                    </Text>
-                    <Text style={styles.roundDescTxt} numberOfLines={2}>
-                      {descText}
-                    </Text>
-                    <View style={styles.scoreGoldPill}>
-                      <Text style={styles.scoreGoldTxt} numberOfLines={1}>
-                        ⭐ {item.best_score || 0} / 100
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Right Action Pill: Green Start (or Purple Redraw if completed) vs Locked */}
-                  <View style={styles.roundRightAction}>
-                    {!item.unlocked ? (
-                      <View style={styles.lockedActionPill}>
-                        <Text style={styles.lockedActionTxt} numberOfLines={1}>
-                          🔒 {isTamil ? 'பூட்டு' : 'Locked'}
-                        </Text>
-                      </View>
-                    ) : item.completed ? (
-                      <View style={[styles.startActionPill, { backgroundColor: '#9333EA', borderColor: '#A855F7' }]}>
-                        <Text style={styles.startActionTxt} numberOfLines={1}>
-                          ▶ {isTamil ? 'பார்' : 'Redraw'}
-                        </Text>
-                      </View>
-                    ) : (
-                      <View style={styles.startActionPill}>
-                        <Text style={styles.startActionTxt} numberOfLines={1}>
-                          ▶ {isTamil ? 'தொடங்கு' : 'Start'}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
+                  <Text style={styles.backFunTxt}>
+                    ← {isTamil ? 'கேளிக்கை உலகம்' : 'Fun Zone'}
+                  </Text>
                 </Pressable>
-              );
-            })}
+              ) : null}
+            </View>
           </View>
         )}
+
+        {/* My Art Gallery Modal */}
+        <Modal
+          visible={galleryOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setGalleryOpen(false)}
+        >
+          <View style={styles.galleryBackdrop}>
+            <View style={styles.galleryCard}>
+              <View style={styles.galleryHdrRow}>
+                <Text style={styles.galleryTitle}>
+                  🖼️ {isTamil ? 'என் ஓவியக் கூடம்' : 'My Art Gallery'} ({artworks.length})
+                </Text>
+                <Pressable onPress={() => setGalleryOpen(false)} style={styles.galleryClosePill}>
+                  <Text style={styles.galleryCloseTxt}>✕</Text>
+                </Pressable>
+              </View>
+              {artworks.length === 0 ? (
+                <Text style={styles.galleryEmptyTxt}>
+                  {isTamil
+                    ? 'இன்னும் ஓவியங்கள் சேமிக்கப்படவில்லை. ஒரு சுற்று முடித்து சேமிக்கவும்!'
+                    : 'No saved artworks yet. Complete or save any colouring round to see it here!'}
+                </Text>
+              ) : (
+                <ScrollView style={{ maxHeight: 400 }} contentContainerStyle={styles.galleryGrid}>
+                  {artworks.map((art) => (
+                    <View key={art.id} style={styles.galleryItem}>
+                      {(art.thumbnail_url || art.canvas_data) ? (
+                        <Image
+                          source={{ uri: art.thumbnail_url || art.canvas_data || '' }}
+                          style={styles.galleryImg}
+                          resizeMode="contain"
+                        />
+                      ) : null}
+                      <Text style={styles.galleryItemTitle} numberOfLines={2}>
+                        {art.title}
+                      </Text>
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+            </View>
+          </View>
+        </Modal>
       </View>
     );
   }
@@ -1210,6 +1358,16 @@ export function DinoDrawingStudio({
 
           <Pressable
             accessibilityRole="button"
+            onPress={handleRedo}
+            disabled={!canRedo}
+            style={[styles.dockToolTile, !canRedo && styles.toolDisabled]}
+          >
+            <Text style={styles.dockToolIcon}>↪️</Text>
+            <Text style={styles.dockToolLbl}>{isTamil ? 'முன்' : 'Redo'}</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
             onPress={() => setConfirmReset(true)}
             style={styles.dockToolTile}
           >
@@ -1296,73 +1454,122 @@ export function DinoDrawingStudio({
         </View>
       </View>
 
-      {/* Large Centered Green "Done & Next" CTA Matching Reference Image 2 */}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => void handleFinishRound()}
-        disabled={saving}
-        style={({ pressed }) => [styles.doneNextBigBtn, pressed && { opacity: 0.9 }]}
+      {/* Primary Green "Done & Next" CTA + Save & Gallery Row */}
+      <View style={styles.activityFooterActions}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void handleFinishRound()}
+          disabled={saving}
+          style={({ pressed }) => [styles.doneNextBigBtn, pressed && { opacity: 0.9 }]}
+        >
+          {saving ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.doneNextBigTxt}>
+              ✓ {isTamil ? 'முடி & அடுத்தது' : 'Done & Next'}
+            </Text>
+          )}
+        </Pressable>
+
+        <View style={styles.activitySecondaryRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void handleSaveToGallery()}
+            disabled={savingGallery}
+            style={styles.saveArtworkBtn}
+          >
+            <Text style={styles.saveArtworkTxt}>
+              {savingGallery
+                ? isTamil
+                  ? 'சேமிக்கிறது...'
+                  : 'Saving...'
+                : `💾 ${isTamil ? 'ஓவியம் சேமி' : 'Save Artwork'}`}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setGalleryOpen(true)}
+            style={styles.galleryOpenBtn}
+          >
+            <Text style={styles.galleryOpenTxt}>
+              🖼️ {isTamil ? 'என் கூடம்' : 'My Art Gallery'} ({artworks.length})
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+
+      <Modal
+        visible={galleryOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setGalleryOpen(false)}
       >
-        {saving ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
-        ) : (
-          <Text style={styles.doneNextBigTxt}>
-            ✓ {isTamil ? 'முடி & அடுத்தது' : 'Done & Next'}
-          </Text>
-        )}
-      </Pressable>
+        <View style={styles.galleryBackdrop}>
+          <View style={styles.galleryCard}>
+            <View style={styles.galleryHdrRow}>
+              <Text style={styles.galleryTitle}>
+                🖼️ {isTamil ? 'என் ஓவியக் கூடம்' : 'My Art Gallery'} ({artworks.length})
+              </Text>
+              <Pressable onPress={() => setGalleryOpen(false)} style={styles.galleryClosePill}>
+                <Text style={styles.galleryCloseTxt}>✕</Text>
+              </Pressable>
+            </View>
+            {artworks.length === 0 ? (
+              <Text style={styles.galleryEmptyTxt}>
+                {isTamil
+                  ? 'இன்னும் ஓவியங்கள் சேமிக்கப்படவில்லை.'
+                  : 'No saved artworks yet. Tap Save Artwork or complete any round!'}
+              </Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 400 }} contentContainerStyle={styles.galleryGrid}>
+                {artworks.map((art) => (
+                  <View key={art.id} style={styles.galleryItem}>
+                    {(art.thumbnail_url || art.canvas_data) ? (
+                      <Image
+                        source={{ uri: art.thumbnail_url || art.canvas_data || '' }}
+                        style={styles.galleryImg}
+                        resizeMode="contain"
+                      />
+                    ) : null}
+                    <Text style={styles.galleryItemTitle} numberOfLines={2}>
+                      {art.title}
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // ── Round Selection Layout (Reference 1) ─────────────────────────────────
+  // ── Round Selection Layout (Reference Image Replica) ─────────────────────
   container: {
     width: '100%',
     maxWidth: 780,
     alignSelf: 'center',
-    gap: 12,
-    paddingBottom: 18,
-  },
-  singleTitleStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 2,
-    paddingVertical: 2,
-  },
-  stripBackArrow: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stripBackArrowTxt: { fontSize: 16, fontWeight: '900', color: '#14532D' },
-  singleTitleIcon: { fontSize: 19 },
-  singleTitleText: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: '#14532D',
+    gap: 10,
+    paddingBottom: Platform.OS === 'web' ? ('max(24px, env(safe-area-inset-bottom, 24px))' as any) : 24,
   },
   bannerWrapper: {
     width: '100%',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   forestBannerCard: {
     position: 'relative',
     width: '100%',
-    borderRadius: 20,
+    borderRadius: 22,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
+    borderWidth: 2,
+    borderColor: '#4ADE80',
     paddingHorizontal: 8,
     paddingTop: 10,
-    paddingBottom: 22,
+    paddingBottom: 24,
     backgroundColor: '#DCFCE7',
     justifyContent: 'center',
   },
@@ -1375,17 +1582,17 @@ const styles = StyleSheet.create({
   bannerMascotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
+    justifyContent: 'space-between',
     gap: 6,
     zIndex: 2,
   },
   progressBarCapsule: {
     width: '94%',
     marginTop: -18,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#FFFBEB',
     borderRadius: 999,
     borderWidth: 2,
-    borderColor: '#FDE047',
+    borderColor: '#FACC15',
     paddingHorizontal: 10,
     paddingVertical: 6,
     flexDirection: 'row',
@@ -1418,13 +1625,29 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 11,
     borderRadius: 999,
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#CBD5E1',
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
     borderRadius: 999,
     backgroundColor: '#22C55E',
+  },
+  progressPctTxt: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#14532D',
+    minWidth: 34,
+    textAlign: 'right',
+  },
+  jungleListBackdrop: {
+    width: '100%',
+    backgroundColor: '#4ADE80',
+    borderRadius: 24,
+    borderWidth: 2,
+    borderColor: '#16A34A',
+    padding: 8,
+    gap: 10,
   },
   loadingBox: { padding: 36, alignItems: 'center' },
   feedbackWarnCard: {
@@ -1461,11 +1684,11 @@ const styles = StyleSheet.create({
   roundCardLockedTint: { opacity: 0.94 },
   cardPressed: { opacity: 0.93, transform: [{ scale: 0.992 }] },
   roundThumbBox: {
-    width: 92,
-    height: 70,
-    borderRadius: 14,
+    width: 96,
+    height: 78,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
+    borderWidth: 2,
     borderColor: '#CBD5E1',
     padding: 4,
     alignItems: 'center',
@@ -1486,7 +1709,7 @@ const styles = StyleSheet.create({
     marginBottom: 1,
   },
   roundBadgePillTxt: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
-  roundTitleTxt: { fontSize: 15, fontWeight: '900', color: '#1E1B4B' },
+  roundTitleTxt: { fontSize: 15.5, fontWeight: '900', color: '#1E1B4B', lineHeight: 19 },
   roundDescTxt: { fontSize: 11.5, fontWeight: '600', color: '#334155', lineHeight: 15 },
   scoreGoldPill: {
     backgroundColor: '#FEF3C7',
@@ -1498,16 +1721,39 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   scoreGoldTxt: { fontSize: 11.5, fontWeight: '900', color: '#92400E' },
-  roundRightAction: { flexShrink: 0, justifyContent: 'center' },
-  startActionPill: {
-    backgroundColor: '#16A34A',
+  roundRightAction: { flexShrink: 0, justifyContent: 'center', alignItems: 'flex-end' },
+  completedActionCol: { alignItems: 'flex-end', gap: 5 },
+  completedGreenBadge: {
+    backgroundColor: '#DCFCE7',
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: '#22C55E',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    minWidth: 82,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  completedGreenTxt: { color: '#15803D', fontSize: 11, fontWeight: '900' },
+  redrawPurpleBtn: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#A855F7',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    minWidth: 88,
     alignItems: 'center',
+    elevation: 2,
+  },
+  redrawPurpleTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
+  startOrangePill: {
+    backgroundColor: '#F97316',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#FDBA74',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    minWidth: 88,
+    alignItems: 'center',
+    elevation: 2,
   },
   startActionTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   lockedActionPill: {
@@ -1521,6 +1767,89 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   lockedActionTxt: { color: '#334155', fontSize: 12, fontWeight: '800' },
+  footerQuickRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 10,
+    paddingTop: 2,
+  },
+  galleryOpenBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  galleryOpenTxt: { fontSize: 12.5, fontWeight: '900', color: '#14532D' },
+  backFunBtn: {
+    backgroundColor: '#ECFDF5',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#4ADE80',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  backFunTxt: { fontSize: 12.5, fontWeight: '900', color: '#15803D' },
+  galleryBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  galleryCard: {
+    width: '100%',
+    maxWidth: 520,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#4ADE80',
+    padding: 16,
+    gap: 12,
+  },
+  galleryHdrRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  galleryTitle: { fontSize: 17, fontWeight: '900', color: '#14532D' },
+  galleryClosePill: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  galleryCloseTxt: { fontSize: 14, fontWeight: '900', color: '#334155' },
+  galleryEmptyTxt: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#475569',
+    textAlign: 'center',
+    paddingVertical: 18,
+  },
+  galleryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    justifyContent: 'center',
+  },
+  galleryItem: {
+    width: 140,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    padding: 8,
+    alignItems: 'center',
+    gap: 4,
+  },
+  galleryImg: { width: 120, height: 82, backgroundColor: '#FFFFFF', borderRadius: 8 },
+  galleryItemTitle: { fontSize: 11.5, fontWeight: '800', color: '#1E293B', textAlign: 'center' },
 
   // ── Actual Drawing Page Layout (Reference 2) ─────────────────────────────
   activityRoot: {
@@ -1680,17 +2009,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 4,
   },
   dockToolTile: {
     flex: 1,
     minWidth: 0,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 13,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
     paddingVertical: 7,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -1701,8 +2030,8 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
   },
   toolDisabled: { opacity: 0.45 },
-  dockToolIcon: { fontSize: 18 },
-  dockToolLbl: { fontSize: 11.5, fontWeight: '800', color: '#334155' },
+  dockToolIcon: { fontSize: 16 },
+  dockToolLbl: { fontSize: 10.5, fontWeight: '800', color: '#334155', textAlign: 'center' },
   dockToolLblActive: { color: '#581C87', fontWeight: '900' },
 
   brushSizeStrip: {
@@ -1778,6 +2107,27 @@ const styles = StyleSheet.create({
   },
   confirmNoTxt: { color: '#334155', fontWeight: '800', fontSize: 12 },
 
+  activityFooterActions: {
+    width: '100%',
+    gap: 8,
+    alignItems: 'center',
+    paddingBottom: Platform.OS === 'web' ? ('max(24px, env(safe-area-inset-bottom, 24px))' as any) : 24,
+  },
+  activitySecondaryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  saveArtworkBtn: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#60A5FA',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  saveArtworkTxt: { fontSize: 12.5, fontWeight: '900', color: '#1D4ED8' },
   doneNextBigBtn: {
     alignSelf: 'center',
     width: '88%',

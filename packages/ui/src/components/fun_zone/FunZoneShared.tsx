@@ -185,8 +185,33 @@ const DINO_BERET_THUMBSUP_URI = svgToDataUri(`
 </svg>
 `);
 
+const TRIPOD_RAINBOW_EASEL_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="170" viewBox="0 0 160 170">
+  <!-- Standing wooden easel legs -->
+  <line x1="80" y1="8" x2="36" y2="162" stroke="#78350F" stroke-width="10" stroke-linecap="round"/>
+  <line x1="80" y1="8" x2="124" y2="162" stroke="#78350F" stroke-width="10" stroke-linecap="round"/>
+  <line x1="80" y1="12" x2="80" y2="156" stroke="#92400E" stroke-width="9" stroke-linecap="round"/>
+  <!-- Bottom ledge tray -->
+  <rect x="20" y="114" width="120" height="12" rx="5" fill="#B45309" stroke="#451A03" stroke-width="2.5"/>
+  <!-- Framed crisp white canvas -->
+  <rect x="26" y="24" width="108" height="90" rx="8" fill="#FFFFFF" stroke="#92400E" stroke-width="4.5"/>
+  <!-- Rainbow + Clouds matching reference easel -->
+  <path d="M40 86 A40 40 0 0 1 120 86" fill="none" stroke="#EF4444" stroke-width="7"/>
+  <path d="M47 86 A33 33 0 0 1 113 86" fill="none" stroke="#F97316" stroke-width="7"/>
+  <path d="M54 86 A26 26 0 0 1 106 86" fill="none" stroke="#FACC15" stroke-width="7"/>
+  <path d="M61 86 A19 19 0 0 1 99 86" fill="none" stroke="#22C55E" stroke-width="7"/>
+  <path d="M68 86 A12 12 0 0 1 92 86" fill="none" stroke="#3B82F6" stroke-width="7"/>
+  <ellipse cx="46" cy="90" rx="15" ry="10" fill="#E0F2FE" stroke="#60A5FA" stroke-width="2"/>
+  <ellipse cx="114" cy="90" rx="15" ry="10" fill="#E0F2FE" stroke="#60A5FA" stroke-width="2"/>
+</svg>
+`);
+
 export function DrawingEaselArtwork({ width = 152, height = 84 }: { width?: number; height?: number }) {
   return <Image source={{ uri: DRAWING_EASEL_BOARD_URI }} style={{ width, height }} resizeMode="contain" />;
+}
+
+export function TripodRainbowEaselArtwork({ width = 94, height = 98 }: { width?: number; height?: number }) {
+  return <Image source={{ uri: TRIPOD_RAINBOW_EASEL_URI }} style={{ width, height }} resizeMode="contain" />;
 }
 
 export function DinoBeretMascot({ size = 86 }: { size?: number }) {
