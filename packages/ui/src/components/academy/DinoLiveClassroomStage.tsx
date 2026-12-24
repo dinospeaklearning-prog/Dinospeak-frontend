@@ -259,11 +259,16 @@ export function DinoLiveClassroomStage({
   const [hasDecodedVideoFrames, setHasDecodedVideoFrames] = useState(false);
   const [hasRemoteAudioTrack, setHasRemoteAudioTrack] = useState(false);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [teacherAudioBlocked, setTeacherAudioBlocked] = useState(false);
 
   // Student-specific states (never camera/screen share)
   const [handRaised, setHandRaised] = useState(false);
   const [studentMicPermitted, setStudentMicPermitted] = useState(false);
   const [studentMicOn, setStudentMicOn] = useState(false);
+  const [studentTxStatus, setStudentTxStatus] = useState<'idle' | 'connecting' | 'transmitting' | 'failed'>('idle');
+  const [studentAudioStatsByPeer, setStudentAudioStatsByPeer] = useState<
+    Record<string, { bytesReceived: number; receiving: boolean }>
+  >({});
 
   const peersRef = useRef<Map<string, PeerMediaEntry>>(new Map());
   const localCamStreamRef = useRef<MediaStream | null>(null);
@@ -272,6 +277,18 @@ export function DinoLiveClassroomStage({
   const remoteVideoStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioStreamRef = useRef<MediaStream | null>(null);
   const studentMicStreamRef = useRef<MediaStream | null>(null);
+  const studentMicOnRef = useRef(false);
+  const studentMicPermittedRef = useRef(false);
+  const teacherPeerIdRef = useRef('');
+  const micTogglingRef = useRef(false);
+  const lastAudioBytesSentRef = useRef(0);
+  const zeroBytesTicksRef = useRef(0);
+  const autoRenegSentRef = useRef(false);
+  const prevTeacherRxBytesRef = useRef<Record<string, number>>({});
+  const teacherRemoteAudioMapRef = useRef<
+    Map<string, { el: HTMLAudioElement; stream: MediaStream }>
+  >(new Map());
+  const teacherAudioHostRef = useRef<HTMLDivElement | null>(null);
   const remoteAudioElsRef = useRef<HTMLAudioElement[]>([]);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioStudentElRef = useRef<HTMLAudioElement | null>(null);
@@ -391,11 +408,22 @@ export function DinoLiveClassroomStage({
       try {
         el.pause();
         el.srcObject = null;
+        el.remove?.();
       } catch {
         // ignore
       }
     });
     remoteAudioElsRef.current = [];
+    teacherRemoteAudioMapRef.current.forEach(({ el }) => {
+      try {
+        el.pause();
+        el.srcObject = null;
+        el.remove?.();
+      } catch {
+        // ignore
+      }
+    });
+    teacherRemoteAudioMapRef.current.clear();
 
     if (videoElRef.current) {
       try {
@@ -412,11 +440,15 @@ export function DinoLiveClassroomStage({
         // ignore
       }
     }
+    studentMicOnRef.current = false;
+    studentMicPermittedRef.current = false;
     setCameraOn(false);
     setMicOn(false);
     setScreenOn(false);
     setScreenInfoLabel('');
     setStudentMicOn(false);
+    setStudentTxStatus('idle');
+    setTeacherAudioBlocked(false);
     setHasRemoteVideoTrack(false);
     setHasDecodedVideoFrames(false);
     setHasRemoteAudioTrack(false);
@@ -445,13 +477,66 @@ export function DinoLiveClassroomStage({
     if (phase === 'ended' && role === 'student') {
       autoReturnTimerRef.current = setTimeout(() => {
         onExitClassroom(true);
-      }, 6500);
+      }, 4500);
       return () => {
         if (autoReturnTimerRef.current) clearTimeout(autoReturnTimerRef.current);
       };
     }
     return undefined;
   }, [phase, role, onExitClassroom]);
+
+  // Helper to attach/play a remote student audio track reliably inside a real mounted DOM host
+  const attachTeacherRemoteStudentAudio = useCallback((studentPeerId: string, track: MediaStreamTrack) => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const prev = teacherRemoteAudioMapRef.current.get(studentPeerId);
+    if (prev) {
+      try {
+        prev.el.pause();
+        prev.el.srcObject = null;
+        prev.el.remove?.();
+      } catch {
+        // ignore
+      }
+      teacherRemoteAudioMapRef.current.delete(studentPeerId);
+    }
+
+    const stStream = new MediaStream([track]);
+    const audio = document.createElement('audio');
+    audio.srcObject = stStream;
+    audio.autoplay = true;
+    audio.muted = false;
+    audio.volume = 1.0;
+    audio.setAttribute('playsinline', 'true');
+    audio.setAttribute('data-student-peer', studentPeerId);
+    if (teacherAudioHostRef.current) {
+      teacherAudioHostRef.current.appendChild(audio);
+    }
+    teacherRemoteAudioMapRef.current.set(studentPeerId, { el: audio, stream: stStream });
+    remoteAudioElsRef.current.push(audio);
+
+    const tryPlay = () => {
+      audio.muted = false;
+      audio.volume = 1.0;
+      void audio.play().catch(() => {
+        setTeacherAudioBlocked(true);
+      });
+    };
+    tryPlay();
+    track.onunmute = tryPlay;
+  }, []);
+
+  const unlockAllTeacherRemoteAudio = useCallback(() => {
+    setTeacherAudioBlocked(false);
+    teacherRemoteAudioMapRef.current.forEach(({ el }) => {
+      try {
+        el.muted = false;
+        el.volume = 1.0;
+        void el.play().catch(() => setTeacherAudioBlocked(true));
+      } catch {
+        // ignore
+      }
+    });
+  }, []);
 
   const sendSignal = useCallback(
     async (
@@ -553,12 +638,7 @@ export function DinoLiveClassroomStage({
       };
       pc.ontrack = (ev) => {
         if (ev.track.kind !== 'audio') return;
-        const stStream = new MediaStream([ev.track]);
-        const audio = document.createElement('audio');
-        audio.srcObject = stStream;
-        audio.autoplay = true;
-        remoteAudioElsRef.current.push(audio);
-        void audio.play().catch(() => {});
+        attachTeacherRemoteStudentAudio(studentPeerId, ev.track);
       };
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') setRtcState('connected');
@@ -574,7 +654,39 @@ export function DinoLiveClassroomStage({
         setRtcState('reconnecting');
       }
     },
-    [role, sendSignal]
+    [attachTeacherRemoteStudentAudio, role, sendSignal]
+  );
+
+  // Seamless in-place SDP renegotiation on an existing connected peer (zero camera/screen blink)
+  const renegotiateWithStudent = useCallback(
+    async (studentPeerId: string) => {
+      if (role !== 'teacher' || Platform.OS !== 'web') return;
+      const entry = peersRef.current.get(studentPeerId);
+      if (
+        !entry ||
+        entry.pc.signalingState !== 'stable' ||
+        entry.pc.connectionState === 'failed' ||
+        entry.pc.connectionState === 'closed'
+      ) {
+        await createOfferToStudent(studentPeerId);
+        return;
+      }
+      try {
+        const audioTr = entry.pc
+          .getTransceivers()
+          .find((tr) => tr.receiver?.track?.kind === 'audio' || tr.sender?.track?.kind === 'audio');
+        if (audioTr) {
+          audioTr.direction = 'sendrecv';
+          entry.audioSender = audioTr.sender;
+        }
+        const offer = await entry.pc.createOffer();
+        await entry.pc.setLocalDescription(offer);
+        await sendSignal(studentPeerId, 'webrtc_offer', { type: offer.type, sdp: offer.sdp });
+      } catch {
+        await createOfferToStudent(studentPeerId);
+      }
+    },
+    [createOfferToStudent, role, sendSignal]
   );
 
   // Sync student video element cleanly whenever decoded video frames or session camera/screen flag changes
@@ -604,27 +716,35 @@ export function DinoLiveClassroomStage({
       }
       if (sig.signal_type === 'mic_permission') {
         const allowed = Boolean(sig.payload?.allowed);
+        studentMicPermittedRef.current = allowed;
         setStudentMicPermitted(allowed);
-        if (!allowed && studentMicStreamRef.current) {
-          studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
-          studentMicStreamRef.current = null;
+        if (!allowed) {
+          if (studentMicStreamRef.current) {
+            studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
+            studentMicStreamRef.current = null;
+          }
           peersRef.current.forEach((entry) => {
             if (entry.audioSender) void entry.audioSender.replaceTrack(null).catch(() => {});
           });
+          studentMicOnRef.current = false;
           setStudentMicOn(false);
+          setStudentTxStatus('idle');
         }
         return;
       }
       if (sig.signal_type === 'mute_all') {
+        studentMicPermittedRef.current = false;
         setStudentMicPermitted(false);
         if (studentMicStreamRef.current) {
           studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
           studentMicStreamRef.current = null;
-          peersRef.current.forEach((entry) => {
-            if (entry.audioSender) void entry.audioSender.replaceTrack(null).catch(() => {});
-          });
         }
+        peersRef.current.forEach((entry) => {
+          if (entry.audioSender) void entry.audioSender.replaceTrack(null).catch(() => {});
+        });
+        studentMicOnRef.current = false;
         setStudentMicOn(false);
+        setStudentTxStatus('idle');
         return;
       }
       if (sig.signal_type === 'hand_ack') {
@@ -634,11 +754,16 @@ export function DinoLiveClassroomStage({
       if (Platform.OS !== 'web') return;
 
       if (sig.signal_type === 'webrtc_need_offer' && role === 'teacher') {
-        await createOfferToStudent(sig.from_peer_id);
+        if (sig.payload?.reason === 'student_mic_renegotiate') {
+          await renegotiateWithStudent(sig.from_peer_id);
+        } else {
+          await createOfferToStudent(sig.from_peer_id);
+        }
         return;
       }
 
       if (sig.signal_type === 'webrtc_offer' && role === 'student') {
+        teacherPeerIdRef.current = sig.from_peer_id;
         let entry = peersRef.current.get(sig.from_peer_id);
         if (!entry) {
           const pc = new RTCPeerConnection(RTC_CONFIG);
@@ -715,16 +840,23 @@ export function DinoLiveClassroomStage({
         try {
           setRtcState('connecting');
           await pc.setRemoteDescription(new RTCSessionDescription(sig.payload as unknown as RTCSessionDescriptionInit));
-          // Attach any existing student mic sender ref cleanly
+          // Force audio transceiver to sendrecv BEFORE creating answer so browser does NOT lock to recvonly!
           const audioTr = pc
             .getTransceivers()
             .find((tr) => tr.receiver?.track?.kind === 'audio' || tr.sender?.track?.kind === 'audio');
-          entry.audioSender = audioTr?.sender || entry.audioSender;
+          if (audioTr) {
+            try {
+              audioTr.direction = 'sendrecv';
+            } catch {
+              // ignore unsupported direction change
+            }
+            entry.audioSender = audioTr.sender;
+          }
 
-          if (studentMicOn && studentMicStreamRef.current) {
-            const mTrack = studentMicStreamRef.current.getAudioTracks()[0];
+          if (studentMicOnRef.current && studentMicPermittedRef.current && studentMicStreamRef.current) {
+            const mTrack = studentMicStreamRef.current.getAudioTracks().find((tr) => tr.readyState === 'live');
             if (mTrack && entry.audioSender) {
-              void entry.audioSender.replaceTrack(mTrack).catch(() => {});
+              await entry.audioSender.replaceTrack(mTrack).catch(() => {});
             }
           }
 
@@ -770,8 +902,87 @@ export function DinoLiveClassroomStage({
         }
       }
     },
-    [createOfferToStudent, role, sendSignal, stopAllMediaAndPeers, studentMicOn, t]
+    [createOfferToStudent, renegotiateWithStudent, role, sendSignal, stopAllMediaAndPeers, t]
   );
+
+  // Real WebRTC audio transmission & reception verification via RTCPeerConnection.getStats()
+  useEffect(() => {
+    if (phase !== 'live' || Platform.OS !== 'web') return;
+    const statsTimer = setInterval(async () => {
+      if (role === 'student') {
+        if (!studentMicOnRef.current || !studentMicStreamRef.current) {
+          lastAudioBytesSentRef.current = 0;
+          zeroBytesTicksRef.current = 0;
+          autoRenegSentRef.current = false;
+          setStudentTxStatus('idle');
+          return;
+        }
+        const liveTrack = studentMicStreamRef.current.getAudioTracks().find((tr) => tr.readyState === 'live');
+        if (!liveTrack) {
+          studentMicOnRef.current = false;
+          setStudentMicOn(false);
+          setStudentTxStatus('failed');
+          setStatusError(t('Microphone track stopped unexpectedly. Tap Speak to reconnect.', 'மைக்ரோஃபோன் துண்டிக்கப்பட்டது. மீண்டும் முயற்சிக்கவும்.'));
+          return;
+        }
+        let maxBytesSent = 0;
+        let hasActiveSender = false;
+        for (const [, entry] of peersRef.current) {
+          if (entry.pc.connectionState === 'connected' || entry.pc.connectionState === 'connecting') {
+            hasActiveSender = true;
+          }
+          try {
+            const report = await entry.pc.getStats();
+            report.forEach((stat: any) => {
+              if (stat.type === 'outbound-rtp' && (stat.kind === 'audio' || stat.mediaType === 'audio')) {
+                maxBytesSent = Math.max(maxBytesSent, Number(stat.bytesSent || 0));
+              }
+            });
+          } catch {
+            // ignore transient stats error
+          }
+        }
+        if (maxBytesSent > lastAudioBytesSentRef.current || maxBytesSent > 0) {
+          lastAudioBytesSentRef.current = maxBytesSent;
+          zeroBytesTicksRef.current = 0;
+          setStudentTxStatus('transmitting');
+        } else {
+          zeroBytesTicksRef.current += 1;
+          if (zeroBytesTicksRef.current >= 2 && hasActiveSender && !autoRenegSentRef.current) {
+            autoRenegSentRef.current = true;
+            const tPeer = teacherPeerIdRef.current || sessionInfo?.teacher_peer_id;
+            if (tPeer) {
+              void sendSignal(tPeer, 'webrtc_need_offer', { reason: 'student_mic_renegotiate' });
+            }
+          }
+          setStudentTxStatus(zeroBytesTicksRef.current >= 4 ? 'failed' : 'connecting');
+        }
+      } else if (role === 'teacher') {
+        const nextMap: Record<string, { bytesReceived: number; receiving: boolean }> = {};
+        for (const [peerId, entry] of peersRef.current) {
+          try {
+            const report = await entry.pc.getStats();
+            let rxBytes = 0;
+            report.forEach((stat: any) => {
+              if (stat.type === 'inbound-rtp' && (stat.kind === 'audio' || stat.mediaType === 'audio')) {
+                rxBytes = Math.max(rxBytes, Number(stat.bytesReceived || 0));
+              }
+            });
+            const prevBytes = prevTeacherRxBytesRef.current[peerId] || 0;
+            prevTeacherRxBytesRef.current[peerId] = rxBytes;
+            nextMap[peerId] = {
+              bytesReceived: rxBytes,
+              receiving: rxBytes > prevBytes && rxBytes > 0,
+            };
+          } catch {
+            // ignore
+          }
+        }
+        setStudentAudioStatsByPeer(nextMap);
+      }
+    }, 2000);
+    return () => clearInterval(statsTimer);
+  }, [phase, role, sendSignal, sessionInfo?.teacher_peer_id, t]);
 
   const applySyncPayload = useCallback(
     async (data: LiveSyncPayload) => {
@@ -815,12 +1026,23 @@ export function DinoLiveClassroomStage({
       }
 
       if (role === 'student') {
+        if (data.session?.teacher_peer_id) {
+          teacherPeerIdRef.current = data.session.teacher_peer_id;
+        }
+        studentMicPermittedRef.current = data.self_mic_permitted;
         setStudentMicPermitted(data.self_mic_permitted);
         setHandRaised(data.self_hand_raised);
-        if (!data.self_mic_permitted && studentMicStreamRef.current) {
-          studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
-          studentMicStreamRef.current = null;
+        if (!data.self_mic_permitted && (studentMicStreamRef.current || studentMicOnRef.current)) {
+          if (studentMicStreamRef.current) {
+            studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
+            studentMicStreamRef.current = null;
+          }
+          peersRef.current.forEach((entry) => {
+            if (entry.audioSender) void entry.audioSender.replaceTrack(null).catch(() => {});
+          });
+          studentMicOnRef.current = false;
           setStudentMicOn(false);
+          setStudentTxStatus('idle');
         }
         if (data.self_removed) {
           stopAllMediaAndPeers();
@@ -847,6 +1069,17 @@ export function DinoLiveClassroomStage({
               // ignore
             }
             peersRef.current.delete(pid);
+            const aRec = teacherRemoteAudioMapRef.current.get(pid);
+            if (aRec) {
+              try {
+                aRec.el.pause();
+                aRec.el.srcObject = null;
+                aRec.el.remove?.();
+              } catch {
+                // ignore
+              }
+              teacherRemoteAudioMapRef.current.delete(pid);
+            }
           }
         });
         for (const p of data.participants) {
@@ -1270,36 +1503,135 @@ export function DinoLiveClassroomStage({
   );
 
   async function handleStudentToggleMic() {
-    if (role !== 'student' || !studentMicPermitted || Platform.OS !== 'web') return;
+    if (role !== 'student' || !studentMicPermittedRef.current || Platform.OS !== 'web' || micTogglingRef.current) return;
+    micTogglingRef.current = true;
     setStatusError(null);
-    if (studentMicOn && studentMicStreamRef.current) {
-      studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
-      studentMicStreamRef.current = null;
-      peersRef.current.forEach((entry) => {
-        if (entry.audioSender) {
-          void entry.audioSender.replaceTrack(null).catch(() => {});
-        }
-      });
-      setStudentMicOn(false);
-      return;
-    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      if (studentMicOnRef.current) {
+        if (studentMicStreamRef.current) {
+          studentMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
+          studentMicStreamRef.current = null;
+        }
+        for (const [, entry] of peersRef.current) {
+          if (entry.audioSender) {
+            await entry.audioSender.replaceTrack(null).catch(() => {});
+          }
+        }
+        studentMicOnRef.current = false;
+        setStudentMicOn(false);
+        setStudentTxStatus('idle');
+        lastAudioBytesSentRef.current = 0;
+        zeroBytesTicksRef.current = 0;
+        autoRenegSentRef.current = false;
+        return;
+      }
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setStatusError(t('Microphone capture requires HTTPS and browser permission.', 'மைக்ரோஃபோன் வசதிக்கு HTTPS மற்றும் உலாவி அனுமதி தேவை.'));
+        return;
+      }
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+          video: false,
+        });
+      } catch (constraintErr) {
+        const errName = (constraintErr as { name?: string })?.name || '';
+        if (errName === 'OverconstrainedError' || errName === 'ConstraintNotSatisfiedError') {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        } else {
+          throw constraintErr;
+        }
+      }
+
+      const track = stream.getAudioTracks()[0] || null;
+      if (!track || track.readyState !== 'live') {
+        stream.getTracks().forEach((tr) => tr.stop());
+        setStatusError(t('Microphone failed to start capturing audio. Please check your mic and try again.', 'மைக்ரோஃபோன் ஒலிப் பதிவு தொடங்கவில்லை. மீண்டும் முயலவும்.'));
+        return;
+      }
+
+      track.enabled = true;
+      track.onended = () => {
+        if (studentMicStreamRef.current === stream) {
+          studentMicStreamRef.current = null;
+          studentMicOnRef.current = false;
+          setStudentMicOn(false);
+          setStudentTxStatus('idle');
+          peersRef.current.forEach((entry) => {
+            if (entry.audioSender) void entry.audioSender.replaceTrack(null).catch(() => {});
+          });
+        }
+      };
+
       studentMicStreamRef.current = stream;
-      const track = stream.getAudioTracks()[0];
-      peersRef.current.forEach((entry) => {
+      studentMicOnRef.current = true;
+      lastAudioBytesSentRef.current = 0;
+      zeroBytesTicksRef.current = 0;
+      autoRenegSentRef.current = false;
+
+      let attachedCount = 0;
+      let needsRenegotiate = false;
+      for (const [, entry] of peersRef.current) {
         const audioTr = entry.pc
           .getTransceivers()
           .find((tr) => tr.receiver?.track?.kind === 'audio' || tr.sender?.track?.kind === 'audio');
         const sender = entry.audioSender || audioTr?.sender || null;
-        if (sender && track) {
-          entry.audioSender = sender;
-          void sender.replaceTrack(track).catch(() => {});
+        if (audioTr) {
+          try {
+            audioTr.direction = 'sendrecv';
+          } catch {
+            // ignore
+          }
         }
-      });
-      setStudentMicOn(true);
-    } catch {
-      setStatusError(t('Microphone access denied on your device.', 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது.'));
+        if (sender) {
+          entry.audioSender = sender;
+          await sender.replaceTrack(track);
+          attachedCount += 1;
+          if (!audioTr || (audioTr.currentDirection !== 'sendrecv' && audioTr.currentDirection !== 'sendonly')) {
+            needsRenegotiate = true;
+          }
+        }
+      }
+
+      if (attachedCount === 0) {
+        // Teacher peer not connected yet — request an immediate offer so student mic binds when connected
+        const tPeer = teacherPeerIdRef.current || sessionInfo?.teacher_peer_id;
+        if (tPeer) {
+          void sendSignal(tPeer, 'webrtc_need_offer', { reason: 'student_mic_renegotiate' });
+        }
+        setStudentTxStatus('connecting');
+        setStudentMicOn(true);
+      } else {
+        setStudentMicOn(true);
+        setStudentTxStatus('connecting');
+        if (needsRenegotiate) {
+          const tPeer = teacherPeerIdRef.current || sessionInfo?.teacher_peer_id;
+          if (tPeer) {
+            void sendSignal(tPeer, 'webrtc_need_offer', { reason: 'student_mic_renegotiate' });
+          }
+        }
+      }
+    } catch (err) {
+      studentMicOnRef.current = false;
+      setStudentMicOn(false);
+      setStudentTxStatus('failed');
+      const errName = (err as { name?: string })?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setStatusError(t('Microphone access denied on your device. Allow mic permission in browser settings.', 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. உலாவியில் அனுமதி அளிக்கவும்.'));
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+        setStatusError(t('Microphone is busy in another app. Close other apps and try again.', 'மைக்ரோஃபோன் வேறு செயலியில் பயன்பாட்டில் உள்ளது.'));
+      } else {
+        setStatusError(t('No working microphone found on this device.', 'இந்தச் சாதனத்தில் மைக்ரோஃபோன் கிடைக்கவில்லை.'));
+      }
+    } finally {
+      micTogglingRef.current = false;
     }
   }
 
@@ -1436,6 +1768,7 @@ export function DinoLiveClassroomStage({
         subject={subject}
         teacherName={sessionInfo?.teacher_name || teacherName}
         endReason={endReason || t('Class Has Ended. Attendance and quiz scores saved.', 'வகுப்பு முடிந்தது.')}
+        returnToCourses={isCourseBatch}
         onReturnAcademy={() => {
           if (autoReturnTimerRef.current) clearTimeout(autoReturnTimerRef.current);
           onExitClassroom(true);
@@ -1678,6 +2011,17 @@ export function DinoLiveClassroomStage({
                   }
                 }}
                 autoPlay
+                playsInline
+              />
+            ) : null}
+
+            {/* Mounted Remote Student Audio Host for Teacher (prevents detached <audio> GC & autoplay loss) */}
+            {Platform.OS === 'web' && role === 'teacher' ? (
+              <div
+                ref={(node) => {
+                  teacherAudioHostRef.current = node;
+                }}
+                style={{ display: 'none' }}
               />
             ) : null}
 
@@ -1714,6 +2058,14 @@ export function DinoLiveClassroomStage({
                 style={styles.unmutePromptBtn}
               >
                 <Text style={styles.unmutePromptTxt}>🔊 {t('Tap to Enable Audio', 'ஆடியோ கேட்க தட்டவும்')}</Text>
+              </Pressable>
+            ) : null}
+
+            {teacherAudioBlocked && role === 'teacher' ? (
+              <Pressable onPress={unlockAllTeacherRemoteAudio} style={styles.unmutePromptBtn}>
+                <Text style={styles.unmutePromptTxt}>
+                  🔊 {t('Tap to Enable Student Audio', 'மாணவர் குரல் கேட்க தட்டவும்')}
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -1811,15 +2163,19 @@ export function DinoLiveClassroomStage({
                 )}
               </>
             ) : (
-              /* Student Control Toolbar: Raise Hand | Mic | Fullscreen | Single Leave Class Button (fits 360px cleanly!) */
-              <View style={styles.studentControlsRow}>
+              /* Student Control Toolbar: 2x2 wrap on < 520px mobile so "Leave Class" NEVER truncates */
+              <View style={[styles.studentControlsRow, width < 520 && styles.studentControlsRowWrap]}>
                 <Pressable
                   onPress={() => void handleToggleRaiseHand()}
-                  style={[styles.stuCtrlBtn, handRaised && styles.ctrlBtnWarn]}
+                  style={[
+                    styles.stuCtrlBtn,
+                    width < 520 && styles.stuCtrlBtnHalf,
+                    handRaised && styles.ctrlBtnWarn,
+                  ]}
                 >
                   <Text style={styles.ctrlIcon}>✋</Text>
-                  <Text style={[styles.stuCtrlLbl, handRaised && { color: '#B45309' }]} numberOfLines={1}>
-                    {handRaised ? t('Lower', 'தாழ்த்து') : t('Raise Hand', 'கை உயர்த்து')}
+                  <Text style={[styles.stuCtrlLbl, handRaised && { color: '#B45309' }]}>
+                    {handRaised ? t('Lower Hand', 'கை தாழ்த்து') : t('Raise Hand', 'கை உயர்த்து')}
                   </Text>
                 </Pressable>
 
@@ -1828,29 +2184,56 @@ export function DinoLiveClassroomStage({
                   onPress={() => void handleStudentToggleMic()}
                   style={[
                     styles.stuCtrlBtn,
-                    studentMicOn && styles.ctrlBtnActive,
+                    width < 520 && styles.stuCtrlBtnHalf,
+                    studentMicOn && studentTxStatus === 'transmitting' && styles.ctrlBtnActive,
+                    studentMicOn && studentTxStatus === 'failed' && styles.ctrlBtnWarn,
+                    studentMicOn && studentTxStatus === 'connecting' && styles.ctrlBtnActive,
                     !studentMicPermitted && styles.ctrlBtnDisabled,
                   ]}
                 >
-                  <Text style={styles.ctrlIcon}>{studentMicOn ? '🎙️' : '🔇'}</Text>
-                  <Text style={[styles.stuCtrlLbl, studentMicOn && styles.ctrlLabelActive]} numberOfLines={1}>
+                  <Text style={styles.ctrlIcon}>
                     {!studentMicPermitted
-                      ? t('Mic Locked', 'பூட்டு')
-                      : studentMicOn
-                        ? t('Mic ON', 'மைக் ON')
-                        : t('Speak', 'பேசு')}
+                      ? '🔇'
+                      : !studentMicOn
+                        ? '🎙️'
+                        : studentTxStatus === 'failed'
+                          ? '⚠️'
+                          : '🎙️'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.stuCtrlLbl,
+                      studentMicOn && studentTxStatus === 'transmitting' && styles.ctrlLabelActive,
+                      studentMicOn && studentTxStatus === 'failed' && { color: '#B45309' },
+                    ]}
+                  >
+                    {!studentMicPermitted
+                      ? t('Mic Locked', 'மைக் பூட்டு')
+                      : !studentMicOn
+                        ? t('Speak', 'பேசு')
+                        : studentTxStatus === 'transmitting'
+                          ? t('Mic ON', 'மைக் ON')
+                          : studentTxStatus === 'failed'
+                            ? t('Mic Retry', 'மீண்டும்')
+                            : t('Mic Starting', 'இணைகிறது')}
                   </Text>
                 </Pressable>
 
-                <Pressable onPress={handleFullscreen} style={styles.stuCtrlBtn}>
+                <Pressable
+                  onPress={handleFullscreen}
+                  style={[styles.stuCtrlBtn, width < 520 && styles.stuCtrlBtnHalf]}
+                >
                   <Text style={styles.ctrlIcon}>⛶</Text>
-                  <Text style={styles.stuCtrlLbl} numberOfLines={1}>
+                  <Text style={styles.stuCtrlLbl}>
                     {t('Fullscreen', 'முழுத்திரை')}
                   </Text>
                 </Pressable>
 
-                <Pressable onPress={() => void handleStudentLeave()} style={styles.stuLeaveBtn}>
-                  <Text style={styles.stuLeaveTxt} numberOfLines={1}>
+                <Pressable
+                  onPress={() => void handleStudentLeave()}
+                  style={[styles.stuLeaveBtn, width < 520 && styles.stuLeaveBtnHalf]}
+                >
+                  <Text style={styles.stuLeaveTxt}>
                     🚪 {t('Leave Class', 'வெளியேறு')}
                   </Text>
                 </Pressable>
@@ -2002,7 +2385,13 @@ export function DinoLiveClassroomStage({
                           </Text>
                           <Text style={styles.partMeta}>
                             {isConn
-                              ? `${t('Connected', 'இணைந்தது')}${livePeer?.mic_permitted ? ' • 🎙️ Mic Allowed' : ''}`
+                              ? `${t('Connected', 'இணைந்தது')}${
+                                  livePeer?.mic_permitted
+                                    ? studentAudioStatsByPeer[peerKey]?.receiving
+                                      ? ' • 🟢 Audio Live'
+                                      : ' • 🎙️ Mic Allowed'
+                                    : ''
+                                }`
                               : r.status === 'left'
                                 ? `${t('Left', 'வெளியேறியது')} (${Math.floor(r.connected_seconds / 60)}m ${r.connected_seconds % 60}s)`
                                 : t('Not Yet Joined', 'இன்னும் இணையவில்லை')}
@@ -2019,12 +2408,13 @@ export function DinoLiveClassroomStage({
                               </Pressable>
                             ) : null}
                             <Pressable
-                              onPress={() =>
+                              onPress={() => {
+                                unlockAllTeacherRemoteAudio();
                                 void handleTeacherParticipantAction(
                                   peerKey,
                                   livePeer?.mic_permitted ? 'revoke_mic' : 'allow_mic'
-                                )
-                              }
+                                );
+                              }}
                               style={[styles.miniMicBtn, livePeer?.mic_permitted && { backgroundColor: '#DCFCE7', borderColor: '#16A34A', borderWidth: 1 }]}
                             >
                               <Text style={styles.miniMicTxt}>{livePeer?.mic_permitted ? '🔇' : '🎙️'}</Text>
@@ -2178,7 +2568,12 @@ export function DinoLiveClassroomStage({
 }
 
 const styles = StyleSheet.create({
-  wrapper: { gap: 8, width: '100%' },
+  wrapper: {
+    gap: 8,
+    width: '100%',
+    paddingTop: 2,
+    paddingBottom: Platform.OS === 'web' ? ('max(28px, env(safe-area-inset-bottom, 28px))' as any) : 28,
+  },
   teacherCompactHeader: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2393,6 +2788,10 @@ const styles = StyleSheet.create({
     gap: 6,
     width: '100%',
   },
+  studentControlsRowWrap: {
+    flexWrap: 'wrap',
+    gap: 8,
+  },
   stuCtrlBtn: {
     flex: 1,
     minWidth: 0,
@@ -2402,21 +2801,34 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    paddingHorizontal: 4,
-    paddingVertical: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 7,
   },
-  stuCtrlLbl: { fontSize: 10.5, fontWeight: '800', color: '#334155', marginTop: 1 },
+  stuCtrlBtnHalf: {
+    flex: undefined,
+    width: '48.5%',
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+  },
+  stuCtrlLbl: { fontSize: 11.5, fontWeight: '800', color: '#334155', textAlign: 'center' },
   stuLeaveBtn: {
     flex: 1.15,
     minWidth: 0,
     backgroundColor: '#DC2626',
     borderRadius: 12,
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
     paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stuLeaveTxt: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  stuLeaveBtnHalf: {
+    flex: undefined,
+    width: '48.5%',
+    paddingVertical: 10,
+  },
+  stuLeaveTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900', textAlign: 'center' },
   startLiveBtn: {
     backgroundColor: '#16A34A',
     borderRadius: radii.pill,
@@ -2436,12 +2848,12 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
-    minHeight: 300,
-    maxHeight: 420,
+    height: 350,
+    maxHeight: 400,
     overflow: 'hidden',
     width: '100%',
   },
-  sidePanelDesktop30: { flex: 3, minWidth: 290, maxWidth: 400, maxHeight: 540, minHeight: 460 },
+  sidePanelDesktop30: { flex: 3, height: undefined, minWidth: 290, maxWidth: 400, maxHeight: 540, minHeight: 460 },
   tabSwitchRow: {
     flexDirection: 'row',
     backgroundColor: '#F1F5F9',

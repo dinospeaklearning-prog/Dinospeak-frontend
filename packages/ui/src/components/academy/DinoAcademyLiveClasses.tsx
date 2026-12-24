@@ -38,7 +38,7 @@ export interface DinoAcademyLiveClassesProps {
   onNavigate: (sec: AcademySectionKey, classId?: number) => void;
   onNavigateTab?: (tabKey: string) => void;
   onLiveRoomActiveChange?: (active: boolean) => void;
-  onExitLiveRoom?: (endedNormally?: boolean) => void;
+  onExitLiveRoom?: (endedNormally?: boolean, isCourseBatch?: boolean) => void;
 }
 
 export function DinoAcademyLiveClasses({
@@ -361,7 +361,7 @@ export function DinoAcademyLiveClasses({
             setJoinedRoomId(null);
             onLiveRoomActiveChange?.(false);
             if (onExitLiveRoom) {
-              onExitLiveRoom(endedNormally);
+              onExitLiveRoom(endedNormally, inferredCourseBatch);
             } else {
               void loadData();
             }

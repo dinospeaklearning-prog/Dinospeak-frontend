@@ -87,10 +87,29 @@ interface MyCourseLesson {
   start_time_ist: string;
   end_time_ist: string;
   status: string;
+  lesson_bucket?: string;
   live_started: boolean;
   can_join: boolean;
+  started_early?: boolean;
+  actual_started_at?: string | null;
+  actual_ended_at?: string | null;
   attendance_status: string;
   attendance_percent: number;
+  quiz_score_percent?: number;
+}
+
+function formatActualIstTime(iso?: string | null): string {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+      timeZone: 'Asia/Kolkata',
+    });
+  } catch {
+    return '';
+  }
 }
 
 interface MyCourseItem {
@@ -140,8 +159,14 @@ export function DinoStudentCoursesModule({
   const { isTamil, t } = useLanguage();
   const { sessionToken, student, handleUnauthorized } = useStudentAuth();
   const isWide = width >= 860;
+  const isCompact = width < 560;
 
-  const [loading, setLoading] = useState(false);
+  const [loadingExplore, setLoadingExplore] = useState(true);
+  const [loadingMy, setLoadingMy] = useState(true);
+  const [hasLoadedExplore, setHasLoadedExplore] = useState(false);
+  const [hasLoadedMyCourses, setHasLoadedMyCourses] = useState(false);
+  const [exploreError, setExploreError] = useState<string | null>(null);
+  const [myCoursesError, setMyCoursesError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<number | null>(null);
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [myCourses, setMyCourses] = useState<MyCourseItem[]>([]);
@@ -154,7 +179,8 @@ export function DinoStudentCoursesModule({
 
   const loadExplore = useCallback(async () => {
     if (!sessionToken) return;
-    setLoading(true);
+    setLoadingExplore(true);
+    setExploreError(null);
     try {
       const [res, cfgRes] = await Promise.all([
         fetch(`${apiUrl}/student/courses`, {
@@ -166,16 +192,24 @@ export function DinoStudentCoursesModule({
         handleUnauthorized();
         return;
       }
-      if (res.ok) setCourses((await res.json()) as CourseItem[]);
+      if (res.ok) {
+        setCourses((await res.json()) as CourseItem[]);
+        setHasLoadedExplore(true);
+      } else {
+        setExploreError(t('Could not load courses right now. Please retry.', 'பாடப்பிரிவுகளை ஏற்ற முடியவில்லை. மீண்டும் முயலவும்.'));
+      }
       if (cfgRes && cfgRes.ok) setPaymentConfig((await cfgRes.json()) as PaymentGatewayConfig);
+    } catch {
+      setExploreError(t('Network error loading courses. Check connection and retry.', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.'));
     } finally {
-      setLoading(false);
+      setLoadingExplore(false);
     }
-  }, [apiUrl, sessionToken, handleUnauthorized]);
+  }, [apiUrl, sessionToken, handleUnauthorized, t]);
 
   const loadMyCourses = useCallback(async () => {
     if (!sessionToken) return;
-    setLoading(true);
+    if (!hasLoadedMyCourses) setLoadingMy(true);
+    setMyCoursesError(null);
     try {
       const res = await fetch(`${apiUrl}/student/courses/my-courses`, {
         headers: { Authorization: `Bearer ${sessionToken}` },
@@ -184,20 +218,27 @@ export function DinoStudentCoursesModule({
         handleUnauthorized();
         return;
       }
-      if (res.ok) setMyCourses((await res.json()) as MyCourseItem[]);
+      if (res.ok) {
+        setMyCourses((await res.json()) as MyCourseItem[]);
+        setHasLoadedMyCourses(true);
+      } else {
+        setMyCoursesError(t('Could not fetch your registered courses right now.', 'உங்கள் பாடப்பிரிவுகளை ஏற்ற முடியவில்லை.'));
+      }
+    } catch {
+      setMyCoursesError(t('Network error fetching your registered courses.', 'இணையப் பிழையால் பாடப்பிரிவுகளை ஏற்ற முடியவில்லை.'));
     } finally {
-      setLoading(false);
+      setLoadingMy(false);
     }
-  }, [apiUrl, sessionToken, handleUnauthorized]);
+  }, [apiUrl, sessionToken, handleUnauthorized, hasLoadedMyCourses, t]);
 
   useEffect(() => {
+    void loadMyCourses();
     if (mode === 'explore') {
       void loadExplore();
-    } else {
-      void loadMyCourses();
-      const poll = setInterval(() => void loadMyCourses(), 6000);
-      return () => clearInterval(poll);
+      return undefined;
     }
+    const poll = setInterval(() => void loadMyCourses(), 6000);
+    return () => clearInterval(poll);
   }, [mode, loadExplore, loadMyCourses]);
 
   const handleJoinCourse = async (course: CourseItem) => {
@@ -360,14 +401,18 @@ export function DinoStudentCoursesModule({
 
   return (
     <View style={styles.root}>
-      {/* Hero Banner */}
-      <View style={styles.heroCard}>
-        <Image source={dinoBuddy} style={styles.heroMascot} resizeMode="contain" />
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-          <Text style={styles.heroTitle}>
+      {/* Compact Hero Banner */}
+      <View style={[styles.heroCard, isCompact && styles.heroCardCompact]}>
+        <Image
+          source={dinoBuddy}
+          style={[styles.heroMascot, isCompact && styles.heroMascotCompact]}
+          resizeMode="contain"
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text style={[styles.heroTitle, isCompact && styles.heroTitleCompact]}>
             🎓 {t('DinoSpeak Courses', 'டைனோஸ்பீக் சிறப்புப் பாடப்பிரிவுகள்')}
           </Text>
-          <Text style={styles.heroSub}>
+          <Text style={[styles.heroSub, isCompact && { fontSize: 11.5 }]} numberOfLines={2}>
             {t(
               'Explore Vedic Maths, Abacus, Phonics & Chess live batch courses!',
               'வேத கணிதம், அபாகஸ், ஃபோனிக்ஸ் & சதுரங்கம் நேரலைப் பயிற்சிகளில் இணையுங்கள்!'
@@ -389,7 +434,8 @@ export function DinoStudentCoursesModule({
               style={[styles.modeBtn, mode === 'my_courses' && styles.modeBtnActive]}
             >
               <Text style={[styles.modeTxt, mode === 'my_courses' && styles.modeTxtActive]}>
-                📚 {t('My Courses', 'என் பாடப்பிரிவுகள்')} ({myCourses.length})
+                📚 {t('My Courses', 'என் பாடப்பிரிவுகள்')}
+                {hasLoadedMyCourses ? ` (${myCourses.length})` : ''}
               </Text>
             </Pressable>
           </View>
@@ -411,11 +457,22 @@ export function DinoStudentCoursesModule({
         </View>
       ) : null}
 
-      {loading && (mode === 'explore' ? courses.length === 0 : myCourses.length === 0) ? (
-        <ActivityIndicator size="large" color="#16A34A" style={{ marginVertical: 24 }} />
-      ) : null}
-
       {mode === 'explore' ? (
+        exploreError && !hasLoadedExplore ? (
+          <View style={styles.errorRetryCard}>
+            <Text style={styles.errBannerTxt}>⚠️ {exploreError}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void loadExplore()} style={styles.retryActionBtn}>
+              <Text style={styles.retryActionTxt}>↻ {t('Retry', 'மீண்டும் முயல்க')}</Text>
+            </Pressable>
+          </View>
+        ) : loadingExplore && !hasLoadedExplore ? (
+          <View style={styles.loadingSkeletonCard}>
+            <ActivityIndicator size="large" color="#16A34A" />
+            <Text style={styles.loadingTxt}>
+              {t('Loading courses...', 'பாடப்பிரிவுகள் ஏற்றப்படுகிறது...')}
+            </Text>
+          </View>
+        ) : (
         <View style={[styles.grid, isWide && styles.gridWide]}>
           {courses.map((c) => {
             const art = courseIconAndBg(c.illustration_key);
@@ -511,9 +568,24 @@ export function DinoStudentCoursesModule({
             );
           })}
         </View>
+        )
       ) : (
-        <View style={{ gap: 12 }}>
-          {myCourses.length === 0 ? (
+        <View style={{ gap: 10 }}>
+          {myCoursesError && !hasLoadedMyCourses ? (
+            <View style={styles.errorRetryCard}>
+              <Text style={styles.errBannerTxt}>⚠️ {myCoursesError}</Text>
+              <Pressable accessibilityRole="button" onPress={() => void loadMyCourses()} style={styles.retryActionBtn}>
+                <Text style={styles.retryActionTxt}>↻ {t('Retry', 'மீண்டும் முயல்க')}</Text>
+              </Pressable>
+            </View>
+          ) : loadingMy && !hasLoadedMyCourses ? (
+            <View style={styles.loadingSkeletonCard}>
+              <ActivityIndicator size="large" color="#16A34A" />
+              <Text style={styles.loadingTxt}>
+                {t('Loading your registered courses...', 'உங்கள் பாடப்பிரிவுகள் ஏற்றப்படுகிறது...')}
+              </Text>
+            </View>
+          ) : myCourses.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>
                 📚 {t('No Courses Registered Yet', 'இன்னும் எந்தப் பாடத்திலும் சேரவில்லை')}
@@ -533,129 +605,232 @@ export function DinoStudentCoursesModule({
               </Pressable>
             </View>
           ) : (
-            myCourses.map((mc) => {
-              const art = courseIconAndBg(mc.illustration_key);
-              const waiting = mc.registration_status !== 'enrolled';
-              return (
-                <View key={mc.registration_id} style={styles.myCourseCard}>
-                  <View style={styles.myHeaderRow}>
-                    <View style={[styles.courseIconCircle, { backgroundColor: art.bg }]}>
-                      <Text style={{ fontSize: 26 }}>{art.icon}</Text>
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text style={styles.courseName}>
-                        {isTamil ? mc.tamil_course_name || mc.course_name : mc.course_name}
-                      </Text>
-                      <Text style={styles.metaSub}>
-                        {mc.duration_label}
-                        {mc.batch_name ? ` • ${mc.batch_name} (${mc.batch_code})` : ''}
-                      </Text>
-                    </View>
-                    <View style={[styles.statusBadge, waiting ? styles.statusWait : styles.statusActive]}>
-                      <Text style={[styles.statusBadgeTxt, waiting ? { color: '#92400E' } : { color: '#14532D' }]}>
-                        {waiting
-                          ? `⏳ ${t('Waiting for Batch Allocation', 'குழு ஒதுக்கீட்டிற்காகக் காத்திருக்கிறது')}`
-                          : `✅ ${t('Active Batch', 'செயலில் உள்ள குழு')}`}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {waiting ? (
-                    <View style={styles.waitBanner}>
-                      <Text style={styles.waitBannerTxt}>
-                        ⏳{' '}
-                        {t(
-                          'Waiting for Batch Allocation. Admin will assign your batch, teacher, and live class timing soon.',
-                          'குழு ஒதுக்கீட்டிற்காகக் காத்திருக்கிறது. நிர்வாகி விரைவில் உங்கள் குழு மற்றும் ஆசிரியரை ஒதுக்குவார்.'
-                        )}
-                      </Text>
-                    </View>
-                  ) : (
-                    <>
-                      <View style={styles.infoGrid}>
-                        <View style={styles.infoChip}>
-                          <Text style={styles.infoChipLbl}>👩‍🏫 {t('Teacher', 'ஆசிரியர்')}</Text>
-                          <Text style={styles.infoChipVal}>{mc.teacher_name || 'Assigned Teacher'}</Text>
-                        </View>
-                        <View style={styles.infoChip}>
-                          <Text style={styles.infoChipLbl}>📅 {t('Schedule', 'அட்டவணை')}</Text>
-                          <Text style={styles.infoChipVal}>
-                            {mc.class_days} • {mc.class_timing}
-                          </Text>
-                        </View>
-                        <View style={styles.infoChip}>
-                          <Text style={styles.infoChipLbl}>📋 {t('Attendance', 'வருகை')}</Text>
-                          <Text style={styles.infoChipVal}>{mc.attendance_percent}%</Text>
-                        </View>
-                        <View style={styles.infoChip}>
-                          <Text style={styles.infoChipLbl}>🏆 {t('Quiz Score', 'வினாடி வினா')}</Text>
-                          <Text style={styles.infoChipVal}>{mc.quiz_performance_percent}%</Text>
-                        </View>
-                        <View style={styles.infoChip}>
-                          <Text style={styles.infoChipLbl}>📈 {t('Progress', 'முன்னேற்றம்')}</Text>
-                          <Text style={styles.infoChipVal}>{mc.course_progress_percent}%</Text>
-                        </View>
-                      </View>
-
-                      <View style={{ gap: 8 }}>
-                        <Text style={styles.lessonsTitle}>
-                          📡 {t('Upcoming & Live Batch Lessons', 'நேரலை & வரவிருக்கும் வகுப்புகள்')}
-                        </Text>
-                        {mc.lessons.length === 0 ? (
-                          <Text style={styles.metaSub}>
-                            {t(
-                              'No live classes scheduled yet for this batch. Check back soon!',
-                              'இந்தக் குழுவிற்கு இன்னும் வகுப்புகள் திட்டமிடப்படவில்லை.'
-                            )}
-                          </Text>
-                        ) : (
-                          mc.lessons.map((ls) => (
-                            <View key={ls.class_id} style={[styles.lessonRow, ls.live_started && styles.lessonRowLive]}>
-                              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  {ls.live_started ? (
-                                    <View style={styles.liveNowPill}>
-                                      <Text style={styles.liveNowTxt}>🔴 LIVE NOW</Text>
-                                    </View>
-                                  ) : null}
-                                  <Text style={styles.lessonTopic}>{ls.topic}</Text>
-                                </View>
-                                <Text style={styles.metaSub}>
-                                  📅 {ls.scheduled_date_ist || 'Scheduled'} • 🕒 {ls.start_time_ist} – {ls.end_time_ist}
-                                </Text>
-                              </View>
-                              {ls.status === 'ended' || ls.status === 'completed' ? (
-                                <View style={[styles.waitLessonPill, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC', borderWidth: 1 }]}>
-                                  <Text style={[styles.waitLessonTxt, { color: '#15803D' }]}>
-                                    ✅ {t('Completed', 'முடிந்தது')}
-                                  </Text>
-                                </View>
-                              ) : ls.live_started && ls.can_join ? (
-                                <Pressable
-                                  accessibilityRole="button"
-                                  onPress={() => onJoinLiveClass(ls.class_id)}
-                                  style={styles.joinLiveBtn}
-                                >
-                                  <Text style={styles.joinLiveBtnTxt}>
-                                    ▶ {t('Join Live Class', 'நேரலையில் சேர்')}
-                                  </Text>
-                                </Pressable>
-                              ) : (
-                                <View style={styles.waitLessonPill}>
-                                  <Text style={styles.waitLessonTxt}>
-                                    {t('Waiting Teacher Start', 'ஆசிரியர் தொடங்குவார்')}
-                                  </Text>
-                                </View>
-                              )}
-                            </View>
-                          ))
-                        )}
-                      </View>
-                    </>
-                  )}
+            <>
+              {myCoursesError ? (
+                <View style={styles.errorRetryCard}>
+                  <Text style={styles.errBannerTxt}>⚠️ {myCoursesError}</Text>
+                  <Pressable accessibilityRole="button" onPress={() => void loadMyCourses()} style={styles.retryActionBtn}>
+                    <Text style={styles.retryActionTxt}>↻ {t('Retry', 'மீண்டும் முயல்க')}</Text>
+                  </Pressable>
                 </View>
-              );
-            })
+              ) : null}
+              {myCourses.map((mc) => {
+                const art = courseIconAndBg(mc.illustration_key);
+                const waiting = mc.registration_status !== 'enrolled';
+                const liveLessons = mc.lessons.filter(
+                  (ls) => ls.lesson_bucket === 'live' || (ls.live_started && ls.can_join)
+                );
+                const upcomingLessons = mc.lessons.filter(
+                  (ls) =>
+                    !(ls.lesson_bucket === 'live' || (ls.live_started && ls.can_join)) &&
+                    ls.lesson_bucket !== 'completed' &&
+                    ls.status !== 'completed' &&
+                    ls.status !== 'ended' &&
+                    ls.status !== 'cancelled'
+                );
+                const completedLessons = mc.lessons.filter(
+                  (ls) =>
+                    ls.lesson_bucket === 'completed' ||
+                    ls.status === 'completed' ||
+                    ls.status === 'ended' ||
+                    ls.status === 'cancelled'
+                );
+
+                const renderLessonCard = (ls: MyCourseLesson) => {
+                  const actualStartStr = formatActualIstTime(ls.actual_started_at);
+                  const st = (ls.status || '').toLowerCase();
+                  return (
+                    <View key={ls.class_id} style={[styles.lessonRow, ls.live_started && styles.lessonRowLive]}>
+                      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          {ls.live_started && ls.can_join ? (
+                            <View style={styles.liveNowPill}>
+                              <Text style={styles.liveNowTxt}>🔴 {t('LIVE NOW', 'நேரலை')}</Text>
+                            </View>
+                          ) : st === 'overdue' ? (
+                            <View style={[styles.statusMiniPill, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }]}>
+                              <Text style={[styles.statusMiniTxt, { color: '#991B1B' }]}>
+                                ⏰ {t('Overdue — Not Started', 'தாமதம் — தொடங்கப்படவில்லை')}
+                              </Text>
+                            </View>
+                          ) : st === 'rescheduled' ? (
+                            <View style={[styles.statusMiniPill, { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' }]}>
+                              <Text style={[styles.statusMiniTxt, { color: '#1E40AF' }]}>
+                                🗓️ {t('Rescheduled', 'மறுதிட்டமிடப்பட்டது')}
+                              </Text>
+                            </View>
+                          ) : st === 'not_started' ? (
+                            <View style={[styles.statusMiniPill, { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' }]}>
+                              <Text style={[styles.statusMiniTxt, { color: '#92400E' }]}>
+                                ⏳ {t('Not Started Yet', 'இன்னும் தொடங்கவில்லை')}
+                              </Text>
+                            </View>
+                          ) : st === 'cancelled' ? (
+                            <View style={[styles.statusMiniPill, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }]}>
+                              <Text style={[styles.statusMiniTxt, { color: '#991B1B' }]}>
+                                ✕ {t('Cancelled', 'ரத்து செய்யப்பட்டது')}
+                              </Text>
+                            </View>
+                          ) : st === 'completed' || st === 'ended' ? (
+                            <View style={[styles.statusMiniPill, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' }]}>
+                              <Text style={[styles.statusMiniTxt, { color: '#15803D' }]}>
+                                ✅ {t('Completed', 'முடிந்தது')}
+                              </Text>
+                            </View>
+                          ) : (
+                            <View style={[styles.statusMiniPill, { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' }]}>
+                              <Text style={[styles.statusMiniTxt, { color: '#334155' }]}>
+                                📅 {t('Scheduled', 'திட்டமிடப்பட்டது')}
+                              </Text>
+                            </View>
+                          )}
+                          <Text style={styles.lessonTopic}>{ls.topic}</Text>
+                        </View>
+
+                        <Text style={styles.metaSub}>
+                          📅 {ls.scheduled_date_ist || 'Scheduled'}
+                          {ls.start_time_ist ? ` • 🕒 ${ls.start_time_ist} – ${ls.end_time_ist}` : ''}
+                        </Text>
+
+                        {ls.live_started && actualStartStr ? (
+                          <Text style={styles.actualStartNote}>
+                            {ls.started_early
+                              ? `⚡ ${t('Started early at', 'முன்கூட்டியே தொடங்கியது:')} ${actualStartStr}`
+                              : `🟢 ${t('Started at', 'தொடங்கிய நேரம்:')} ${actualStartStr}`}
+                          </Text>
+                        ) : null}
+
+                        {(st === 'completed' || st === 'ended') ? (
+                          <Text style={styles.metaSub}>
+                            📋 {t('Attendance', 'வருகை')}: {ls.attendance_percent}% ({ls.attendance_status.toUpperCase()})
+                            {typeof ls.quiz_score_percent === 'number' && ls.quiz_score_percent > 0
+                              ? ` • 🏆 ${t('Quiz', 'வினா')}: ${ls.quiz_score_percent}%`
+                              : ''}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {ls.live_started && ls.can_join ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => onJoinLiveClass(ls.class_id)}
+                          style={styles.joinLiveBtn}
+                        >
+                          <Text style={styles.joinLiveBtnTxt}>
+                            ▶ {t('Join Live Class', 'நேரலையில் சேர்')}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  );
+                };
+
+                return (
+                  <View key={mc.registration_id} style={[styles.myCourseCard, { borderColor: art.border }]}>
+                    {/* Clean Non-Cramped Top Row: Icon + Full-Width Course Name (Never wraps "Abac us"!) */}
+                    <View style={styles.myHeaderRow}>
+                      <View style={[styles.courseIconCircle, isCompact && styles.courseIconCircleCompact, { backgroundColor: art.bg }]}>
+                        <Text style={{ fontSize: isCompact ? 22 : 26 }}>{art.icon}</Text>
+                      </View>
+                      <View style={styles.myTitleCol}>
+                        <Text style={[styles.courseName, isCompact && { fontSize: 16 }]}>
+                          {isTamil ? mc.tamil_course_name || mc.course_name : mc.course_name}
+                        </Text>
+                        <Text style={styles.metaSub}>
+                          {mc.duration_label}
+                          {mc.batch_name ? ` • ${mc.batch_name}${mc.batch_code ? ` (${mc.batch_code})` : ''}` : ''}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Compact Status Badge BELOW title on narrow screens (no redundant alert box!) */}
+                    <View style={styles.badgeBelowRow}>
+                      <View style={[styles.statusBadge, waiting ? styles.statusWait : styles.statusActive]}>
+                        <Text style={[styles.statusBadgeTxt, waiting ? { color: '#92400E' } : { color: '#14532D' }]}>
+                          {waiting
+                            ? `⏳ ${t('Waiting for Batch Allocation', 'குழு ஒதுக்கீட்டிற்காகக் காத்திருக்கிறது')}`
+                            : `✅ ${t('Active Batch', 'செயலில் உள்ள குழு')}`}
+                        </Text>
+                      </View>
+                      {waiting ? (
+                        <Text style={styles.waitingMicroNote}>
+                          {t('Admin will assign batch, teacher & schedule soon.', 'விரைவில் குழு & ஆசிரியர் ஒதுக்கப்படும்.')}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    {!waiting ? (
+                      <>
+                        <View style={styles.infoGrid}>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipLbl}>👩‍🏫 {t('Teacher', 'ஆசிரியர்')}</Text>
+                            <Text style={styles.infoChipVal}>{mc.teacher_name || 'Assigned Teacher'}</Text>
+                          </View>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipLbl}>📅 {t('Schedule', 'அட்டவணை')}</Text>
+                            <Text style={styles.infoChipVal}>
+                              {mc.class_days} • {mc.class_timing}
+                            </Text>
+                          </View>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipLbl}>📋 {t('Attendance', 'வருகை')}</Text>
+                            <Text style={styles.infoChipVal}>{mc.attendance_percent}%</Text>
+                          </View>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipLbl}>🏆 {t('Quiz Score', 'வினாடி வினா')}</Text>
+                            <Text style={styles.infoChipVal}>{mc.quiz_performance_percent}%</Text>
+                          </View>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipLbl}>📈 {t('Progress', 'முன்னேற்றம்')}</Text>
+                            <Text style={styles.infoChipVal}>{mc.course_progress_percent}%</Text>
+                          </View>
+                        </View>
+
+                        <View style={{ gap: 10 }}>
+                          {mc.lessons.length === 0 ? (
+                            <Text style={styles.metaSub}>
+                              {t(
+                                'No live classes scheduled yet for this batch. Check back soon!',
+                                'இந்தக் குழுவிற்கு இன்னும் வகுப்புகள் திட்டமிடப்படவில்லை.'
+                              )}
+                            </Text>
+                          ) : (
+                            <>
+                              {liveLessons.length > 0 ? (
+                                <View style={{ gap: 6 }}>
+                                  <Text style={[styles.lessonsSectionHdr, { color: '#DC2626' }]}>
+                                    🔴 {t('Live Now', 'இப்போது நேரலை')} ({liveLessons.length})
+                                  </Text>
+                                  {liveLessons.map(renderLessonCard)}
+                                </View>
+                              ) : null}
+
+                              {upcomingLessons.length > 0 ? (
+                                <View style={{ gap: 6 }}>
+                                  <Text style={[styles.lessonsSectionHdr, { color: '#1D4ED8' }]}>
+                                    📅 {t('Upcoming Classes', 'வரவிருக்கும் வகுப்புகள்')} ({upcomingLessons.length})
+                                  </Text>
+                                  {upcomingLessons.map(renderLessonCard)}
+                                </View>
+                              ) : null}
+
+                              {completedLessons.length > 0 ? (
+                                <View style={{ gap: 6 }}>
+                                  <Text style={[styles.lessonsSectionHdr, { color: '#15803D' }]}>
+                                    ✅ {t('Completed Classes', 'நிறைவடைந்த வகுப்புகள்')} ({completedLessons.length})
+                                  </Text>
+                                  {completedLessons.map(renderLessonCard)}
+                                </View>
+                              ) : null}
+                            </>
+                          )}
+                        </View>
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </>
           )}
         </View>
       )}
@@ -737,8 +912,15 @@ const styles = StyleSheet.create({
     borderColor: '#BBF7D0',
     padding: 14,
   },
-  heroMascot: { width: 72, height: 72 },
-  heroTitle: { fontSize: 19, fontWeight: '900', color: '#14532D' },
+  heroCardCompact: {
+    padding: 10,
+    gap: 10,
+    borderRadius: 18,
+  },
+  heroMascot: { width: 68, height: 68, flexShrink: 0 },
+  heroMascotCompact: { width: 52, height: 52 },
+  heroTitle: { fontSize: 18.5, fontWeight: '900', color: '#14532D' },
+  heroTitleCompact: { fontSize: 16 },
   heroSub: { fontSize: 12.5, fontWeight: '700', color: '#15803D' },
   modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   modeBtn: {
@@ -774,6 +956,36 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   errBannerTxt: { fontSize: 13, fontWeight: '800', color: '#B91C1C' },
+  errorRetryCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  retryActionBtn: {
+    backgroundColor: '#DC2626',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  retryActionTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
+  loadingSkeletonCard: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    paddingVertical: 26,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 10,
+  },
+  loadingTxt: { fontSize: 13.5, fontWeight: '800', color: '#15803D' },
   grid: { width: '100%', gap: 12 },
   gridWide: { flexDirection: 'row', flexWrap: 'wrap' },
   courseCard: {
@@ -794,7 +1006,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
+    flexShrink: 0,
   },
+  courseIconCircleCompact: { width: 46, height: 46, borderRadius: 13 },
   courseCustomImg: { width: 54, height: 54, borderRadius: 14 },
   courseName: { fontSize: 17, fontWeight: '900', color: '#0F172A' },
   durationPill: {
@@ -849,27 +1063,22 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 16.5, fontWeight: '900', color: '#92400E', textAlign: 'center' },
   emptySub: { fontSize: 13, fontWeight: '700', color: '#78350F', textAlign: 'center' },
   myCourseCard: {
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderRadius: 18,
     borderWidth: 2,
     borderColor: '#BBF7D0',
-    padding: 14,
-    gap: 12,
+    padding: 12,
+    gap: 10,
   },
-  myHeaderRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
+  myHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  myTitleCol: { flex: 1, minWidth: 0, gap: 2 },
+  badgeBelowRow: { gap: 4, alignItems: 'flex-start' },
+  waitingMicroNote: { fontSize: 12, fontWeight: '700', color: '#78350F', lineHeight: 16 },
   metaSub: { fontSize: 12, fontWeight: '700', color: '#475569' },
-  statusBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1 },
+  statusBadge: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1 },
   statusWait: { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' },
   statusActive: { backgroundColor: '#DCFCE7', borderColor: '#22C55E' },
   statusBadgeTxt: { fontSize: 11.5, fontWeight: '900' },
-  waitBanner: {
-    backgroundColor: '#FEF9C3',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#FACC15',
-    padding: 12,
-  },
-  waitBannerTxt: { fontSize: 13, fontWeight: '800', color: '#854D0E' },
   infoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   infoChip: {
     backgroundColor: '#F8FAFC',
@@ -883,7 +1092,7 @@ const styles = StyleSheet.create({
   },
   infoChipLbl: { fontSize: 11, fontWeight: '800', color: '#64748B' },
   infoChipVal: { fontSize: 13, fontWeight: '900', color: '#0F172A' },
-  lessonsTitle: { fontSize: 14, fontWeight: '900', color: '#14532D' },
+  lessonsSectionHdr: { fontSize: 13.5, fontWeight: '900' },
   lessonRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -899,11 +1108,12 @@ const styles = StyleSheet.create({
   lessonRowLive: { backgroundColor: '#F0FDF4', borderColor: '#22C55E' },
   liveNowPill: { backgroundColor: '#DC2626', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   liveNowTxt: { color: '#FFFFFF', fontSize: 10.5, fontWeight: '900' },
+  statusMiniPill: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 2 },
+  statusMiniTxt: { fontSize: 10.5, fontWeight: '900' },
+  actualStartNote: { fontSize: 11.5, fontWeight: '800', color: '#15803D' },
   lessonTopic: { fontSize: 13.5, fontWeight: '900', color: '#0F172A' },
   joinLiveBtn: { backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
   joinLiveBtnTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
-  waitLessonPill: { backgroundColor: '#E2E8F0', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
-  waitLessonTxt: { fontSize: 11.5, fontWeight: '800', color: '#475569' },
   metaPillsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 },
   feePill: {
     alignSelf: 'flex-start',

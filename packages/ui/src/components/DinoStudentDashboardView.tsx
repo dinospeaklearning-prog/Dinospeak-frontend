@@ -2764,9 +2764,10 @@ export function DinoStudentDashboardView({
                   apiUrl={apiUrl}
                   initialClassId={selectedAcademyClassId}
                   onLiveRoomActiveChange={setLiveRoomActive}
-                  onExitLiveRoom={() => {
+                  onExitLiveRoom={(endedNormally, isCourseBatch) => {
                     setLiveRoomActive(false);
-                    if (liveJoinedFromCourses) {
+                    setSelectedAcademyClassId(null);
+                    if (liveJoinedFromCourses || (endedNormally && isCourseBatch)) {
                       setLiveJoinedFromCourses(false);
                       setActiveView('courses_my');
                     }

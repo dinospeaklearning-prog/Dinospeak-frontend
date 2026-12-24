@@ -556,6 +556,7 @@ export function DinoLiveCompletionScreen({
   subject,
   teacherName,
   endReason,
+  returnToCourses = false,
   onReturnAcademy,
   onViewResults,
 }: {
@@ -566,13 +567,14 @@ export function DinoLiveCompletionScreen({
   subject: string;
   teacherName: string;
   endReason?: string;
+  returnToCourses?: boolean;
   onReturnAcademy: () => void;
   onViewResults?: () => void;
 }) {
   const { t } = useLanguage();
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<StudentCompletionResultOut | null>(null);
-  const [autoSec, setAutoSec] = useState(6);
+  const [autoSec, setAutoSec] = useState(4);
 
   useEffect(() => {
     const tmr = setInterval(() => {
@@ -625,7 +627,10 @@ export function DinoLiveCompletionScreen({
           {classTitle} • {subject} • 👩‍🏫 {teacherName}
         </Text>
         <Text style={styles.ruleHint}>
-          ⏳ {t(`Returning to Live Classes in ${autoSec}s...`, `${autoSec} வினாடிகளில் நேரலை வகுப்புகளுக்குத் திரும்பும்...`)}
+          ⏳{' '}
+          {returnToCourses
+            ? t(`Returning to My Courses in ${autoSec}s...`, `${autoSec} வினாடிகளில் என் பாடப்பிரிவுகளுக்குத் திரும்பும்...`)
+            : t(`Returning to Live Classes in ${autoSec}s...`, `${autoSec} வினாடிகளில் நேரலை வகுப்புகளுக்குத் திரும்பும்...`)}
         </Text>
         {endReason ? <Text style={styles.compReason}>{endReason}</Text> : null}
 
@@ -681,7 +686,9 @@ export function DinoLiveCompletionScreen({
             </Pressable>
           ) : null}
           <Pressable onPress={onReturnAcademy} style={styles.launchBtn}>
-            <Text style={styles.launchBtnTxt}>← {t('Return to Dino Academy', 'டைனோ அகாடமிக்குத் திரும்பு')}</Text>
+            <Text style={styles.launchBtnTxt}>
+              ← {returnToCourses ? t('Return to My Courses', 'என் பாடப்பிரிவுகளுக்குத் திரும்பு') : t('Return to Dino Academy', 'டைனோ அகாடமிக்குத் திரும்பு')}
+            </Text>
           </Pressable>
         </View>
       </View>
