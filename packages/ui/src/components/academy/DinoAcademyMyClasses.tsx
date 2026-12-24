@@ -1,31 +1,34 @@
-import React, { useCallback, useEffect, useState } from 'react';
+/// <reference path="../../assets.d.ts" />
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import forestBannerBg from '../../assets/funzone-forest-banner.webp';
+import dinoAcademyGradMascot from '../../assets/dino-academy-grad.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
-import { getAcademyLeoUri, getSubjectThumbnailUri } from './AcademyArtwork';
 import {
-  AcademyClassThumbnail,
-  AcademySubjectFilterBar,
-  AcademyWoodHeader,
-  AcademyXpUnlockModal,
-} from './AcademyShared';
+  ACADEMY_BOOKS_STACK_URI,
+  LIVE_WOOD_SIGN_URI,
+  TARGET_BULLSEYE_URI,
+  getLiveClassThumbUri,
+} from './AcademyArtwork';
+import { AcademyXpUnlockModal } from './AcademyShared';
 import {
   AcademyClassOut,
+  AcademyLandingResponse,
   AcademyMyClassesResponse,
   AcademySectionKey,
-  StudentCompletionResultOut,
-  formatDurationClock,
-  formatLocalSchedule,
-  formatMinutesLabel,
   resolveAcademyAssetUrl,
 } from './AcademyTypes';
 
@@ -35,53 +38,194 @@ export interface DinoAcademyMyClassesProps {
   onNavigateTab?: (tabKey: string) => void;
 }
 
+const myClassesCache = new Map<string, AcademyMyClassesResponse>();
+const myClassesLandingCache = new Map<string, AcademyLandingResponse>();
+
+type UnifiedStatus = 'completed' | 'in_progress' | 'upcoming';
+
+interface UnifiedClassRow {
+  cls: AcademyClassOut;
+  bucket: UnifiedStatus;
+}
+
 export function DinoAcademyMyClasses({
   apiUrl,
   onNavigate,
   onNavigateTab,
 }: DinoAcademyMyClassesProps) {
   const { width } = useResponsive();
-  const { mode: lang } = useLanguage();
-  const { sessionToken, handleUnauthorized } = useStudentAuth();
+  const { mode: lang, t } = useLanguage();
+  const { sessionToken, student, handleUnauthorized } = useStudentAuth();
 
-  const [subject, setSubject] = useState('all');
-  const [data, setData] = useState<AcademyMyClassesResponse | null>(null);
-  const [liveResults, setLiveResults] = useState<StudentCompletionResultOut[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `${apiUrl}:${student?.id ?? 0}`;
+  const [data, setData] = useState<AcademyMyClassesResponse | null>(
+    () => myClassesCache.get(cacheKey) ?? null
+  );
+  const [landing, setLanding] = useState<AcademyLandingResponse | null>(
+    () => myClassesLandingCache.get(cacheKey) ?? null
+  );
+  const [loading, setLoading] = useState<boolean>(
+    () => !myClassesCache.has(cacheKey)
+  );
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [filterKey, setFilterKey] = useState<'all' | UnifiedStatus>('all');
+  const [detailsClass, setDetailsClass] = useState<AcademyClassOut | null>(null);
+
   const [unlockTarget, setUnlockTarget] = useState<AcademyClassOut | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockErr, setUnlockErr] = useState<string | null>(null);
 
-  const isDesktop = width >= 960;
-  const isTablet = width >= 760;
+  const isWide = width >= 760;
+  const isTightPhone = width < 370;
 
-  const loadMyClasses = useCallback(async () => {
-    if (!sessionToken) return;
-    setLoading(true);
-    try {
-      const qs = subject !== 'all' ? `?subject=${encodeURIComponent(subject)}` : '';
-      const [res, rRes] = await Promise.all([
-        fetch(`${apiUrl}/student/academy/my-classes${qs}`, {
-          headers: { Authorization: `Bearer ${sessionToken}` },
-        }),
-        fetch(`${apiUrl}/student/academy/results`, {
-          headers: { Authorization: `Bearer ${sessionToken}` },
-        }),
-      ]);
-      if (res.status === 401 || rRes.status === 401) {
-        handleUnauthorized();
-        return;
+  const loadMyClasses = useCallback(
+    async (silent = false) => {
+      if (!sessionToken) return;
+      if (!silent && !myClassesCache.has(cacheKey)) {
+        setLoading(true);
       }
-      if (res.ok) setData(await res.json());
-      if (rRes.ok) setLiveResults((await rRes.json()) as StudentCompletionResultOut[]);
-    } finally {
-      setLoading(false);
-    }
-  }, [apiUrl, sessionToken, subject, handleUnauthorized]);
+      setLoadErr(null);
+      try {
+        const [mcRes, lRes] = await Promise.all([
+          fetch(`${apiUrl}/student/academy/my-classes`, {
+            headers: { Authorization: `Bearer ${sessionToken}` },
+          }),
+          fetch(`${apiUrl}/student/academy/landing`, {
+            headers: { Authorization: `Bearer ${sessionToken}` },
+          }),
+        ]);
+        if (mcRes.status === 401 || lRes.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (mcRes.ok) {
+          const body = (await mcRes.json()) as AcademyMyClassesResponse;
+          myClassesCache.set(cacheKey, body);
+          setData(body);
+        } else {
+          setLoadErr(t('Could not refresh your classes right now.', 'உங்கள் வகுப்புகளை ஏற்ற முடியவில்லை.'));
+        }
+        if (lRes.ok) {
+          const lBody = (await lRes.json()) as AcademyLandingResponse;
+          myClassesLandingCache.set(cacheKey, lBody);
+          setLanding(lBody);
+        }
+      } catch {
+        if (!myClassesCache.has(cacheKey)) {
+          setLoadErr(t('Network error loading classes. Please retry.', 'பிணையப் பிழை. மீண்டும் முயல்க.'));
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [apiUrl, cacheKey, sessionToken, handleUnauthorized, t]
+  );
 
   useEffect(() => {
-    loadMyClasses();
+    void loadMyClasses(false);
   }, [loadMyClasses]);
+
+  useRegisterBackStep(
+    detailsClass !== null,
+    `my-classes-details-${detailsClass?.id ?? 0}`,
+    () => setDetailsClass(null)
+  );
+
+  const recordedCatalog = useMemo(() => landing?.recorded_classes || [], [landing]);
+
+  const findAuthorizedRecording = useCallback(
+    (cls: AcademyClassOut): AcademyClassOut | null => {
+      if (cls.class_type === 'recorded') return cls;
+      if (recordedCatalog.length === 0) return null;
+      const cSub = (cls.subject || '').toLowerCase();
+      const cTopic = (cls.topic || '').toLowerCase();
+      const cChap = (cls.chapter || '').toLowerCase();
+      const cTitle = (cls.title || '').toLowerCase();
+      return (
+        recordedCatalog.find((r) => {
+          if ((r.subject || '').toLowerCase() !== cSub) return false;
+          const hay = `${r.title} ${r.topic} ${r.chapter}`.toLowerCase();
+          return (
+            (cTopic && hay.includes(cTopic)) ||
+            (cChap && hay.includes(cChap)) ||
+            (cTitle && hay.includes(cTitle))
+          );
+        }) ?? null
+      );
+    },
+    [recordedCatalog]
+  );
+
+  // Build single strictly-deduplicated class list (no duplicate cards across sections)
+  const unifiedRows = useMemo<UnifiedClassRow[]>(() => {
+    if (!data && !landing) return [];
+    const seen = new Map<number, UnifiedClassRow>();
+
+    const classify = (c: AcademyClassOut): UnifiedStatus | null => {
+      if (c.status === 'cancelled' || c.status === 'archived') return null;
+      if (
+        c.watch_completed ||
+        c.status === 'completed' ||
+        c.status === 'ended'
+      ) {
+        return 'completed';
+      }
+      if (
+        c.status === 'live' ||
+        (c.class_type === 'recorded' && c.watch_progress_percent > 0 && c.watch_progress_percent < 100) ||
+        (c.class_type === 'recorded' && c.is_unlocked)
+      ) {
+        return 'in_progress';
+      }
+      return 'upcoming';
+    };
+
+    const candidates: AcademyClassOut[] = [
+      ...(data?.continue_watching || []),
+      ...(data?.unlocked_live || []),
+      ...(data?.unlocked_recorded || []),
+      ...(data?.completed_classes || []),
+      ...(data?.upcoming_enrolled || []),
+      ...(landing?.live_classes || []),
+    ];
+
+    candidates.forEach((c) => {
+      if (seen.has(c.id)) return;
+      const bucket = classify(c);
+      if (bucket) {
+        seen.set(c.id, { cls: c, bucket });
+      }
+    });
+
+    const rank = (r: UnifiedClassRow) => {
+      if (r.cls.status === 'live') return 0;
+      if (r.bucket === 'in_progress') return 1;
+      if (r.bucket === 'upcoming') return 2;
+      return 3;
+    };
+
+    return Array.from(seen.values()).sort((a, b) => rank(a) - rank(b));
+  }, [data, landing]);
+
+  const completedCount = useMemo(
+    () => unifiedRows.filter((r) => r.bucket === 'completed').length,
+    [unifiedRows]
+  );
+  const inProgressCount = useMemo(
+    () => unifiedRows.filter((r) => r.bucket === 'in_progress').length,
+    [unifiedRows]
+  );
+  const upcomingCount = useMemo(
+    () => unifiedRows.filter((r) => r.bucket === 'upcoming').length,
+    [unifiedRows]
+  );
+  const totalCount = unifiedRows.length;
+  const progressPct = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  const filteredRows = useMemo(
+    () => (filterKey === 'all' ? unifiedRows : unifiedRows.filter((r) => r.bucket === filterKey)),
+    [unifiedRows, filterKey]
+  );
 
   const handleOpenOrUnlock = (cls: AcademyClassOut) => {
     if (cls.is_unlocked || cls.required_xp === 0) {
@@ -110,346 +254,451 @@ export function DinoAcademyMyClasses({
         setUnlockErr(body.message || body.detail || 'Could not unlock.');
         return;
       }
+      const target = unlockTarget;
       setUnlockTarget(null);
-      await loadMyClasses();
+      await loadMyClasses(false);
+      onNavigate(target.class_type === 'live' ? 'academy_live' : 'academy_recorded', target.id);
     } catch {
-      setUnlockErr('Network error.');
+      setUnlockErr(t('Network error.', 'பிணையப் பிழை.'));
     } finally {
       setUnlockBusy(false);
     }
   };
 
-  const continueFirst = data?.continue_watching[0] || null;
-  const totalHw = (data?.homework_completed_count || 0) + (data?.homework_pending_count || 0);
+  const formatDateTimeLine = (c: AcademyClassOut) => {
+    if (c.scheduled_at) {
+      const dt = new Date(c.scheduled_at);
+      if (!Number.isNaN(dt.getTime())) {
+        const dateStr = dt.toLocaleDateString(lang === 'ta' ? 'ta-IN' : 'en-GB', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+        });
+        const timeStr = dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return `${dateStr}  |  ${timeStr}`;
+      }
+    }
+    if (c.scheduled_date_ist && c.start_time_ist) {
+      return `${c.scheduled_date_ist}  |  ${c.start_time_ist}`;
+    }
+    return c.duration_minutes > 0 ? `${c.duration_minutes} ${t('mins', 'நிமி')}` : t('Self-paced', 'சுய கற்றல்');
+  };
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.scrollContent}>
-      <AcademyWoodHeader
-        title="Dino Academy"
-        subtitle={lang === 'ta' ? 'என் வகுப்புகள்' : 'My Classes'}
-        tagline={lang === 'ta' ? 'உங்கள் திறந்த, தொடரும் & முடிந்த வகுப்புகள் அனைத்தும்!' : 'All your enrolled, unlocked and completed classes in one place!'}
-        availableXp={data?.available_xp ?? 0}
-        totalEarnedXp={data?.total_earned_xp ?? 0}
-        compact
-        isWide={isTablet}
-      />
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.centerShell}>
+        {/* HERO JUNGLE BANNER WITH ORIGINAL GRADUATION LEO + WOODEN "MY CLASSES" BOARD */}
+        <View style={[styles.bannerOuter, isWide && styles.bannerOuterWide]}>
+          <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
+          <View style={styles.bannerGrassEdge} />
 
-      <AcademySubjectFilterBar selected={subject} onSelect={setSubject} />
-
-      {loading && !data ? (
-        <View style={styles.loadingCard}>
-          <ActivityIndicator size="large" color="#16A34A" />
-        </View>
-      ) : null}
-
-      <View style={[styles.mainRow, !isDesktop && { flexDirection: 'column' }]}>
-        {/* Main Left Dashboard Sections matching Reference Image 5 */}
-        <View style={styles.centerCol}>
-          {/* Top Row: Continue Watching + My Class Overview */}
-          <View style={[styles.twoGrid, !isTablet && { flexDirection: 'column' }]}>
-            <View style={[styles.panelCard, { flex: 1.15 }]}>
-              <Text style={styles.panelTitle}>
-                ▶️ {lang === 'ta' ? 'தொடர்ந்து பார்க்கவும்' : 'Continue Watching'}
-              </Text>
-              {!continueFirst ? (
-                <Text style={styles.emptyTxt}>
-                  Start watching any unlocked class video to see quick resume progress here.
-                </Text>
-              ) : (
-                <View style={styles.continueRow}>
-                  <View style={{ width: 122 }}>
-                    <AcademyClassThumbnail apiUrl={apiUrl} item={continueFirst} height={74} />
-                  </View>
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text numberOfLines={1} style={styles.cardTitle}>{continueFirst.title}</Text>
-                    <Text style={styles.cardMeta}>
-                      Class {continueFirst.class_level} • {continueFirst.chapter || continueFirst.subject}
-                    </Text>
-                    <View style={styles.barTrack}>
-                      <View style={[styles.barFill, { width: `${Math.max(4, continueFirst.watch_progress_percent)}%` }]} />
-                    </View>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#15803D' }}>
-                        {continueFirst.watch_progress_percent}%
-                      </Text>
-                      <Pressable
-                        onPress={() => onNavigate('academy_recorded', continueFirst.id)}
-                        style={styles.greenPillBtn}
-                      >
-                        <Text style={styles.greenPillTxt}>▶ Resume</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                </View>
-              )}
+          <View style={[styles.heroRow, isTightPhone && styles.heroRowTight]}>
+            <View
+              style={[
+                styles.mascotBox,
+                {
+                  width: isWide ? 124 : isTightPhone ? 72 : 88,
+                  height: isWide ? 142 : isTightPhone ? 92 : 110,
+                },
+              ]}
+            >
+              <Image source={dinoAcademyGradMascot} style={styles.mascotImg} resizeMode="contain" />
             </View>
 
-            <View style={[styles.panelCard, { flex: 1 }]}>
-              <Text style={styles.panelTitle}>
-                📖 {lang === 'ta' ? 'என் வகுப்பு சுருக்கம்' : 'My Class Overview'}
-              </Text>
-              <View style={styles.overviewGrid}>
-                <View style={[styles.ovMiniCard, { backgroundColor: '#EEF2FF' }]}>
-                  <Text style={styles.ovNum}>{data?.unlocked_count ?? 0}</Text>
-                  <Text style={styles.ovLbl}>Unlocked Classes</Text>
-                </View>
-                <View style={[styles.ovMiniCard, { backgroundColor: '#DCFCE7' }]}>
-                  <Text style={styles.ovNum}>{data?.completed_count ?? 0}</Text>
-                  <Text style={styles.ovLbl}>Completed</Text>
-                </View>
-                <View style={[styles.ovMiniCard, { backgroundColor: '#DBEAFE' }]}>
-                  <Text style={styles.ovNum}>{data?.upcoming_count ?? 0}</Text>
-                  <Text style={styles.ovLbl}>Upcoming</Text>
-                </View>
-                <View style={[styles.ovMiniCard, { backgroundColor: '#FCE7F3' }]}>
-                  <Text style={styles.ovNum}>{data?.homework_pending_count ?? 0}</Text>
-                  <Text style={styles.ovLbl}>Homework Pending</Text>
+            <View style={[styles.boardCol, width >= 540 && { paddingRight: 64 }]}>
+              <View style={styles.eyebrowPill}>
+                <Text style={styles.eyebrowTxt}>{t('Dino Academy', 'டைனோ அகாடமி')}</Text>
+              </View>
+
+              <View style={[styles.woodBoardBox, isWide && styles.woodBoardBoxWide]}>
+                <Image
+                  source={{ uri: LIVE_WOOD_SIGN_URI }}
+                  style={styles.woodSignImg}
+                  resizeMode="stretch"
+                />
+                <View style={styles.woodTitleInner}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[styles.woodTitleTxt, isWide && styles.woodTitleTxtWide]}
+                  >
+                    {t('My Classes', 'என் வகுப்புகள்')}
+                  </Text>
                 </View>
               </View>
-            </View>
-          </View>
 
-          {/* Middle Quadrants: Unlocked Recorded + Unlocked Live */}
-          <View style={[styles.twoGrid, !isTablet && { flexDirection: 'column' }]}>
-            <View style={[styles.panelCard, { flex: 1 }]}>
-              <View style={styles.panelHdrRow}>
-                <Text style={styles.panelTitle}>
-                  🎬 {lang === 'ta' ? 'திறந்த பதிவு வகுப்புகள்' : `Unlocked Recorded Classes (${data?.unlocked_recorded.length ?? 0})`}
-                </Text>
-                <Pressable onPress={() => onNavigate('academy_recorded')}>
-                  <Text style={styles.viewAllTxt}>View All ›</Text>
-                </Pressable>
-              </View>
-              {(data?.unlocked_recorded || []).length === 0 ? (
-                <Text style={styles.emptyTxt}>No unlocked recorded classes yet.</Text>
-              ) : (
-                data!.unlocked_recorded.slice(0, 2).map((c) => (
-                  <View key={c.id} style={styles.miniClassRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={styles.cardTitle}>{c.title}</Text>
-                      <Text style={styles.cardMeta}>Class {c.class_level} • {c.watch_progress_percent}% watched</Text>
-                    </View>
-                    <Pressable onPress={() => onNavigate('academy_recorded', c.id)} style={styles.greenPillBtn}>
-                      <Text style={styles.greenPillTxt}>▶ Resume</Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-            </View>
-
-            <View style={[styles.panelCard, { flex: 1 }]}>
-              <View style={styles.panelHdrRow}>
-                <Text style={styles.panelTitle}>
-                  📡 {lang === 'ta' ? 'திறந்த நேரலை வகுப்புகள்' : `Unlocked Live Classes (${data?.unlocked_live.length ?? 0})`}
-                </Text>
-                <Pressable onPress={() => onNavigate('academy_live')}>
-                  <Text style={styles.viewAllTxt}>View All ›</Text>
-                </Pressable>
-              </View>
-              {(data?.unlocked_live || []).length === 0 ? (
-                <Text style={styles.emptyTxt}>No unlocked live classes yet.</Text>
-              ) : (
-                data!.unlocked_live.slice(0, 2).map((c) => (
-                  <View key={c.id} style={styles.miniClassRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={styles.cardTitle}>{c.title}</Text>
-                      <Text style={styles.cardMeta}>
-                        Class {c.class_level} • {formatLocalSchedule(c.scheduled_at, lang)}
-                      </Text>
-                    </View>
-                    <Pressable onPress={() => onNavigate('academy_live', c.id)} style={styles.greenPillBtn}>
-                      <Text style={styles.greenPillTxt}>Join Class</Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-            </View>
-          </View>
-
-          {/* Bottom Quadrants: Completed Classes + Upcoming Enrolled */}
-          <View style={[styles.twoGrid, !isTablet && { flexDirection: 'column' }]}>
-            <View style={[styles.panelCard, { flex: 1 }]}>
-              <View style={styles.panelHdrRow}>
-                <Text style={styles.panelTitle}>
-                  ✅ {lang === 'ta' ? 'முடிந்த வகுப்புகள்' : `Completed Classes (${data?.completed_classes.length ?? 0})`}
-                </Text>
-              </View>
-              {(data?.completed_classes || []).length === 0 ? (
-                <Text style={styles.emptyTxt}>Finish a lesson or live class to mark it completed.</Text>
-              ) : (
-                data!.completed_classes.slice(0, 2).map((c) => (
-                  <View key={c.id} style={styles.miniClassRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={styles.cardTitle}>{c.title}</Text>
-                      <Text style={styles.cardMeta}>Class {c.class_level} • 100%</Text>
-                    </View>
-                    <Pressable
-                      onPress={() => onNavigate(c.class_type === 'live' ? 'academy_live' : 'academy_recorded', c.id)}
-                      style={styles.greenPillBtn}
-                    >
-                      <Text style={styles.greenPillTxt}>↺ Watch Again</Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-            </View>
-
-            <View style={[styles.panelCard, { flex: 1 }]}>
-              <View style={styles.panelHdrRow}>
-                <Text style={styles.panelTitle}>
-                  📅 {lang === 'ta' ? 'வரவிருக்கும் வகுப்புகள்' : `Upcoming Enrolled Classes (${data?.upcoming_enrolled.length ?? 0})`}
-                </Text>
-                <Pressable onPress={() => onNavigate('academy_schedule')}>
-                  <Text style={styles.viewAllTxt}>Schedule ›</Text>
-                </Pressable>
-              </View>
-              {(data?.upcoming_enrolled || []).length === 0 ? (
-                <Text style={styles.emptyTxt}>No upcoming enrolled sessions right now.</Text>
-              ) : (
-                data!.upcoming_enrolled.slice(0, 2).map((c) => (
-                  <View key={c.id} style={styles.miniClassRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={styles.cardTitle}>{c.title}</Text>
-                      <Text style={styles.cardMeta}>{formatLocalSchedule(c.scheduled_at, lang)}</Text>
-                    </View>
-                    <Pressable onPress={() => onNavigate('academy_live', c.id)} style={styles.purplePillBtn}>
-                      <Text style={styles.greenPillTxt}>› Join</Text>
-                    </Pressable>
-                  </View>
-                ))
-              )}
-            </View>
-          </View>
-
-          {/* Bottom Bar: My Progress & Records matching Reference Image 5 */}
-          <View style={styles.panelCard}>
-            <Text style={styles.panelTitle}>
-              📊 {lang === 'ta' ? 'என் முன்னேற்றம் & பதிவுகள்' : 'My Progress & Records'}
-            </Text>
-            <View style={styles.recordsGrid}>
-              <View style={[styles.recStatBox, { backgroundColor: '#EFF6FF' }]}>
-                <Text style={styles.recStatTitle}>▶️ Viewing Progress</Text>
-                <Text style={styles.recStatBig}>{data?.overall_viewing_percent ?? 0}%</Text>
-              </View>
-              <View style={[styles.recStatBox, { backgroundColor: '#F0FDF4' }]}>
-                <Text style={styles.recStatTitle}>👥 Attendance</Text>
-                <Text style={styles.recStatBig}>{data?.attendance_percent ?? 0}%</Text>
-              </View>
-              <View style={[styles.recStatBox, { backgroundColor: '#FEF9C3' }]}>
-                <Text style={styles.recStatTitle}>🏆 Quiz Results</Text>
-                <Text style={styles.recStatBig}>{data?.avg_quiz_score_percent ?? 0}%</Text>
-              </View>
-              <View style={[styles.recStatBox, { backgroundColor: '#FDF4FF' }]}>
-                <Text style={styles.recStatTitle}>📝 Homework Status</Text>
-                <Text style={styles.recStatBig}>
-                  {data?.homework_completed_count ?? 0} / {totalHw}
+              <View style={styles.taglinePill}>
+                <Text style={styles.taglineTxt}>
+                  {t(
+                    'All your enrolled, unlocked and completed classes in one place!',
+                    'உங்கள் அனைத்து வகுப்புகளும் ஒரே இடத்தில்!'
+                  )}
                 </Text>
               </View>
             </View>
           </View>
 
-          {liveResults.length > 0 ? (
-            <View style={styles.panelCard}>
-              <Text style={styles.panelTitle}>
-                🏆 {lang === 'ta' ? 'நேரலை வகுப்பு வருகை & வினாடி-வினா முடிவுகள்' : 'Live Class Attendance & Quiz Results'}
-              </Text>
-              {liveResults.map((lr) => (
-                <View key={lr.class_id} style={styles.miniClassRow}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text numberOfLines={1} style={styles.cardTitle}>
-                      {lr.title} ({lr.subject})
-                    </Text>
-                    <Text style={styles.cardMeta}>
-                      👩‍🏫 {lr.teacher_name} • 📋 {lr.attendance_status.toUpperCase()} ({lr.attendance_percent}% •{' '}
-                      {formatDurationClock(lr.attendance_duration_seconds)})
-                    </Text>
-                    {lr.quiz_conducted ? (
-                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#4338CA' }}>
-                        🏆 {lr.quiz_title}: {lr.quiz_score} pts ({lr.quiz_correct_answers}/{lr.quiz_total_questions})
-                        {lr.quiz_rank ? ` • Rank #${lr.quiz_rank}` : ''}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              ))}
-            </View>
+          {width >= 540 ? (
+            <Image
+              source={{ uri: ACADEMY_BOOKS_STACK_URI }}
+              style={styles.cornerBooks}
+              resizeMode="contain"
+            />
           ) : null}
         </View>
 
-        {/* Right Sidebar: Recommendations + Achievements + Keep Learning Leo */}
-        <View style={[styles.rightCol, !isDesktop && { width: '100%' }]}>
-          <View style={styles.sidePanel}>
-            <View style={styles.purpleHdr}>
-              <Text style={styles.purpleHdrTxt}>⭐ Recommendations for You</Text>
-            </View>
-            <View style={{ padding: 10, gap: 8 }}>
-              {(data?.recommendations || []).slice(0, 3).map((cls) => (
-                <Pressable key={cls.id} onPress={() => handleOpenOrUnlock(cls)} style={styles.recRow}>
-                  <Image
-                    source={{ uri: resolveAcademyAssetUrl(apiUrl, cls.thumbnail_url) || getSubjectThumbnailUri(cls.subject, cls.title) }}
-                    style={styles.recImg}
-                    resizeMode="cover"
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={styles.cardTitle}>{cls.title}</Text>
-                    <Text style={styles.cardMeta}>
-                      Class {cls.class_level} • {formatMinutesLabel(cls.duration_minutes, lang)}
-                    </Text>
-                    <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#D97706' }}>
-                      ⭐ {cls.required_xp > 0 ? `${cls.required_xp} XP` : 'Free'}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-              {(data?.recommendations || []).length === 0 ? (
-                <Text style={styles.emptyTxt}>No recommendations yet.</Text>
-              ) : null}
-            </View>
-          </View>
+        {/* 4-COLUMN COMPACT STATS CAPSULE */}
+        <View style={styles.statsCard}>
+          {[
+            {
+              icon: '🎓',
+              label: t('Total Classes', 'மொத்த வகுப்புகள்'),
+              val: loading && !data ? '...' : totalCount,
+              bg: '#E0F2FE',
+              fg: '#0369A1',
+            },
+            {
+              icon: '✅',
+              label: t('Completed', 'முடிந்தவை'),
+              val: loading && !data ? '...' : completedCount,
+              bg: '#DCFCE7',
+              fg: '#15803D',
+            },
+            {
+              icon: '▶️',
+              label: t('In Progress', 'தொடரும்'),
+              val: loading && !data ? '...' : inProgressCount,
+              bg: '#FEF9C3',
+              fg: '#92400E',
+            },
+            {
+              icon: '📅',
+              label: t('Upcoming', 'வரவிருக்கும்'),
+              val: loading && !data ? '...' : upcomingCount,
+              bg: '#F3E8FF',
+              fg: '#6B21A8',
+            },
+          ].map((s, i) => (
+            <React.Fragment key={s.label}>
+              {i > 0 ? <View style={styles.statsDivider} /> : null}
+              <View style={styles.statCol}>
+                <Text style={styles.statTopIcon}>{s.icon}</Text>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  style={styles.statLbl}
+                >
+                  {s.label}
+                </Text>
+                <View style={[styles.statValPill, { backgroundColor: s.bg }]}>
+                  <Text style={[styles.statValTxt, { color: s.fg }]}>{s.val}</Text>
+                </View>
+              </View>
+            </React.Fragment>
+          ))}
+        </View>
 
-          <View style={styles.panelCard}>
-            <View style={styles.panelHdrRow}>
-              <Text style={styles.panelTitle}>🏆 My Achievements</Text>
-              <Pressable onPress={() => onNavigateTab && onNavigateTab('rewards')}>
-                <Text style={styles.viewAllTxt}>View All ›</Text>
+        {/* CLASS FILTER PILLS */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+          style={styles.filterScroll}
+        >
+          {(
+            [
+              { k: 'all', icon: '📖', en: 'All Classes', ta: 'அனைத்து வகுப்புகள்' },
+              { k: 'in_progress', icon: '▶️', en: 'In Progress', ta: 'தொடரும்' },
+              { k: 'completed', icon: '✅', en: 'Completed', ta: 'முடிந்தவை' },
+              { k: 'upcoming', icon: '📅', en: 'Upcoming', ta: 'வரவிருக்கும்' },
+            ] as const
+          ).map((f) => {
+            const active = filterKey === f.k;
+            return (
+              <Pressable
+                key={f.k}
+                accessibilityRole="button"
+                onPress={() => setFilterKey(f.k)}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+              >
+                <Text style={styles.filterPillIcon}>{f.icon}</Text>
+                <Text style={[styles.filterPillTxt, active && styles.filterPillTxtActive]}>
+                  {lang === 'ta' ? f.ta : f.en}
+                </Text>
               </Pressable>
-            </View>
-            <View style={styles.achRow}>
-              <View style={styles.achBadge}>
-                <Text style={{ fontSize: 22 }}>🔥</Text>
-                <Text style={styles.achLbl}>Class Achiever</Text>
-              </View>
-              <View style={styles.achBadge}>
-                <Text style={{ fontSize: 22 }}>⭐</Text>
-                <Text style={styles.achLbl}>Level {data?.level ?? 1}</Text>
-              </View>
-              <View style={styles.achBadge}>
-                <Text style={{ fontSize: 22 }}>🎓</Text>
-                <Text style={styles.achLbl}>Quiz Explorer</Text>
-              </View>
-            </View>
-          </View>
+            );
+          })}
+        </ScrollView>
 
-          <View style={styles.keepLearningCard}>
-            <Image source={{ uri: getAcademyLeoUri('trophy') }} style={{ width: 76, height: 78 }} resizeMode="contain" />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={{ fontSize: 15, fontWeight: '900', color: '#92400E' }}>Keep Learning!</Text>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: '#78350F' }}>
-                Complete more classes, quizzes and homework to earn more Available XP!
+        {/* ERROR RETRY BANNER */}
+        {loadErr ? (
+          <View style={styles.errCard}>
+            <Text style={styles.errTxt}>{loadErr}</Text>
+            <Pressable onPress={() => void loadMyClasses(false)} style={styles.retryBtn}>
+              <Text style={styles.retryBtnTxt}>{t('Retry', 'மீண்டும் முயல்க')}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* CLASS CARDS (1-COL MOBILE, BALANCED 2-COL TABLET/DESKTOP) */}
+        {loading && unifiedRows.length === 0 ? (
+          <View style={styles.loadingCard}>
+            <ActivityIndicator size="small" color="#16A34A" />
+            <Text style={styles.loadingTxt}>
+              {t('Loading your enrolled classes...', 'உங்கள் வகுப்புகள் ஏற்றப்படுகின்றன...')}
+            </Text>
+          </View>
+        ) : filteredRows.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Image source={dinoAcademyGradMascot} style={styles.emptyDino} resizeMode="contain" />
+            <Text style={styles.emptyTitle}>
+              {filterKey === 'all'
+                ? t('No Enrolled Classes Yet', 'இன்னும் வகுப்புகள் எதுவும் இல்லை')
+                : t('No Classes in This Filter', 'இந்த வடிப்பானில் வகுப்புகள் இல்லை')}
+            </Text>
+            <Text style={styles.emptySub}>
+              {t(
+                'Explore Dino Academy live and recorded lessons to start building your learning journey!',
+                'நேரலை மற்றும் பதிவு செய்யப்பட்ட வகுப்புகளைப் பார்த்து கற்கத் தொடங்குங்கள்!'
+              )}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                filterKey !== 'all' ? setFilterKey('all') : onNavigate('academy_recorded')
+              }
+              style={styles.emptyCtaBtn}
+            >
+              <Text style={styles.emptyCtaTxt}>
+                {filterKey !== 'all'
+                  ? t('Show All Classes', 'அனைத்து வகுப்புகளையும் காட்டு')
+                  : t('Explore Recorded Classes →', 'வகுப்புகளைக் காண்க →')}
               </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={[styles.cardsGrid, isWide && styles.cardsGridWide]}>
+            {filteredRows.map(({ cls, bucket }) => {
+              const isLiveNow = cls.status === 'live';
+              const isCompleted = bucket === 'completed';
+              const isUpcoming = bucket === 'upcoming';
+              const isInProgress = bucket === 'in_progress';
+              const matchedRecording = isCompleted ? findAuthorizedRecording(cls) : null;
+
+              const thumbUri =
+                resolveAcademyAssetUrl(apiUrl, cls.thumbnail_url) ||
+                getLiveClassThumbUri(cls.subject, cls.title, cls.topic || cls.chapter);
+
+              const cardTitle = lang === 'ta' && cls.tamil_title ? cls.tamil_title : cls.title;
+              const rawTopic = cls.topic || cls.chapter || cls.subject || '';
+              const showTopic =
+                rawTopic && !cardTitle.toLowerCase().includes(rawTopic.toLowerCase())
+                  ? rawTopic
+                  : '';
+
+              return (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.classCard,
+                    isWide && styles.classCardHalf,
+                    isLiveNow
+                      ? styles.cardLiveBorder
+                      : isCompleted
+                        ? styles.cardCompletedBorder
+                        : isInProgress
+                          ? styles.cardInProgBorder
+                          : styles.cardUpcomingBorder,
+                  ]}
+                >
+                  <View style={styles.cardThumbBox}>
+                    <Image source={{ uri: thumbUri }} style={styles.cardThumbImg} resizeMode="cover" />
+                  </View>
+
+                  <View style={styles.cardMidCol}>
+                    <Text style={styles.cardTitle}>{cardTitle}</Text>
+                    {showTopic ? <Text style={styles.cardTopic}>{showTopic}</Text> : null}
+                    <Text style={styles.cardMetaLine}>📅 {formatDateTimeLine(cls)}</Text>
+                    <Text style={styles.cardMetaLine}>👤 {cls.teacher_name}</Text>
+                  </View>
+
+                  <View style={styles.cardRightCol}>
+                    {isLiveNow ? (
+                      <>
+                        <View style={styles.liveChip}>
+                          <Text style={styles.liveChipTxt}>((•)) {t('Live Now', 'நேரலை')}</Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => handleOpenOrUnlock(cls)}
+                          style={({ pressed }) => [styles.joinGreenBtn, pressed && { opacity: 0.86 }]}
+                        >
+                          <Text style={styles.joinGreenTxt}>
+                            ▶ {t('Join Live Class', 'வகுப்பில் சேர்')}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : isCompleted ? (
+                      <>
+                        <View style={styles.completedTag}>
+                          <Text style={styles.completedTagTxt}>✓ {t('Completed', 'முடிந்தது')}</Text>
+                        </View>
+                        {matchedRecording ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => handleOpenOrUnlock(matchedRecording)}
+                            style={({ pressed }) => [styles.watchOutlineBtn, pressed && { opacity: 0.85 }]}
+                          >
+                            <Text style={styles.watchOutlinePlay}>▶</Text>
+                            <Text style={styles.watchOutlineTxt}>
+                              {t('Watch Recording', 'பதிவைப் பார்')}
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setDetailsClass(cls)}
+                          style={({ pressed }) => [styles.detailsBtn, pressed && { opacity: 0.85 }]}
+                        >
+                          <Text style={styles.detailsBtnTxt}>{t('View Details', 'விவரம்')}</Text>
+                        </Pressable>
+                      </>
+                    ) : isInProgress ? (
+                      <>
+                        <View style={styles.inProgTag}>
+                          <Text style={styles.inProgTagTxt}>▶ {t('In Progress', 'தொடரும்')}</Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => handleOpenOrUnlock(cls)}
+                          style={({ pressed }) => [styles.purpleCtaBtn, pressed && { opacity: 0.86 }]}
+                        >
+                          <Text style={styles.purpleCtaTxt}>▶ {t('Continue', 'தொடர்')}</Text>
+                        </Pressable>
+                      </>
+                    ) : isUpcoming ? (
+                      <>
+                        <View style={styles.upcomingTag}>
+                          <Text style={styles.upcomingTagTxt}>🕒 {t('Upcoming', 'வரவிருக்கும்')}</Text>
+                        </View>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => handleOpenOrUnlock(cls)}
+                          style={({ pressed }) => [styles.purpleCtaBtn, pressed && { opacity: 0.86 }]}
+                        >
+                          <Text style={styles.purpleCtaTxt}>
+                            🔔 {t('Waiting Room', 'காத்திருப்பு அறை')}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {/* COMPACT BOTTOM "MY CLASS PROGRESS" CARD */}
+        <View style={styles.bottomProgCard}>
+          <Image source={{ uri: TARGET_BULLSEYE_URI }} style={styles.bullseyeImg} resizeMode="contain" />
+          <View style={styles.bottomProgCol}>
+            <View style={styles.bottomProgTopRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bottomProgTitle}>
+                  {t('My Class Progress', 'என் வகுப்பு முன்னேற்றம்')}
+                </Text>
+                <Text style={styles.bottomProgSub}>
+                  {t(
+                    `${completedCount} of ${totalCount} classes completed`,
+                    `${totalCount} வகுப்புகளில் ${completedCount} முடிந்தது`
+                  )}
+                </Text>
+              </View>
+              <Text style={styles.bottomProgPct}>{progressPct}%</Text>
+            </View>
+            <View style={styles.bottomProgTrack}>
+              <View
+                style={[
+                  styles.bottomProgFill,
+                  { width: `${progressPct > 0 ? Math.max(5, progressPct) : 0}%` },
+                ]}
+              />
             </View>
           </View>
         </View>
       </View>
 
+      {/* Completed Class Details Modal */}
+      <Modal
+        visible={detailsClass !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDetailsClass(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>📘 {t('Class Details', 'வகுப்பு விவரங்கள்')}</Text>
+              <Pressable onPress={() => setDetailsClass(null)} style={styles.modalCloseBtn}>
+                <Text style={styles.modalCloseTxt}>✕</Text>
+              </Pressable>
+            </View>
+            {detailsClass ? (
+              <View style={{ gap: 8 }}>
+                <Text style={styles.detailTitle}>
+                  {lang === 'ta' && detailsClass.tamil_title
+                    ? detailsClass.tamil_title
+                    : detailsClass.title}
+                </Text>
+                <Text style={styles.detailLine}>
+                  📖 {detailsClass.topic || detailsClass.chapter || detailsClass.subject}
+                </Text>
+                <Text style={styles.detailLine}>📅 {formatDateTimeLine(detailsClass)}</Text>
+                <Text style={styles.detailLine}>👤 {detailsClass.teacher_name}</Text>
+                {(detailsClass.tamil_description && lang === 'ta') || detailsClass.description ? (
+                  <View style={styles.detailNotesBox}>
+                    <Text style={styles.detailNotesTxt}>
+                      {(lang === 'ta' && detailsClass.tamil_description) ||
+                        detailsClass.description}
+                    </Text>
+                  </View>
+                ) : null}
+                {(detailsClass.materials_json || []).map((m, i) => (
+                  <Pressable
+                    key={`${m.title}-${i}`}
+                    onPress={() => {
+                      const u = resolveAcademyAssetUrl(apiUrl, m.file_url);
+                      if (u) void Linking.openURL(u);
+                    }}
+                    style={styles.detailMatRow}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#1D4ED8', flex: 1 }}>
+                      📄 {m.title}
+                    </Text>
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: '#2563EB' }}>⬇</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
       <AcademyXpUnlockModal
         visible={Boolean(unlockTarget)}
         targetClass={unlockTarget}
-        availableXp={data?.available_xp ?? 0}
-        totalEarnedXp={data?.total_earned_xp ?? 0}
+        availableXp={data?.available_xp ?? student?.totalXp ?? 0}
+        totalEarnedXp={data?.total_earned_xp ?? student?.totalXp ?? 0}
         busy={unlockBusy}
         errorMsg={unlockErr}
-        onConfirm={handleConfirmUnlock}
+        onConfirm={() => void handleConfirmUnlock()}
         onClose={() => setUnlockTarget(null)}
         onGoEarnXp={() => {
           setUnlockTarget(null);
@@ -462,82 +711,425 @@ export function DinoAcademyMyClasses({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  scrollContent: { paddingBottom: 24 },
-  loadingCard: { padding: 24, alignItems: 'center' },
-  mainRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  centerCol: { flex: 1.75, gap: 12, minWidth: 0 },
-  rightCol: { width: 280, gap: 12 },
-  twoGrid: { flexDirection: 'row', gap: 12 },
-  panelCard: {
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: 18,
-    padding: 12,
+  root: { flex: 1, width: '100%', backgroundColor: 'transparent' },
+  scrollContent: {
+    paddingHorizontal: 4,
+    paddingTop: 4,
+    paddingBottom: 26,
+    alignItems: 'center',
+  },
+  centerShell: { width: '100%', maxWidth: 960, gap: 10 },
+
+  bannerOuter: {
+    position: 'relative',
+    width: '100%',
+    borderRadius: 20,
+    overflow: 'hidden',
+    backgroundColor: '#BAE6FD',
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    paddingTop: 8,
+    paddingBottom: 18,
+    paddingHorizontal: 8,
+  },
+  bannerOuterWide: { paddingTop: 12, paddingBottom: 20, paddingHorizontal: 18 },
+  forestBgImg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  bannerGrassEdge: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 16,
+    backgroundColor: '#4ADE80',
+    opacity: 0.45,
+  },
+  heroRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
+    zIndex: 2,
+  },
+  heroRowTight: { gap: 4 },
+  mascotBox: { alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0 },
+  mascotImg: { width: '100%', height: '100%' },
+  boardCol: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5 },
+  eyebrowPill: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    borderWidth: 2,
+    borderColor: '#582C0B',
+  },
+  eyebrowTxt: { fontSize: 11, fontWeight: '900', color: '#582C0B' },
+  woodBoardBox: {
+    position: 'relative',
+    width: '100%',
+    maxWidth: 420,
+    minHeight: 70,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+  },
+  woodBoardBoxWide: { maxWidth: 460, minHeight: 84, paddingVertical: 13 },
+  woodSignImg: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
+  },
+  woodTitleInner: { alignItems: 'center', justifyContent: 'center', width: '100%', zIndex: 2 },
+  woodTitleTxt: {
+    fontSize: 22,
+    lineHeight: 27,
+    fontWeight: '900',
+    color: '#FDE047',
+    textAlign: 'center',
+    textShadowColor: '#451A03',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 3,
+  },
+  woodTitleTxtWide: { fontSize: 27, lineHeight: 32 },
+  taglinePill: {
+    backgroundColor: '#FEF9E7',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 4.5,
+    borderWidth: 1.5,
+    borderColor: '#CA8A04',
+    maxWidth: '100%',
+  },
+  taglineTxt: {
+    fontSize: 11,
+    lineHeight: 14.5,
+    fontWeight: '900',
+    color: '#451A03',
+    textAlign: 'center',
+  },
+  cornerBooks: {
+    position: 'absolute',
+    right: 10,
+    bottom: 4,
+    width: 66,
+    height: 44,
+    zIndex: 3,
+  },
+
+  statsCard: {
+    marginTop: -12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#D1FAE5',
+    paddingVertical: 9,
+    paddingHorizontal: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    shadowColor: '#14532D',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+    zIndex: 4,
+  },
+  statCol: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+    gap: 3,
+  },
+  statTopIcon: { fontSize: 16 },
+  statLbl: { fontSize: 10.5, fontWeight: '800', color: '#1E293B', textAlign: 'center' },
+  statValPill: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    minWidth: 44,
+    alignItems: 'center',
+  },
+  statValTxt: { fontSize: 13.5, fontWeight: '900' },
+  statsDivider: { width: 1, height: 42, backgroundColor: '#E2E8F0' },
+
+  filterScroll: { width: '100%', flexGrow: 0 },
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 2 },
+  filterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
     borderWidth: 1.5,
     borderColor: '#BBF7D0',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
-  panelHdrRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  panelTitle: { fontSize: 14.5, fontWeight: '900', color: '#0F172A' },
-  viewAllTxt: { fontSize: 12, fontWeight: '800', color: '#2563EB' },
-  emptyTxt: { fontSize: 12, color: '#64748B', fontWeight: '600', paddingVertical: 6 },
-  continueRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  cardTitle: { fontSize: 13, fontWeight: '900', color: '#0F172A' },
-  cardMeta: { fontSize: 11.5, fontWeight: '600', color: '#64748B' },
-  barTrack: { height: 7, backgroundColor: '#E2E8F0', borderRadius: 999, overflow: 'hidden', marginVertical: 3 },
-  barFill: { height: '100%', backgroundColor: '#16A34A', borderRadius: 999 },
-  greenPillBtn: { backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
-  purplePillBtn: { backgroundColor: '#7C3AED', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5 },
-  greenPillTxt: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '900' },
-  overviewGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  ovMiniCard: { width: '47.5%', borderRadius: 12, padding: 8, alignItems: 'center' },
-  ovNum: { fontSize: 18, fontWeight: '900', color: '#0F172A' },
-  ovLbl: { fontSize: 11, fontWeight: '800', color: '#475569', textAlign: 'center' },
-  miniClassRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  recordsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  recStatBox: { flex: 1, minWidth: 135, borderRadius: 12, padding: 10, gap: 4 },
-  recStatTitle: { fontSize: 11.5, fontWeight: '800', color: '#334155' },
-  recStatBig: { fontSize: 18, fontWeight: '900', color: '#0F172A' },
-  sidePanel: {
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: 18,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: '#D8B4FE',
-  },
-  purpleHdr: { backgroundColor: '#8B5CF6', paddingHorizontal: 12, paddingVertical: 9 },
-  purpleHdrTxt: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' },
-  recRow: {
-    flexDirection: 'row',
-    gap: 8,
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    padding: 7,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  recImg: { width: 54, height: 40, borderRadius: 8 },
-  achRow: { flexDirection: 'row', gap: 6, justifyContent: 'space-between' },
-  achBadge: { flex: 1, backgroundColor: '#FEFCE8', borderRadius: 12, padding: 8, alignItems: 'center', gap: 3, borderWidth: 1, borderColor: '#FDE047' },
-  achLbl: { fontSize: 10.5, fontWeight: '800', color: '#78350F', textAlign: 'center' },
-  keepLearningCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  filterPillActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
+  filterPillIcon: { fontSize: 12 },
+  filterPillTxt: { fontSize: 12.5, fontWeight: '900', color: '#1E293B' },
+  filterPillTxtActive: { color: '#FFFFFF' },
+
+  errCard: {
     backgroundColor: '#FEF3C7',
-    borderRadius: 18,
-    padding: 12,
-    borderWidth: 2,
+    borderRadius: 16,
+    borderWidth: 1.5,
     borderColor: '#F59E0B',
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  errTxt: { flex: 1, fontSize: 12.5, fontWeight: '800', color: '#92400E' },
+  retryBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  retryBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+
+  loadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  loadingTxt: { fontSize: 13.5, fontWeight: '800', color: '#15803D' },
+
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 22,
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyDino: { width: 88, height: 100 },
+  emptyTitle: { fontSize: 16, fontWeight: '900', color: '#0F172A', textAlign: 'center' },
+  emptySub: { fontSize: 12.5, color: '#64748B', textAlign: 'center', maxWidth: 440 },
+  emptyCtaBtn: {
+    marginTop: 4,
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+  },
+  emptyCtaTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+
+  cardsGrid: { gap: 10, width: '100%' },
+  cardsGridWide: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 12,
+    columnGap: 12,
+  },
+  classCard: {
+    width: '100%',
+    borderRadius: 18,
+    borderWidth: 2,
+    padding: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  classCardHalf: { width: '49%' },
+  cardLiveBorder: { backgroundColor: '#F0FDF4', borderColor: '#4ADE80' },
+  cardCompletedBorder: { backgroundColor: '#F0F9FF', borderColor: '#60A5FA' },
+  cardInProgBorder: { backgroundColor: '#FFFBEB', borderColor: '#FBBF24' },
+  cardUpcomingBorder: { backgroundColor: '#FFF1F6', borderColor: '#F9A8D4' },
+
+  cardThumbBox: {
+    width: 82,
+    height: 78,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    flexShrink: 0,
+  },
+  cardThumbImg: { width: '100%', height: '100%' },
+  cardMidCol: { flex: 1, minWidth: 0, gap: 2 },
+  cardTitle: { fontSize: 14.5, fontWeight: '900', color: '#0F172A' },
+  cardTopic: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 2 },
+  cardMetaLine: { fontSize: 11.5, fontWeight: '800', color: '#1E293B' },
+
+  cardRightCol: {
+    flexShrink: 0,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  liveChip: {
+    backgroundColor: '#DC2626',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  liveChipTxt: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
+  joinGreenBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  joinGreenTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  completedTag: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#22C55E',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  completedTagTxt: { color: '#15803D', fontSize: 11, fontWeight: '900' },
+  watchOutlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderColor: '#CBD5E1',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  watchOutlinePlay: { color: '#16A34A', fontSize: 11.5, fontWeight: '900' },
+  watchOutlineTxt: { color: '#0F172A', fontSize: 11.5, fontWeight: '900' },
+  detailsBtn: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#94A3B8',
+    borderWidth: 1.2,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  detailsBtnTxt: { color: '#334155', fontSize: 11, fontWeight: '900' },
+  inProgTag: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#60A5FA',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  inProgTagTxt: { color: '#1D4ED8', fontSize: 11, fontWeight: '900' },
+  upcomingTag: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#60A5FA',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  upcomingTagTxt: { color: '#1D4ED8', fontSize: 11, fontWeight: '900' },
+  purpleCtaBtn: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  purpleCtaTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+
+  bottomProgCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  bullseyeImg: { width: 42, height: 42, flexShrink: 0 },
+  bottomProgCol: { flex: 1, minWidth: 0, gap: 6 },
+  bottomProgTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  bottomProgTitle: { fontSize: 14.5, fontWeight: '900', color: '#0F172A' },
+  bottomProgSub: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  bottomProgPct: { fontSize: 16, fontWeight: '900', color: '#15803D' },
+  bottomProgTrack: {
+    width: '100%',
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  bottomProgFill: { height: '100%', borderRadius: 999, backgroundColor: '#16A34A' },
+
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 440,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 16,
+    gap: 10,
+  },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  modalTitle: { fontSize: 16, fontWeight: '900', color: '#0F172A' },
+  modalCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseTxt: { fontSize: 14, fontWeight: '900', color: '#475569' },
+  detailTitle: { fontSize: 16, fontWeight: '900', color: '#0F172A' },
+  detailLine: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  detailNotesBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  detailNotesTxt: { fontSize: 12.5, color: '#334155', lineHeight: 18 },
+  detailMatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#EFF6FF',
+    borderRadius: 10,
+    padding: 9,
   },
 });

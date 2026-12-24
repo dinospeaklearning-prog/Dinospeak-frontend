@@ -1565,8 +1565,11 @@ export function DinoStudentDashboardView({
           activeView !== 'fun_storytelling' &&
           activeView !== 'fun_rhymes' &&
           activeView !== 'academy' &&
+          activeView !== 'academy_live' &&
+          activeView !== 'academy_recorded' &&
           activeView !== 'academy_schedule' &&
-          !(activeView === 'academy_live' && liveRoomActive) ? (
+          activeView !== 'academy_my_classes' &&
+          activeView !== 'academy_homework' ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
                 {activeView === 'shop'
@@ -1577,15 +1580,7 @@ export function DinoStudentDashboardView({
                       ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
                       : activeView === 'profile'
                         ? `👤 ${t('Student Profile', 'மாணவர் சுயவிவரம்')}`
-                        : activeView === 'academy_live'
-                                      ? `📡 ${t('Live Classes', 'நேரலை வகுப்புகள்')}`
-                                      : activeView === 'academy_recorded'
-                                        ? `🎬 ${t('Recorded Classes', 'பதிவு வகுப்புகள்')}`
-                                        : activeView === 'academy_my_classes'
-                                            ? `📖 ${t('My Classes', 'என் வகுப்புகள்')}`
-                                            : activeView === 'academy_homework'
-                                              ? `✅ ${t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')}`
-                                              : activeView === 'courses_explore'
+                        : activeView === 'courses_explore'
                                                 ? `🧭 ${t('Explore Courses', 'பாடப்பிரிவுகள்')}`
                                                 : activeView === 'courses_my'
                                                   ? `📖 ${t('My Courses', 'என் பாடப்பிரிவுகள்')}`
@@ -2659,63 +2654,7 @@ export function DinoStudentDashboardView({
                 />
               ) : null}
 
-              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV SHOWN ONLY ON SECONDARY PAGES THAT USE IT) */}
-              {!(activeView === 'academy_live' && liveRoomActive) &&
-              (activeView === 'academy_recorded' ||
-                activeView === 'academy_my_classes' ||
-                activeView === 'academy_homework') ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8, paddingVertical: 2, alignItems: 'center' }}
-                  style={{ width: '100%', height: 42, flexGrow: 0, flexShrink: 0 }}
-                >
-                  {(
-                    [
-                      { k: 'academy', icon: '🎓', en: 'Academy Home', ta: 'முகப்பு' },
-                      { k: 'academy_live', icon: '📡', en: 'Live Classes', ta: 'நேரலை' },
-                      { k: 'academy_recorded', icon: '🎬', en: 'Recorded', ta: 'பதிவுகள்' },
-                      { k: 'academy_schedule', icon: '📅', en: 'Class Schedule', ta: 'வகுப்பு அட்டவணை' },
-                      { k: 'academy_my_classes', icon: '📖', en: 'My Classes', ta: 'என் வகுப்புகள்' },
-                      { k: 'academy_homework', icon: '✅', en: 'Homework & Quizzes', ta: 'வீட்டுப்பாடம்' },
-                    ] as const
-                  ).map((item) => {
-                    const isAct = activeView === item.k;
-                    return (
-                      <Pressable
-                        key={item.k}
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setAcademyDropdownOpen(true);
-                          setActiveView(item.k);
-                        }}
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 6,
-                          backgroundColor: isAct ? '#15803D' : '#FFFFFF',
-                          borderColor: isAct ? '#166534' : '#BBF7D0',
-                          borderWidth: 1.5,
-                          borderRadius: 999,
-                          paddingHorizontal: 13,
-                          paddingVertical: 7,
-                        }}
-                      >
-                        <Text style={{ fontSize: 13 }}>{item.icon}</Text>
-                        <Text
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: '800',
-                            color: isAct ? '#FFFFFF' : '#14532D',
-                          }}
-                        >
-                          {t(item.en, item.ta)}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
+              {/* VIEW 7: DINO ACADEMY SECTIONS (All upgraded Academy pages render their own custom wooden jungle headers cleanly without duplicate horizontal tabs) */}
 
               {activeView === 'courses_explore' || activeView === 'courses_my' ? (
                 <DinoStudentCoursesModule

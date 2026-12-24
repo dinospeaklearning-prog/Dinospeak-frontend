@@ -489,3 +489,51 @@ export function getLiveClassThumbUri(subject: string, title: string, topic?: str
   <text x="70" y="104" text-anchor="middle" font-family="Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#FFFFFF">${caption}</text>
 </svg>`);
 }
+
+export const HW_BOOK_ICON_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect x="8" y="14" width="48" height="36" rx="7" fill="#38BDF8" stroke="#0284C7" stroke-width="2.5"/>
+  <path d="M12 17 Q32 22 32 22 L32 45 Q22 43 12 45 Z" fill="#FFFFFF"/>
+  <path d="M52 17 Q32 22 32 22 L32 45 Q42 43 52 45 Z" fill="#F0F9FF"/>
+  <line x1="32" y1="21" x2="32" y2="46" stroke="#0369A1" stroke-width="2"/>
+  <g transform="rotate(-38 42 28)">
+    <rect x="33" y="21" width="22" height="8" rx="2.5" fill="#FACC15" stroke="#B45309" stroke-width="1.8"/>
+    <polygon points="33,21 26,25 33,29" fill="#FEF3C7" stroke="#B45309" stroke-width="1.5"/>
+  </g>
+</svg>`);
+
+export const HW_QUIZ_PENDING_ICON_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect x="13" y="11" width="34" height="44" rx="7" fill="#93C5FD" stroke="#1D4ED8" stroke-width="2.5"/>
+  <rect x="18" y="16" width="24" height="34" rx="4" fill="#FFFFFF"/>
+  <rect x="23" y="7" width="14" height="7" rx="3" fill="#1D4ED8"/>
+  <path d="M21 25 L23 27 L27 23" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="30" y1="25" x2="39" y2="25" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M21 34 L23 36 L27 32" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="30" y1="34" x2="39" y2="34" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="46" cy="46" r="12" fill="#7C3AED" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="46" y="51" text-anchor="middle" font-family="Arial,sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF">?</text>
+</svg>`);
+
+export const HW_COMPLETED_ICON_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <rect x="13" y="11" width="34" height="44" rx="7" fill="#86EFAC" stroke="#15803D" stroke-width="2.5"/>
+  <rect x="18" y="16" width="24" height="34" rx="4" fill="#FFFFFF"/>
+  <rect x="23" y="7" width="14" height="7" rx="3" fill="#15803D"/>
+  <path d="M21 25 L23 27 L27 23" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="30" y1="25" x2="39" y2="25" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M21 34 L23 36 L27 32" fill="none" stroke="#16A34A" stroke-width="2.2" stroke-linecap="round"/>
+  <line x1="30" y1="34" x2="39" y2="34" stroke="#94A3B8" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="46" cy="46" r="12" fill="#16A34A" stroke="#FFFFFF" stroke-width="2.5"/>
+  <path d="M40 46 L44 50 L52 41" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>`);
+
+export const TARGET_BULLSEYE_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52">
+  <circle cx="26" cy="27" r="20" fill="#EF4444" stroke="#B91C1C" stroke-width="2"/>
+  <circle cx="26" cy="27" r="14" fill="#FFFFFF"/>
+  <circle cx="26" cy="27" r="8.5" fill="#EF4444"/>
+  <circle cx="26" cy="27" r="3.5" fill="#FDE047"/>
+  <line x1="27" y1="26" x2="43" y2="10" stroke="#451A03" stroke-width="3" stroke-linecap="round"/>
+  <polygon points="39,9 46,7 44,14" fill="#3B82F6"/>
+</svg>`);
