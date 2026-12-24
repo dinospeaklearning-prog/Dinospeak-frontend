@@ -15,8 +15,27 @@ import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import forestBannerBg from '../../assets/funzone-forest-banner.webp';
 import { getRhymeStageUri } from './FunZoneArtAssets';
-import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
+import { FunZoneMascot, svgToDataUri } from './FunZoneShared';
 import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
+
+const RHYMES_WOOD_PLAQUE_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="128" viewBox="0 0 520 128">
+  <defs>
+    <linearGradient id="rwWood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C97D38"/>
+      <stop offset="50%" stop-color="#9A5924"/>
+      <stop offset="100%" stop-color="#763F14"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="44" cy="22" rx="28" ry="12" transform="rotate(-22 44 22)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="476" cy="22" rx="28" ry="12" transform="rotate(22 476 22)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <rect x="20" y="18" width="480" height="96" rx="24" fill="#451A03" opacity="0.32"/>
+  <rect x="18" y="12" width="484" height="94" rx="24" fill="url(#rwWood)" stroke="#582C0B" stroke-width="4.5"/>
+  <rect x="28" y="20" width="464" height="78" rx="18" fill="none" stroke="#DF9F5E" stroke-width="2" opacity="0.65"/>
+  <circle cx="38" cy="59" r="5" fill="#FACC15" stroke="#854D0E" stroke-width="2"/>
+  <circle cx="482" cy="59" r="5" fill="#FACC15" stroke="#854D0E" stroke-width="2"/>
+</svg>
+`);
 
 export interface DinoRhymesModuleProps {
   apiUrl: string;
@@ -499,21 +518,36 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   }
 
   // ── RHYMES DASHBOARD VIEW ──────────────────────────────────────────────────
+  const gridPairs = RHYME_CATEGORIES.slice(0, 6);
+  const tamilCat = RHYME_CATEGORIES[6];
+
   return (
     <View style={styles.root}>
-      {/* Jungle Forest Banner + Headphone Dino + Wooden Rhymes Title Board */}
+      {/* Lush Jungle Forest Banner + Headphone Dino + Large Wooden Rhymes Board */}
       <View style={styles.forestStage}>
         <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
         <View style={[styles.heroTopRow, isTightPhone && styles.heroTopRowTight]}>
           <View style={styles.mascotWrap}>
-            <FunZoneMascot activity="music" size={isWide ? 106 : isTightPhone ? 72 : 86} />
+            <FunZoneMascot activity="music" size={isWide ? 112 : isTightPhone ? 80 : 96} />
           </View>
           <View style={styles.heroBoardCol}>
-            <WoodenTitleBoard
-              title={t('🎵 Rhymes', '🎵 பாடல்கள்')}
-              subtitle={t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
-              compact={!isWide}
-            />
+            <View style={[styles.rhymesWoodWrap, isWide && styles.rhymesWoodWrapWide]}>
+              <Image
+                source={{ uri: RHYMES_WOOD_PLAQUE_URI }}
+                style={styles.forestBgImg}
+                resizeMode="stretch"
+              />
+              <View style={styles.rhymesWoodInner}>
+                <Text style={[styles.rhymesWoodTitle, isWide && styles.rhymesWoodTitleWide]}>
+                  🎵 {t('Rhymes', 'பாடல்கள்')}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.rhymesSubCapsule}>
+              <Text style={styles.rhymesSubTxt}>
+                {t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
+              </Text>
+            </View>
           </View>
         </View>
       </View>
@@ -535,23 +569,45 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         ) : null}
       </View>
 
-      {/* Category Filter Pills */}
-      <View style={styles.catWrapRow}>
-        {RHYME_CATEGORIES.map((c) => {
-          const active = category === c.key;
-          return (
-            <Pressable
-              key={c.key}
-              accessibilityRole="button"
-              onPress={() => setCategory(c.key)}
-              style={[styles.catPill, active && styles.catPillActive]}
-            >
-              <Text style={[styles.catPillTxt, active && styles.catPillTxtActive]}>
-                {c.icon} {t(c.en, c.ta)}
-              </Text>
-            </Pressable>
-          );
-        })}
+      {/* Strict 2-Column Category Grid (3 rows x 2) + Full-Width Row 4 Traditional Tamil */}
+      <View style={styles.catGridSection}>
+        <View style={styles.catTwoColGrid}>
+          {gridPairs.map((c) => {
+            const active = category === c.key;
+            return (
+              <Pressable
+                key={c.key}
+                accessibilityRole="button"
+                onPress={() => setCategory(c.key)}
+                style={({ pressed }) => [
+                  styles.catGridBtn,
+                  active && styles.catGridBtnActive,
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Text style={styles.catGridIcon}>{c.icon}</Text>
+                <Text style={[styles.catGridTxt, active && styles.catGridTxtActive]}>
+                  {t(c.en, c.ta)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setCategory(tamilCat.key)}
+          style={({ pressed }) => [
+            styles.catFullWidthBtn,
+            category === tamilCat.key && styles.catGridBtnActive,
+            pressed && { opacity: 0.9 },
+          ]}
+        >
+          <Text style={styles.catGridIcon}>{tamilCat.icon}</Text>
+          <Text style={[styles.catGridTxt, category === tamilCat.key && styles.catGridTxtActive]}>
+            {t(tamilCat.en, tamilCat.ta)}
+          </Text>
+        </Pressable>
       </View>
 
       {listError ? (
@@ -575,7 +631,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
           <Text style={styles.emptySub}>
             {t(
               'Try clearing the search or choosing "All Rhymes".',
-              'தேடலை மாற்றி அல்லது "அனைத்து பாடல்கள்" என்பதைத் தேர்ந்தெடுக்கவும்.'
+              'தேடலை மாற்றி அல்லது "அனைத்து பாடல்கள்" என்பதைத் தேர்ந்தடுக்கவும்.'
             )}
           </Text>
         </View>
@@ -608,34 +664,37 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
                     resizeMode="cover"
                     onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}
                   />
+                  <View style={styles.thumbPlayBadge}>
+                    <Text style={styles.thumbPlayIcon}>▶</Text>
+                  </View>
                 </View>
 
                 <View style={styles.cardInfo}>
-                  <Text style={[styles.cardTitle, isWide && styles.cardTitleWide]} numberOfLines={2}>
+                  <Text style={[styles.cardTitle, isWide && styles.cardTitleWide]}>
                     {displayTitle(item)}
                   </Text>
-                  <Text style={styles.cardDesc} numberOfLines={2}>
+                  <Text style={styles.cardDesc}>
                     {displayRhymeDescription(item)}
                   </Text>
                   <View style={styles.cardMetaRow}>
                     <Text style={styles.cardMetaTxt}>
-                      📖 {t(`Class ${item.class_min}–${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
+                      📖 {t(`Class ${item.class_min} – ${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
                     </Text>
                     <Text style={styles.cardMetaTxt}>|</Text>
                     <Text style={styles.cardMetaTxt}>🕒 {fmtTime(item.duration_seconds)}</Text>
+                    {isDone ? (
+                      <Text style={styles.doneTag}>✓</Text>
+                    ) : null}
                   </View>
                 </View>
 
                 <Pressable
                   accessibilityRole="button"
                   onPress={openThisRhyme}
-                  style={[
-                    styles.ctaPillBtn,
-                    isDone ? styles.ctaReadAgain : styles.ctaStart,
-                  ]}
+                  style={[styles.ctaPillBtn, styles.ctaStart]}
                 >
-                  <Text style={styles.ctaPillTxt} numberOfLines={1}>
-                    ▶ {isDone ? t('Read Again', 'மீண்டும் பாடு') : t('Start', 'தொடங்கு')}
+                  <Text style={styles.ctaPillTxt}>
+                    ▶ {t('Start', 'தொடங்கு')}
                   </Text>
                 </Pressable>
               </Pressable>
@@ -650,30 +709,75 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
 const styles = StyleSheet.create({
   root: {
     width: '100%',
-    maxWidth: 920,
+    maxWidth: 640,
     alignSelf: 'center',
     gap: 11,
-    paddingBottom: 16,
+    paddingBottom: 24,
   },
   forestStage: {
     position: 'relative',
     width: '100%',
-    borderRadius: 20,
+    borderRadius: 22,
     overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
+    borderWidth: 2,
+    borderColor: '#4ADE80',
     paddingHorizontal: 10,
     paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 110,
+    minHeight: 122,
     justifyContent: 'center',
     backgroundColor: '#DCFCE7',
   },
   forestBgImg: { position: 'absolute', inset: 0, width: '100%', height: '100%' },
   heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 2 },
   heroTopRowTight: { gap: 4 },
-  mascotWrap: { alignItems: 'center', justifyContent: 'center' },
-  heroBoardCol: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
+  mascotWrap: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  heroBoardCol: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  rhymesWoodWrap: {
+    position: 'relative',
+    width: '100%',
+    minHeight: 72,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rhymesWoodWrapWide: {
+    minHeight: 86,
+  },
+  rhymesWoodInner: {
+    zIndex: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rhymesWoodTitle: {
+    fontSize: 27,
+    fontWeight: '900',
+    color: '#FDE047',
+    textShadowColor: '#451A03',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 3,
+    textAlign: 'center',
+  },
+  rhymesWoodTitleWide: {
+    fontSize: 32,
+  },
+  rhymesSubCapsule: {
+    backgroundColor: '#FEF9C3',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#CA8A04',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    marginTop: -6,
+    zIndex: 3,
+  },
+  rhymesSubTxt: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#713F12',
+    textAlign: 'center',
+  },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -704,30 +808,67 @@ const styles = StyleSheet.create({
     color: '#64748B',
     paddingHorizontal: 4,
   },
-  catRow: {
+  catGridSection: {
+    width: '100%',
     gap: 8,
-    paddingVertical: 2,
   },
-  catPill: {
+  catTwoColGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 8,
+  },
+  catGridBtn: {
+    width: '48.8%',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#BBF7D0',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  catPillActive: {
-    backgroundColor: '#15803D',
-    borderColor: '#14532D',
+  catFullWidthBtn: {
+    width: '100%',
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  catPillTxt: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#14532D',
+  catGridBtnActive: {
+    backgroundColor: '#16A34A',
+    borderColor: '#15803D',
   },
-  catPillTxtActive: {
-    color: '#FFFFFF',
+  catGridIcon: { fontSize: 18, flexShrink: 0 },
+  catGridTxt: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#1E293B',
+    textAlign: 'center',
+    flexShrink: 1,
   },
+  catGridTxtActive: { color: '#FFFFFF' },
   loaderBox: { paddingVertical: 36, alignItems: 'center' },
   emptyCard: {
     backgroundColor: '#FFFBEB',
@@ -767,18 +908,38 @@ const styles = StyleSheet.create({
   },
   cardPressed: { opacity: 0.94, transform: [{ scale: 0.992 }] },
   thumbFrame: {
-    width: 104,
-    height: 74,
-    borderRadius: 14,
+    position: 'relative',
+    width: 108,
+    height: 82,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
-    padding: 2.5,
-    borderWidth: 1.5,
+    padding: 3,
+    borderWidth: 2,
     borderColor: '#FFFFFF',
     overflow: 'hidden',
     flexShrink: 0,
   },
-  thumbFrameWide: { width: 148, height: 98, borderRadius: 16 },
-  thumbFrameTight: { width: 88, height: 64 },
+  thumbFrameWide: { width: 138, height: 96, borderRadius: 18 },
+  thumbFrameTight: { width: 88, height: 68 },
+  thumbPlayBadge: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbPlayIcon: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '900',
+    marginLeft: 1,
+  },
   cardThumb: {
     width: '100%',
     height: '100%',
