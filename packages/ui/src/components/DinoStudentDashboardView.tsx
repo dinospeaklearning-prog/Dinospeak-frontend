@@ -1534,8 +1534,8 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Mobile Subpage Title Strip (Omitted for module views whose compact screen header renders title + mascot once) */}
-          {width < 680 && activeView !== 'dashboard' && activeView !== 'module' ? (
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module & fun_zone views whose compact hero renders title + mascot cleanly) */}
+          {width < 680 && activeView !== 'dashboard' && activeView !== 'module' && activeView !== 'fun_zone' ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
                 {activeView === 'shop'
@@ -1546,10 +1546,8 @@ export function DinoStudentDashboardView({
                       ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
                       : activeView === 'profile'
                         ? `👤 ${t('Student Profile', 'மாணவர் சுயவிவரம்')}`
-                        : activeView === 'fun_zone'
-                          ? `🎨 ${t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')}`
-                          : activeView === 'fun_drawing'
-                            ? `🖌️ ${t('Drawing & Colouring', 'வரைதல் & வண்ணம்')}`
+                        : activeView === 'fun_drawing'
+                          ? `🖌️ ${t('Drawing & Colouring', 'வரைதல் & வண்ணம்')}`
                             : activeView === 'fun_tracing'
                               ? `✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`
                               : activeView === 'fun_storytelling'

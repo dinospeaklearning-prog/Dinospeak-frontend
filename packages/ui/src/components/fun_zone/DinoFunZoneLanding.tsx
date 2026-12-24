@@ -1,15 +1,23 @@
+/// <reference path="../../assets.d.ts" />
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  ImageSourcePropType,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import forestBannerBg from '../../assets/funzone-forest-banner.webp';
+import cardDrawingImg from '../../assets/funzone-card-drawing.webp';
+import cardTracingImg from '../../assets/funzone-card-tracing.webp';
+import cardStoryImg from '../../assets/funzone-card-story.webp';
+import cardRhymesImg from '../../assets/funzone-card-rhymes.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
-import {
-  getColouringReferenceUri,
-  getRhymeStageUri,
-  getStorySceneUri,
-  getTraceExampleUri,
-} from './FunZoneArtAssets';
 import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 
 export type FunZoneActivityKey = 'drawing' | 'tracing' | 'storytelling' | 'rhymes';
@@ -34,6 +42,7 @@ interface OverviewStats {
   coins_balance: number;
   total_xp: number;
   level: number;
+  rank?: number | null;
 }
 
 export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLandingProps) {
@@ -43,7 +52,9 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
   const [stats, setStats] = useState<OverviewStats | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const isDesktop = width >= 900;
+  const isWide = width >= 720;
+  const isNarrow = width < 330;
+  const isTightPhone = width < 380;
   const activeLang = isTamil ? 'ta' : 'en';
 
   const loadOverview = useCallback(async () => {
@@ -80,25 +91,32 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
     taCta: string;
     bg: string;
     border: string;
+    titleColor: string;
+    badgeBg: string;
+    badgeBorder: string;
+    badgeTextColor: string;
     btnColor: string;
-    artUri?: string;
-    tracePreview?: boolean;
-    mascot: 'painting' | 'tracing' | 'reading' | 'music';
+    illus: ImageSourcePropType;
+    progIcon: string;
     progressTxt: string;
   }[] = [
     {
       key: 'drawing',
-      title: 'Drawing & Colouring',
-      taTitle: 'வரைதல் & வண்ணம் தீட்டுதல்',
+      title: 'Drawing &\nColouring',
+      taTitle: 'வரைதல் &\nவண்ணம்',
       desc: 'Draw, colour and create your own artwork!',
-      taDesc: 'படம் வரைந்து வண்ணம் தீட்டி மகிழுங்கள்!',
+      taDesc: 'படம் வரைந்து வண்ணம் தீட்டுங்கள்!',
       cta: 'Start Drawing',
       taCta: 'தொடங்குக',
-      bg: '#FCE7F3',
+      bg: '#FFEBF3',
       border: '#F9A8D4',
+      titleColor: '#581C87',
+      badgeBg: '#FCE7F3',
+      badgeBorder: '#FBCFE8',
+      badgeTextColor: '#831843',
       btnColor: '#EC4899',
-      artUri: getColouringReferenceUri('animal_elephant'),
-      mascot: 'painting',
+      illus: cardDrawingImg,
+      progIcon: '🎨',
       progressTxt: stats
         ? t(
             `${stats.drawing_completed_count} / ${stats.drawing_templates_count} Completed`,
@@ -108,18 +126,21 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
     },
     {
       key: 'tracing',
-      title: 'Trace with Dino',
-      taTitle: 'டைனோவுடன் எழுது',
+      title: 'Trace with\nDino',
+      taTitle: 'எழுத்துப்\nபயிற்சி',
       desc: 'Learn letters, numbers and shapes!',
-      taDesc: 'எழுத்துகள், எண்கள் மற்றும் வடிவங்களை எழுதிப் பழகுங்கள்!',
+      taDesc: 'எழுத்து, எண் & வடிவப் பயிற்சி!',
       cta: 'Start Tracing',
       taCta: 'பயிற்சி செய்',
-      bg: '#E0F2FE',
-      border: '#7DD3FC',
+      bg: '#E8F4FF',
+      border: '#93C5FD',
+      titleColor: '#1E3A8A',
+      badgeBg: '#FEF9C3',
+      badgeBorder: '#FDE047',
+      badgeTextColor: '#713F12',
       btnColor: '#16A34A',
-      artUri: getTraceExampleUri('apple'),
-      tracePreview: true,
-      mascot: 'tracing',
+      illus: cardTracingImg,
+      progIcon: '✏️',
       progressTxt: stats
         ? t(
             `${stats.tracing_completed_count} / ${stats.tracing_total_count} Completed`,
@@ -130,84 +151,130 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
     {
       key: 'storytelling',
       title: 'Storytelling',
-      taTitle: 'டைனோ கதை நேரம்',
+      taTitle: 'கதை நேரம்',
       desc: 'Read and listen to wonderful stories!',
-      taDesc: 'அழகான படக் கதைகளைப் படித்து கேட்டு மகிழுங்கள்!',
+      taDesc: 'அழகான கதைகள் படித்து மகிழ்க!',
       cta: 'Read Stories',
       taCta: 'கதை படி',
-      bg: '#FEF9C3',
-      border: '#FDE047',
+      bg: '#FFF8DA',
+      border: '#FCD34D',
+      titleColor: '#78350F',
+      badgeBg: '#FEF3C7',
+      badgeBorder: '#FDE68A',
+      badgeTextColor: '#78350F',
       btnColor: '#EA580C',
-      artUri: getStorySceneUri('kind_dino'),
-      mascot: 'reading',
+      illus: cardStoryImg,
+      progIcon: '📖',
       progressTxt: stats
         ? t(
             `${stats.stories_completed_count} / ${stats.stories_total_count} Stories Read`,
             `${stats.stories_completed_count} / ${stats.stories_total_count} கதைகள்`
           )
-        : t('Animated Video Stories', 'அனிமேஷன் கதைகள்'),
+        : t('0 / 10 Stories Read', '0 / 10 கதைகள்'),
     },
     {
       key: 'rhymes',
       title: 'Rhymes',
-      taTitle: 'டைனோ பாடல்கள்',
+      taTitle: 'பாடல்கள்',
       desc: 'Sing along and learn with music!',
-      taDesc: 'இசையுடன் சேர்ந்து பாடி மகிழ்ந்து கற்றுக்கொள்ளுங்கள்!',
+      taDesc: 'இசையுடன் சேர்ந்து பாடுங்கள்!',
       cta: 'Play Rhymes',
       taCta: 'பாடல் கேள்',
-      bg: '#F3E8FF',
-      border: '#D8B4FE',
-      btnColor: '#9333EA',
-      artUri: getRhymeStageUri('abc_song'),
-      mascot: 'music',
+      bg: '#F3EBFF',
+      border: '#C4B5FD',
+      titleColor: '#5B21B6',
+      badgeBg: '#FAF5FF',
+      badgeBorder: '#DDD6FE',
+      badgeTextColor: '#5B21B6',
+      btnColor: '#7C3AED',
+      illus: cardRhymesImg,
+      progIcon: '🎵',
       progressTxt: stats
         ? t(
             `${stats.rhymes_completed_count} / ${stats.rhymes_total_count} Rhymes Played`,
             `${stats.rhymes_completed_count} / ${stats.rhymes_total_count} பாடல்கள்`
           )
-        : t('Animated Rhymes', 'அனிமேஷன் பாடல்கள்'),
+        : t('0 / 10 Rhymes Played', '0 / 10 பாடல்கள்'),
     },
   ];
 
   return (
     <View style={styles.root}>
-      {/* REFERENCE WOODEN BANNER HERO + COMPACT COINS / XP / LEVEL BAR */}
-      <View style={styles.heroWrap}>
-        <View style={styles.heroTopRow}>
-          <FunZoneMascot activity="painting" size={isDesktop ? 98 : 78} />
-          <View style={styles.heroBoardCol}>
-            <WoodenTitleBoard
-              title={t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')}
-              subtitle={t('Draw • Colour • Trace • Read • Sing • Learn', 'வரை • வண்ணம் தீட்டு • எழுது • படி • பாடு')}
-              compact={!isDesktop}
-            />
+      {/* REFERENCE FOREST BANNER + WOODEN "DINO FUN ZONE" SIGN + COMPACT CREAM STATS BAR */}
+      <View style={styles.bannerOuter}>
+        <View style={styles.forestStage}>
+          <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
+          <View style={[styles.heroTopRow, isTightPhone && styles.heroTopRowTight]}>
+            <View style={styles.painterMascotWrap}>
+              <FunZoneMascot activity="painting" size={isWide ? 108 : isTightPhone ? 74 : 88} />
+            </View>
+            <View style={styles.heroBoardCol}>
+              <WoodenTitleBoard
+                title={t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')}
+                subtitle={t(
+                  'Draw • Colour • Trace • Read • Sing • Learn',
+                  'வரை • எழுது • படி • பாடு • கற்றுக்கொள்'
+                )}
+                compact={!isWide}
+              />
+            </View>
           </View>
         </View>
 
         {loading && !stats ? (
-          <ActivityIndicator size="small" color="#16A34A" />
+          <View style={styles.statsStrip}>
+            <ActivityIndicator size="small" color="#16A34A" />
+          </View>
         ) : stats ? (
-          <View style={styles.statsRow}>
-            <View style={[styles.statPill, { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' }]}>
-              <Text style={styles.statVal}>🪙 {stats.coins_balance}</Text>
-              <Text style={styles.statLbl}>{t('Dino Coins', 'நாணயங்கள்')}</Text>
+          <View style={styles.statsStrip}>
+            <View style={styles.statSegment}>
+              <Text style={styles.statEmoji}>🪙</Text>
+              <View style={styles.statTextGroup}>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  {t('Dino Coins', 'நாணயங்கள்')}
+                </Text>
+                <Text style={styles.statValue}>{stats.coins_balance}</Text>
+              </View>
             </View>
-            <View style={[styles.statPill, { backgroundColor: '#FEF9C3', borderColor: '#FDE047' }]}>
-              <Text style={styles.statVal}>⭐ {stats.total_xp} XP</Text>
-              <Text style={styles.statLbl}>{t('Earned', 'மதிப்பெண்')}</Text>
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statSegment}>
+              <Text style={styles.statEmoji}>⭐</Text>
+              <View style={styles.statTextGroup}>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  {t('Earned XP', 'பெற்ற XP')}
+                </Text>
+                <Text style={styles.statValue}>{stats.total_xp}</Text>
+              </View>
             </View>
-            <View style={[styles.statPill, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' }]}>
-              <Text style={[styles.statVal, { color: '#14532D' }]}>
-                📶 {t(`Level ${stats.level}`, `நிலை ${stats.level}`)}
+
+            <View style={styles.statDivider} />
+
+            <View style={styles.statSegment}>
+              <Text style={styles.statEmoji}>📶</Text>
+              <Text style={[styles.statLevelTxt, isTightPhone && { fontSize: 12 }]} numberOfLines={1}>
+                {t(`Level ${stats.level}`, `நிலை ${stats.level}`)}
               </Text>
-              <Text style={[styles.statLbl, { color: '#15803D' }]}>{t('Rank', 'தரம்')}</Text>
             </View>
+
+            {typeof stats.rank === 'number' && stats.rank > 0 ? (
+              <>
+                <View style={styles.statDivider} />
+                <View style={styles.statSegment}>
+                  <Text style={styles.statEmoji}>🏅</Text>
+                  <Text style={[styles.statLevelTxt, isTightPhone && { fontSize: 12 }]} numberOfLines={1}>
+                    {t(`Rank #${stats.rank}`, `தரம் #${stats.rank}`)}
+                  </Text>
+                </View>
+              </>
+            ) : null}
           </View>
         ) : null}
       </View>
 
-      {/* FOUR COMPACT ILLUSTRATED PASTEL ACTIVITY CARDS */}
-      <View style={styles.gridWrap}>
+      {/* 2x2 ILLUSTRATED PASTEL ACTIVITY GRID MATCHING REFERENCE DESIGN */}
+      <View style={[styles.gridWrap, isWide && styles.gridWrapWide]}>
         {cards.map((card) => (
           <Pressable
             key={card.key}
@@ -215,40 +282,76 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
             onPress={() => onSelectActivity(card.key)}
             style={({ pressed }) => [
               styles.card,
-              {
-                backgroundColor: card.bg,
-                borderColor: card.border,
-                width: isDesktop ? '48.8%' : '100%',
-              },
-              pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
+              isWide && styles.cardWide,
+              isNarrow && styles.cardFull,
+              !isWide && !isNarrow && styles.cardTwoColMobile,
+              { backgroundColor: card.bg, borderColor: card.border },
+              pressed && { opacity: 0.93, transform: [{ scale: 0.985 }] },
             ]}
           >
-            <View style={styles.cardMainRow}>
-              <View style={styles.illusBox}>
-                {card.tracePreview ? (
-                  <View style={styles.traceMiniBoard}>
-                    <Text style={styles.traceMiniLetters}>Aa1</Text>
-                  </View>
-                ) : card.artUri ? (
-                  <Image source={{ uri: card.artUri }} style={styles.artPreviewImg} resizeMode="contain" />
-                ) : null}
-                <View style={styles.mascotCorner}>
-                  <FunZoneMascot activity={card.mascot} size={58} />
-                </View>
-              </View>
-
-              <View style={styles.cardRightCol}>
-                <Text style={styles.cardTitle} numberOfLines={2}>
+            <View style={[styles.cardTopRow, isWide && styles.cardTopRowWide]}>
+              <Image
+                source={card.illus}
+                style={[
+                  styles.cardIllus,
+                  isWide
+                    ? styles.cardIllusWide
+                    : isTightPhone
+                      ? styles.cardIllusTight
+                      : styles.cardIllusMobile,
+                ]}
+                resizeMode="contain"
+              />
+              <View style={styles.cardCopyCol}>
+                <Text
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.78}
+                  style={[
+                    styles.cardTitle,
+                    isWide && styles.cardTitleWide,
+                    isTightPhone && styles.cardTitleTight,
+                    isTamil && !isWide && styles.cardTitleTamilCompact,
+                    { color: card.titleColor },
+                  ]}
+                  numberOfLines={2}
+                >
                   {t(card.title, card.taTitle)}
                 </Text>
-                <Text style={styles.cardDesc} numberOfLines={2}>
+                <Text
+                  style={[
+                    styles.cardDesc,
+                    isWide && styles.cardDescWide,
+                    isTightPhone && styles.cardDescTight,
+                  ]}
+                  numberOfLines={4}
+                >
                   {t(card.desc, card.taDesc)}
                 </Text>
-                <Text style={styles.progTxt}>{card.progressTxt}</Text>
-                <View style={[styles.startBtn, { backgroundColor: card.btnColor }]}>
-                  <Text style={styles.startBtnTxt}>▶ {t(card.cta, card.taCta)}</Text>
-                </View>
               </View>
+            </View>
+
+            <View
+              style={[
+                styles.progressPill,
+                { backgroundColor: card.badgeBg, borderColor: card.badgeBorder },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.progressPillTxt,
+                  isTightPhone && styles.progressPillTxtTight,
+                  { color: card.badgeTextColor },
+                ]}
+                numberOfLines={1}
+              >
+                {card.progIcon} {card.progressTxt}
+              </Text>
+            </View>
+
+            <View style={[styles.ctaBtn, isWide && styles.ctaBtnWide, { backgroundColor: card.btnColor }]}>
+              <Text style={[styles.ctaBtnTxt, isTightPhone && styles.ctaBtnTxtTight]} numberOfLines={1}>
+                ▶ {t(card.cta, card.taCta)}
+              </Text>
             </View>
           </Pressable>
         ))}
@@ -259,148 +362,240 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
 
 const styles = StyleSheet.create({
   root: {
-    gap: 12,
+    gap: 10,
     width: '100%',
-    maxWidth: 980,
+    maxWidth: 960,
     alignSelf: 'center',
+    paddingBottom: 14,
   },
-  heroWrap: {
-    backgroundColor: 'rgba(255, 255, 255, 0.90)',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#BBF7D0',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 8,
+  bannerOuter: {
+    width: '100%',
+    gap: 0,
+  },
+  forestStage: {
+    position: 'relative',
+    width: '100%',
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 18,
+    minHeight: 112,
+    justifyContent: 'center',
+    backgroundColor: '#DCFCE7',
+  },
+  forestBgImg: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
   },
   heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 8,
+    zIndex: 2,
+  },
+  heroTopRowTight: {
+    gap: 4,
+  },
+  painterMascotWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroBoardCol: {
     flex: 1,
     minWidth: 0,
     alignItems: 'center',
   },
-  statsRow: {
+  statsStrip: {
+    marginTop: -12,
+    marginHorizontal: 6,
+    zIndex: 4,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'space-evenly',
+    backgroundColor: '#FFFDF2',
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: '#FCD34D',
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
-  statPill: {
+  statSegment: {
     flex: 1,
-    minWidth: 92,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    borderWidth: 1.5,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 4,
+    minWidth: 0,
   },
-  statVal: {
-    fontSize: 13,
-    fontWeight: '900',
-    color: '#713F12',
+  statEmoji: {
+    fontSize: 18,
   },
-  statLbl: {
-    fontSize: 11,
+  statTextGroup: {
+    alignItems: 'flex-start',
+    minWidth: 0,
+  },
+  statLabel: {
+    fontSize: 10,
     fontWeight: '800',
-    color: '#92400E',
+    color: '#78350F',
+    lineHeight: 12,
+  },
+  statValue: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: '#1E293B',
+    lineHeight: 17,
+  },
+  statLevelTxt: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  statDivider: {
+    width: 1.5,
+    height: 26,
+    backgroundColor: '#FDE68A',
   },
   gridWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 8,
+    width: '100%',
+  },
+  gridWrapWide: {
+    gap: 14,
   },
   card: {
-    borderRadius: 22,
+    borderRadius: radii.xl,
     borderWidth: 2,
-    padding: 12,
+    padding: 8,
+    gap: 6,
+    justifyContent: 'space-between',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
   },
-  cardMainRow: {
+  cardTwoColMobile: {
+    width: '48.6%',
+  },
+  cardWide: {
+    width: '48.8%',
+    padding: 16,
+    gap: 10,
+  },
+  cardFull: {
+    width: '100%',
+  },
+  cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 5,
   },
-  illusBox: {
-    width: 110,
-    height: 100,
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: 'rgba(15, 23, 42, 0.08)',
-    padding: 6,
-    position: 'relative',
-    justifyContent: 'center',
-    alignItems: 'center',
+  cardTopRowWide: {
+    gap: 14,
   },
-  artPreviewImg: {
-    width: '92%',
-    height: '92%',
-    marginLeft: 18,
+  cardIllus: {
+    flexShrink: 0,
   },
-  traceMiniBoard: {
-    width: '86%',
-    height: '80%',
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#F8FAFC',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 14,
+  cardIllusTight: {
+    width: 60,
+    height: 68,
   },
-  traceMiniLetters: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: '#334155',
-    letterSpacing: 1,
+  cardIllusMobile: {
+    width: 72,
+    height: 80,
   },
-  mascotCorner: {
-    position: 'absolute',
-    bottom: -6,
-    left: -10,
+  cardIllusWide: {
+    width: 132,
+    height: 136,
   },
-  cardRightCol: {
+  cardCopyCol: {
     flex: 1,
-    gap: 4,
     minWidth: 0,
+    gap: 3,
   },
   cardTitle: {
-    fontSize: 16.5,
+    fontSize: 12.5,
     fontWeight: '900',
-    color: '#0F172A',
+    lineHeight: 15.5,
+  },
+  cardTitleTight: {
+    fontSize: 11.5,
+    lineHeight: 14.5,
+  },
+  cardTitleTamilCompact: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  cardTitleWide: {
+    fontSize: 19,
+    lineHeight: 23,
   },
   cardDesc: {
-    fontSize: 12,
+    fontSize: 10.5,
     fontWeight: '700',
     color: '#334155',
-    lineHeight: 16,
+    lineHeight: 13.5,
   },
-  progTxt: {
-    fontSize: 11.5,
-    fontWeight: '900',
-    color: '#15803D',
-    marginTop: 1,
+  cardDescTight: {
+    fontSize: 10,
+    lineHeight: 13,
   },
-  startBtn: {
+  cardDescWide: {
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  progressPill: {
+    alignSelf: 'center',
     borderRadius: 999,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  progressPillTxt: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  progressPillTxtTight: {
+    fontSize: 10,
+  },
+  ctaBtn: {
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 4,
+    width: '100%',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
   },
-  startBtnTxt: {
-    fontSize: 13.5,
+  ctaBtnWide: {
+    paddingVertical: 11,
+  },
+  ctaBtnTxt: {
+    fontSize: 12.5,
     fontWeight: '900',
     color: '#FFFFFF',
     letterSpacing: 0.2,
+  },
+  ctaBtnTxtTight: {
+    fontSize: 11.5,
   },
 });

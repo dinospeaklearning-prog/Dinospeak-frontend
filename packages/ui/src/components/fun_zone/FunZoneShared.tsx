@@ -38,16 +38,16 @@ const WOOD_BOARD_URI = svgToDataUri(`
   <ellipse cx="556" cy="34" rx="34" ry="14" transform="rotate(24 556 34)" fill="url(#leafL)" stroke="#14532D" stroke-width="2"/>
   <ellipse cx="568" cy="64" rx="28" ry="11" transform="rotate(-14 568 64)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
   <!-- Outer wooden drop shadow -->
-  <rect x="44" y="16" width="512" height="84" rx="22" fill="#431E08" opacity="0.35"/>
+  <rect x="28" y="16" width="544" height="84" rx="22" fill="#431E08" opacity="0.35"/>
   <!-- Main wooden board -->
-  <rect x="42" y="12" width="516" height="82" rx="22" fill="url(#wd)" stroke="#582C0B" stroke-width="4"/>
-  <rect x="52" y="18" width="496" height="68" rx="16" fill="none" stroke="#D99B58" stroke-width="2" opacity="0.6"/>
+  <rect x="26" y="12" width="548" height="82" rx="22" fill="url(#wd)" stroke="#582C0B" stroke-width="4"/>
+  <rect x="36" y="18" width="528" height="68" rx="16" fill="none" stroke="#D99B58" stroke-width="2" opacity="0.6"/>
   <!-- Wood grain lines -->
-  <path d="M72 34 Q220 28 380 35 T525 32" fill="none" stroke="#6E3B13" stroke-width="2" opacity="0.4"/>
-  <path d="M76 74 Q260 80 420 72 T520 76" fill="none" stroke="#5E300D" stroke-width="2" opacity="0.4"/>
+  <path d="M56 34 Q220 28 380 35 T540 32" fill="none" stroke="#6E3B13" stroke-width="2" opacity="0.4"/>
+  <path d="M60 74 Q260 80 420 72 T535 76" fill="none" stroke="#5E300D" stroke-width="2" opacity="0.4"/>
   <!-- Brass rivets -->
-  <circle cx="64" cy="52" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
-  <circle cx="536" cy="52" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
+  <circle cx="46" cy="52" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
+  <circle cx="554" cy="52" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
 </svg>
 `);
 
@@ -70,13 +70,19 @@ export function WoodenTitleBoard({
       <View style={styles.woodTextCenter}>
         <Text
           numberOfLines={1}
-          style={[styles.woodTitleTxt, compact && styles.woodTitleTxtCompact]}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={[
+            styles.woodTitleTxt,
+            compact && styles.woodTitleTxtCompact,
+            compact && title.length > 14 && { fontSize: 15.5 },
+          ]}
         >
           {title}
         </Text>
         {subtitle ? (
           <View style={styles.woodSubRibbon}>
-            <Text numberOfLines={1} style={styles.woodSubTxt}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.woodSubTxt}>
               {subtitle}
             </Text>
           </View>
@@ -119,18 +125,20 @@ const styles = StyleSheet.create({
   woodWrap: {
     position: 'relative',
     minHeight: 74,
-    paddingHorizontal: 36,
+    paddingHorizontal: 28,
     paddingVertical: 10,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'center',
-    minWidth: 280,
+    minWidth: 240,
     maxWidth: '100%',
   },
   woodWrapCompact: {
-    minHeight: 62,
-    paddingHorizontal: 26,
-    minWidth: 220,
+    minHeight: 58,
+    paddingHorizontal: 22,
+    paddingVertical: 7,
+    minWidth: 0,
+    width: '100%',
   },
   woodBgImg: {
     position: 'absolute',
@@ -152,21 +160,24 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 2 },
     textShadowRadius: 3,
     letterSpacing: 0.4,
+    textAlign: 'center',
   },
   woodTitleTxtCompact: {
-    fontSize: 19,
+    fontSize: 20,
   },
   woodSubRibbon: {
-    backgroundColor: '#FEF08A',
+    backgroundColor: '#FEF3C7',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
     borderWidth: 1.5,
     borderColor: '#CA8A04',
+    maxWidth: '100%',
   },
   woodSubTxt: {
-    fontSize: 11.5,
+    fontSize: 10.5,
     fontWeight: '900',
     color: '#713F12',
+    textAlign: 'center',
   },
 });
