@@ -157,9 +157,9 @@ export function getSubjectThumbnailUri(subject: string, title?: string): string 
 </svg>`);
 }
 
-/** Wooden sign with graduation mortarboard resting on top-center & side jungle leaves */
+/** Full-bleed wooden plank for Dino Academy (graduation cap sits in separate icon above board so title stays centered!) */
 export const ACADEMY_WOOD_SIGN_URI = svgToDataUri(`
-<svg xmlns="http://www.w3.org/2000/svg" width="600" height="142" viewBox="0 0 600 142">
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="104" viewBox="0 0 600 104">
   <defs>
     <linearGradient id="awWood" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#C87E36"/>
@@ -171,30 +171,27 @@ export const ACADEMY_WOOD_SIGN_URI = svgToDataUri(`
       <stop offset="100%" stop-color="#16A34A"/>
     </linearGradient>
   </defs>
-  <!-- Left & right sprouting jungle leaves -->
-  <ellipse cx="42" cy="54" rx="34" ry="14" transform="rotate(-24 42 54)" fill="url(#awLeaf)" stroke="#14532D" stroke-width="2.2"/>
-  <ellipse cx="28" cy="84" rx="28" ry="11" transform="rotate(14 28 84)" fill="#22C55E" stroke="#14532D" stroke-width="2.2"/>
-  <ellipse cx="558" cy="54" rx="34" ry="14" transform="rotate(24 558 54)" fill="url(#awLeaf)" stroke="#14532D" stroke-width="2.2"/>
-  <ellipse cx="572" cy="84" rx="28" ry="11" transform="rotate(-14 572 84)" fill="#22C55E" stroke="#14532D" stroke-width="2.2"/>
-  <!-- Upper leaves peeking above board -->
-  <ellipse cx="136" cy="40" rx="24" ry="11" transform="rotate(-18 136 40)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
-  <ellipse cx="464" cy="40" rx="24" ry="11" transform="rotate(18 464 40)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
-  <!-- Wood drop shadow -->
-  <rect x="28" y="42" width="544" height="86" rx="24" fill="#431E08" opacity="0.34"/>
-  <!-- Wooden board body -->
-  <rect x="26" y="38" width="548" height="84" rx="24" fill="url(#awWood)" stroke="#582C0B" stroke-width="4.5"/>
-  <rect x="36" y="46" width="528" height="68" rx="18" fill="none" stroke="#DFA160" stroke-width="2" opacity="0.65"/>
-  <path d="M58 62 Q220 56 380 63 T540 60" fill="none" stroke="#6E3B13" stroke-width="2" opacity="0.35"/>
-  <path d="M64 102 Q260 108 420 100 T532 104" fill="none" stroke="#5E300D" stroke-width="2" opacity="0.35"/>
-  <circle cx="48" cy="80" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
-  <circle cx="552" cy="80" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
-  <!-- Graduation Cap resting cleanly at top-center -->
-  <polygon points="300,6 244,24 300,42 356,24" fill="#334155" stroke="#0F172A" stroke-width="3" stroke-linejoin="round"/>
-  <polygon points="300,9 252,24 300,38 348,24" fill="#475569"/>
-  <path d="M270,32 L270,48 Q300,56 330,48 L330,32 Z" fill="#1E293B" stroke="#0F172A" stroke-width="2.5"/>
-  <circle cx="300" cy="23" r="4" fill="#FACC15"/>
-  <path d="M300,23 L264,31 L262,48" fill="none" stroke="#FACC15" stroke-width="3" stroke-linecap="round"/>
-  <path d="M258,48 L266,48 L267,62 L257,62 Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.5"/>
+  <ellipse cx="22" cy="30" rx="18" ry="9" transform="rotate(-24 22 30)" fill="url(#awLeaf)" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="16" cy="58" rx="15" ry="7" transform="rotate(14 16 58)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="578" cy="30" rx="18" ry="9" transform="rotate(24 578 30)" fill="url(#awLeaf)" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="584" cy="58" rx="15" ry="7" transform="rotate(-14 584 58)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <rect x="14" y="10" width="572" height="88" rx="24" fill="#431E08" opacity="0.32"/>
+  <rect x="12" y="5" width="576" height="88" rx="24" fill="url(#awWood)" stroke="#582C0B" stroke-width="4.5"/>
+  <rect x="22" y="13" width="556" height="72" rx="18" fill="none" stroke="#DFA160" stroke-width="2" opacity="0.65"/>
+  <path d="M46 28 Q220 22 380 29 T552 26" fill="none" stroke="#6E3B13" stroke-width="2" opacity="0.35"/>
+  <path d="M50 74 Q260 80 420 72 T548 76" fill="none" stroke="#5E300D" stroke-width="2" opacity="0.35"/>
+  <circle cx="32" cy="49" r="4.5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
+  <circle cx="568" cy="49" r="4.5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
+</svg>`);
+
+export const ACADEMY_GRAD_CAP_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="92" height="48" viewBox="0 0 92 48">
+  <polygon points="46,4 6,18 46,32 86,18" fill="#334155" stroke="#0F172A" stroke-width="2.5" stroke-linejoin="round"/>
+  <polygon points="46,7 12,18 46,29 80,18" fill="#475569"/>
+  <path d="M24,24 L24,38 Q46,45 68,38 L68,24 Z" fill="#1E293B" stroke="#0F172A" stroke-width="2"/>
+  <circle cx="46" cy="17" r="3" fill="#FACC15"/>
+  <path d="M46,17 L18,23 L16,38" fill="none" stroke="#FACC15" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M13,38 L19,38 L20,46 L12,46 Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.2"/>
 </svg>`);
 
 /** Small stacked textbooks accent on bottom-right of Academy jungle banner */

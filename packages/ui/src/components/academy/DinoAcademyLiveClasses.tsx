@@ -600,8 +600,8 @@ export function DinoAcademyLiveClasses({
               <Image source={dinoLiveTablet} style={styles.mascotImg} resizeMode="contain" />
             </View>
 
-            <View style={styles.boardCol}>
-              {/* Top Overlapping Eyebrow + ((o)) LIVE Badges */}
+            <View style={[styles.boardCol, isWide && { paddingRight: 60 }]}>
+              {/* Top Eyebrow + ((o)) LIVE Badges */}
               <View style={styles.boardTopBadges}>
                 <View style={styles.eyebrowPill}>
                   <Text style={styles.eyebrowTxt}>{t('Dino Academy', 'டைனோ அகாடமி')}</Text>
@@ -615,30 +615,34 @@ export function DinoAcademyLiveClasses({
               {/* Wooden Board */}
               <View style={[styles.woodBoardBox, isWide && styles.woodBoardBoxWide]}>
                 <Image source={{ uri: LIVE_WOOD_SIGN_URI }} style={styles.woodSignImg} resizeMode="stretch" />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                  style={[styles.woodTitleTxt, isWide && styles.woodTitleTxtWide]}
-                >
-                  {t('Live Classes', 'நேரலை வகுப்புகள்')}
-                </Text>
+                <View style={styles.woodTitleInner}>
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                    style={[styles.woodTitleTxt, isWide && styles.woodTitleTxtWide]}
+                  >
+                    {t('Live Classes', 'நேரலை வகுப்புகள்')}
+                  </Text>
+                </View>
               </View>
 
               {/* Bottom Cream Tagline Ribbon */}
               <View style={styles.taglinePill}>
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} style={styles.taglineTxt}>
+                <Text style={styles.taglineTxt}>
                   {t('Learn with Expert Teachers in Real Time!', 'நிபுணர் ஆசிரியர்களுடன் நேரலையில் கற்க!')}
                 </Text>
               </View>
             </View>
           </View>
 
-          <Image
-            source={{ uri: ACADEMY_BOOKS_STACK_URI }}
-            style={[styles.cornerBooks, isTightPhone && { width: 50, height: 32 }]}
-            resizeMode="contain"
-          />
+          {isWide ? (
+            <Image
+              source={{ uri: ACADEMY_BOOKS_STACK_URI }}
+              style={styles.cornerBooks}
+              resizeMode="contain"
+            />
+          ) : null}
         </View>
 
         {/* COMPACT 3-STAT SUMMARY BAR: MY XP | DINO COINS | LIVE CLASSES ATTENDED */}
@@ -812,19 +816,19 @@ export function DinoAcademyLiveClasses({
 
                   {/* Middle Info */}
                   <View style={styles.cardInfoCol}>
-                    <Text numberOfLines={1} style={[styles.cardTitle, isWide && styles.cardTitleWide]}>
+                    <Text style={[styles.cardTitle, isWide && styles.cardTitleWide]}>
                       {lang === 'ta' && c.tamil_title ? c.tamil_title : c.title}
                     </Text>
-                    <Text numberOfLines={1} style={styles.cardTopic}>
+                    <Text style={styles.cardTopic}>
                       {c.topic || c.chapter || c.subject}
                     </Text>
 
                     <View style={styles.cardMetaRow}>
-                      <Text numberOfLines={1} style={styles.cardMetaTxt}>
+                      <Text style={styles.cardMetaTxt}>
                         📅 {formatCardSchedule(c)}
                       </Text>
                       <Text style={styles.cardMetaSep}>|</Text>
-                      <Text numberOfLines={1} style={styles.cardMetaTxt}>
+                      <Text style={styles.cardMetaTxt}>
                         👤 {c.teacher_name}
                       </Text>
                     </View>
@@ -1074,11 +1078,11 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     width: '100%',
-    backgroundColor: '#E8FAED',
+    backgroundColor: 'transparent',
   },
   scrollContent: {
-    paddingHorizontal: 10,
-    paddingTop: 6,
+    paddingHorizontal: 4,
+    paddingTop: 4,
     paddingBottom: 24,
     alignItems: 'center',
   },
@@ -1095,13 +1099,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#BAE6FD',
     borderWidth: 2,
     borderColor: '#86EFAC',
-    paddingTop: 6,
-    paddingBottom: 14,
-    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 18,
+    paddingHorizontal: 10,
   },
   bannerOuterWide: {
-    paddingTop: 10,
-    paddingBottom: 18,
+    paddingTop: 12,
+    paddingBottom: 20,
     paddingHorizontal: 16,
   },
   forestBgImg: {
@@ -1147,7 +1151,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingRight: 6,
+    gap: 5,
   },
   boardTopBadges: {
     flexDirection: 'row',
@@ -1155,7 +1159,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     width: '100%',
     position: 'relative',
-    marginBottom: -10,
     zIndex: 4,
   },
   eyebrowPill: {
@@ -1174,7 +1177,7 @@ const styles = StyleSheet.create({
   bannerLivePill: {
     position: 'absolute',
     right: 0,
-    top: 2,
+    top: 0,
     backgroundColor: '#DC2626',
     borderRadius: 999,
     paddingHorizontal: 7,
@@ -1198,15 +1201,17 @@ const styles = StyleSheet.create({
   woodBoardBox: {
     position: 'relative',
     width: '100%',
-    maxWidth: 340,
-    height: 70,
+    maxWidth: 400,
+    minHeight: 70,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 22,
+    paddingVertical: 11,
   },
   woodBoardBoxWide: {
-    maxWidth: 420,
-    height: 86,
+    maxWidth: 440,
+    minHeight: 84,
+    paddingVertical: 13,
   },
   woodSignImg: {
     position: 'absolute',
@@ -1217,8 +1222,15 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  woodTitleInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+    zIndex: 2,
+  },
   woodTitleTxt: {
     fontSize: 22,
+    lineHeight: 27,
     fontWeight: '900',
     color: '#FDE047',
     textAlign: 'center',
@@ -1227,21 +1239,22 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
   },
   woodTitleTxtWide: {
-    fontSize: 28,
+    fontSize: 27,
+    lineHeight: 32,
   },
   taglinePill: {
-    marginTop: -8,
     backgroundColor: '#FEF9E7',
     borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 4.5,
     borderWidth: 1.5,
     borderColor: '#86EFAC',
-    maxWidth: '98%',
+    maxWidth: '100%',
     zIndex: 4,
   },
   taglineTxt: {
-    fontSize: 10.5,
+    fontSize: 11,
+    lineHeight: 15,
     fontWeight: '900',
     color: '#451A03',
     textAlign: 'center',

@@ -924,28 +924,50 @@ export function DinoTraceModule({
   if (viewMode === 'categories') {
     return (
       <View style={styles.pageRoot}>
-        {/* Forest Jungle Banner Header (Pencil Dino + Wood "Trace with Dino" + ⭐ x/195) */}
+        {/* Forest Jungle Banner Header (Wide Wooden Board + Pencil Dino + Overall Badge) */}
         <View style={styles.heroBannerCard}>
           <Image source={forestBannerBg} style={styles.heroBannerBg} resizeMode="cover" />
-          <View style={styles.heroBannerInner}>
-            <View style={styles.heroMascotWrap}>
-              <FunZoneMascot activity="tracing" size={isCompact ? (isNarrow ? 78 : 88) : 112} />
-            </View>
-            <View style={styles.heroBoardCol}>
-              <WoodenTitleBoard
-                title={`✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`}
-                subtitle={t('Trace • Practice • Learn • Improve', 'எழுது • பழகு • கற்றுக்கொள் • மேம்படு')}
-                compact={isCompact}
-              />
-            </View>
-            <View style={styles.heroTopRightWrap}>
-              <View style={styles.overallStarBadge}>
-                <Text style={styles.overallStarBadgeTxt}>
-                  ⭐ {coreProgress.done}/{coreProgress.total}
-                </Text>
+          {width >= 580 ? (
+            <View style={styles.heroBannerInner}>
+              <View style={styles.heroMascotWrap}>
+                <FunZoneMascot activity="tracing" size={102} />
+              </View>
+              <View style={styles.heroBoardCol}>
+                <WoodenTitleBoard
+                  title={`✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`}
+                  subtitle={t('Trace • Practice • Learn • Improve', 'எழுது • பழகு • கற்றுக்கொள் • மேம்படு')}
+                  compact={false}
+                />
+              </View>
+              <View style={styles.heroTopRightWrap}>
+                <View style={styles.overallStarBadge}>
+                  <Text style={styles.overallStarBadgeTxt}>
+                    ⭐ {coreProgress.done}/{coreProgress.total}
+                  </Text>
+                </View>
               </View>
             </View>
-          </View>
+          ) : (
+            <View style={styles.heroCompactStack}>
+              <WoodenTitleBoard
+                title={`✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`}
+                compact
+              />
+              <View style={styles.heroCompactBottomRow}>
+                <FunZoneMascot activity="tracing" size={isNarrow ? 60 : 68} />
+                <View style={styles.heroCompactTaglinePill}>
+                  <Text style={styles.heroCompactTaglineTxt}>
+                    {t('Trace • Practice • Learn • Improve', 'எழுது • பழகு • கற்றுக்கொள் • மேம்படு')}
+                  </Text>
+                </View>
+                <View style={styles.overallStarBadge}>
+                  <Text style={styles.overallStarBadgeTxt}>
+                    ⭐ {coreProgress.done}/{coreProgress.total}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          )}
         </View>
 
         {loading && allItems.length === 0 ? (
@@ -991,16 +1013,12 @@ export function DinoTraceModule({
                     { backgroundColor: cat.bg, borderColor: cat.border },
                   ]}
                 >
-                  <View style={styles.catLeftArtWrap}>
-                    <FunZoneMascot
-                      activity="tracing"
-                      size={isCompact ? (isNarrow ? 44 : 50) : 64}
-                    />
+                  <View style={styles.catLeftArtTile}>
                     <Image
                       source={{ uri: artUri }}
                       style={[
                         styles.catArtImg,
-                        isCompact && { width: isNarrow ? 58 : 66, height: isNarrow ? 42 : 48 },
+                        isNarrow && { width: 64, height: 48 },
                       ]}
                       resizeMode="contain"
                     />
@@ -1012,7 +1030,6 @@ export function DinoTraceModule({
                     </Text>
                     <Text
                       style={[styles.catCardDesc, isCompact && styles.catCardDescCompact]}
-                      numberOfLines={2}
                     >
                       {catDesc}
                     </Text>
@@ -1091,27 +1108,50 @@ export function DinoTraceModule({
           </Pressable>
         </View>
 
-        {/* Forest Jungle Header with Stacked Wooden Boards & Hanging Count Sign */}
+        {/* Forest Jungle Header with Wide Wooden Boards & Count Badge */}
         <View style={styles.roundsHeroCard}>
           <Image source={forestBannerBg} style={styles.heroBannerBg} resizeMode="cover" />
-          <View style={styles.roundsHeroTopRow}>
-            <FunZoneMascot activity="tracing" size={isCompact ? (isNarrow ? 74 : 84) : 108} />
-            <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+          {width >= 580 ? (
+            <View style={styles.roundsHeroTopRow}>
+              <FunZoneMascot activity="tracing" size={98} />
+              <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+                <WoodenTitleBoard
+                  title={t('Trace with Dino', 'டைனோவுடன் எழுது')}
+                  subBoardTitle={catWoodLabel}
+                  compact={false}
+                />
+              </View>
+              <HangingWoodCountSign
+                label={`${completedCount}/${catTotalCount}`}
+                compact={false}
+              />
+            </View>
+          ) : (
+            <View style={styles.heroCompactStack}>
               <WoodenTitleBoard
                 title={t('Trace with Dino', 'டைனோவுடன் எழுது')}
                 subBoardTitle={catWoodLabel}
-                compact={isCompact}
+                compact
               />
+              <View style={styles.heroCompactBottomRow}>
+                <FunZoneMascot activity="tracing" size={isNarrow ? 58 : 66} />
+                <View style={styles.roundsInstructionPill}>
+                  <Text style={styles.roundsInstructionTxt}>✨ {catGuideLabel}</Text>
+                </View>
+                <View style={styles.overallStarBadge}>
+                  <Text style={styles.overallStarBadgeTxt}>
+                    ⭐ {completedCount}/{catTotalCount}
+                  </Text>
+                </View>
+              </View>
             </View>
-            <HangingWoodCountSign
-              label={`${completedCount}/${catTotalCount}`}
-              compact={isCompact}
-            />
-          </View>
+          )}
 
-          <View style={styles.roundsInstructionPill}>
-            <Text style={styles.roundsInstructionTxt}>✨ {catGuideLabel}</Text>
-          </View>
+          {width >= 580 ? (
+            <View style={styles.roundsInstructionPill}>
+              <Text style={styles.roundsInstructionTxt}>✨ {catGuideLabel}</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Progress Strip: Progress : x / N [bar] y% */}
@@ -1350,7 +1390,10 @@ export function DinoTraceModule({
                   aria-label={`Immutable dotted tracing guide for ${activeItem.label}`}
                   style={{
                     position: 'absolute',
-                    inset: 0,
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
                     width: '100%',
                     height: '100%',
                     pointerEvents: 'none',
@@ -1512,7 +1555,10 @@ const styles = StyleSheet.create({
   },
   heroBannerBg: {
     position: 'absolute',
-    inset: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     width: '100%',
     height: '100%',
   },
@@ -1521,7 +1567,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  heroCompactStack: {
+    zIndex: 2,
+    width: '100%',
+    alignItems: 'center',
     gap: 6,
+  },
+  heroCompactBottomRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  heroCompactTaglinePill: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: '#FEF9E7',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#CA8A04',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCompactTaglineTxt: {
+    fontSize: 11,
+    lineHeight: 14.5,
+    fontWeight: '900',
+    color: '#713F12',
+    textAlign: 'center',
   },
   heroMascotWrap: {
     flexShrink: 0,
@@ -1567,15 +1645,19 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
-  catLeftArtWrap: {
-    flexDirection: 'row',
+  catLeftArtTile: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'rgba(148,163,184,0.45)',
+    padding: 5,
     alignItems: 'center',
+    justifyContent: 'center',
     flexShrink: 0,
-    gap: 2,
   },
   catArtImg: {
-    width: 78,
-    height: 54,
+    width: 76,
+    height: 56,
   },
   catMiddleCol: {
     flex: 1,

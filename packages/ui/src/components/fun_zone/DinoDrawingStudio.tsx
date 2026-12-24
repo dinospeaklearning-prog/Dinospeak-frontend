@@ -893,27 +893,42 @@ export function DinoDrawingStudio({
     const pctNum = Math.round(progressFraction * 100);
     return (
       <View style={styles.container}>
-        {/* Hero Banner Matching Reference Image (Painter Dino + Wood Board + Tripod Rainbow Easel) */}
+        {/* Hero Banner (Full-Width Wooden Board + Painter Dino + Tripod Rainbow Easel) */}
         <View style={styles.bannerWrapper}>
           <View style={styles.forestBannerCard}>
             <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
-            <View style={styles.bannerMascotsRow}>
-              <FunZoneMascot
-                activity="painting"
-                size={isCompact ? (isTightPhone ? 68 : 78) : 102}
-              />
-              <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+            {width >= 600 ? (
+              <View style={styles.bannerMascotsRow}>
+                <FunZoneMascot activity="painting" size={96} />
+                <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+                  <WoodenTitleBoard
+                    title={`🎨 ${isTamil ? 'வரைதல் & வண்ணம்' : 'Drawing & Colouring'}`}
+                    subtitle={isTamil ? 'வரை • வண்ணம் • உருவாக்கு • கற்றுக்கொள்' : 'Draw • Colour • Create • Learn'}
+                    compact={false}
+                  />
+                </View>
+                <TripodRainbowEaselArtwork width={92} height={96} />
+              </View>
+            ) : (
+              <View style={styles.bannerCompactStack}>
                 <WoodenTitleBoard
                   title={`🎨 ${isTamil ? 'வரைதல் & வண்ணம்' : 'Drawing & Colouring'}`}
-                  subtitle={isTamil ? 'வரை • வண்ணம் • உருவாக்கு • கற்றுக்கொள்' : 'Draw • Colour • Create • Learn'}
-                  compact={isCompact}
+                  compact
                 />
+                <View style={styles.bannerCompactBottomRow}>
+                  <FunZoneMascot activity="painting" size={isTightPhone ? 58 : 66} />
+                  <View style={styles.compactTaglinePill}>
+                    <Text style={styles.compactTaglineTxt}>
+                      {isTamil ? 'வரை • வண்ணம் • உருவாக்கு • கற்றுக்கொள்' : 'Draw • Colour • Create • Learn'}
+                    </Text>
+                  </View>
+                  <TripodRainbowEaselArtwork
+                    width={isTightPhone ? 54 : 62}
+                    height={isTightPhone ? 58 : 66}
+                  />
+                </View>
               </View>
-              <TripodRainbowEaselArtwork
-                width={isCompact ? (isTightPhone ? 66 : 74) : 96}
-                height={isCompact ? (isTightPhone ? 70 : 80) : 102}
-              />
-            </View>
+            )}
           </View>
 
           {/* Rounded Progress Pill with Count, Bar & Percentage */}
@@ -963,7 +978,7 @@ export function DinoDrawingStudio({
             <ActivityIndicator size="large" color="#16A34A" />
           </View>
         ) : (
-          <View style={styles.jungleListBackdrop}>
+          <View style={styles.roundSectionWrap}>
             <View style={styles.roundList}>
               {templates.map((item, idx) => {
                 const titleText = isTamil && item.title_ta ? item.title_ta : item.title;
@@ -991,7 +1006,7 @@ export function DinoDrawingStudio({
                       style={[
                         styles.roundThumbBox,
                         { borderColor: theme.border },
-                        isTightPhone && { width: 82, height: 68 },
+                        isTightPhone && { width: 72, height: 62 },
                       ]}
                     >
                       <Image
@@ -1034,14 +1049,14 @@ export function DinoDrawingStudio({
                           <View style={styles.completedGreenBadge}>
                             <Text style={styles.completedGreenTxt}>✓ {isTamil ? 'முடிந்தது' : 'Completed'}</Text>
                           </View>
-                          <View style={styles.redrawPurpleBtn}>
+                          <View style={[styles.redrawPurpleBtn, isTightPhone && { minWidth: 74, paddingHorizontal: 9 }]}>
                             <Text style={styles.redrawPurpleTxt}>
                               ▶ {isTamil ? 'மீண்டும் வரை' : 'Redraw'}
                             </Text>
                           </View>
                         </View>
                       ) : (
-                        <View style={styles.startOrangePill}>
+                        <View style={[styles.startOrangePill, isTightPhone && { minWidth: 74, paddingHorizontal: 11 }]}>
                           <Text style={styles.startActionTxt}>
                             ▶ {isTamil ? 'தொடங்கு' : 'Start'}
                           </Text>
@@ -1244,7 +1259,10 @@ export function DinoDrawingStudio({
                 height={CANVAS_H}
                 style={{
                   position: 'absolute',
-                  inset: 0,
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
                   width: '100%',
                   height: '100%',
                   pointerEvents: 'none',
@@ -1558,7 +1576,8 @@ const styles = StyleSheet.create({
   bannerWrapper: {
     width: '100%',
     alignItems: 'center',
-    marginBottom: 2,
+    marginBottom: 4,
+    gap: 10,
   },
   forestBannerCard: {
     position: 'relative',
@@ -1567,15 +1586,18 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 2,
     borderColor: '#4ADE80',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingTop: 10,
-    paddingBottom: 24,
+    paddingBottom: 14,
     backgroundColor: '#DCFCE7',
     justifyContent: 'center',
   },
   forestBgImg: {
     position: 'absolute',
-    inset: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     width: '100%',
     height: '100%',
   },
@@ -1583,26 +1605,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 8,
     zIndex: 2,
   },
+  bannerCompactStack: {
+    zIndex: 2,
+    width: '100%',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bannerCompactBottomRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  compactTaglinePill: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: '#FEF9E7',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#CA8A04',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactTaglineTxt: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '900',
+    color: '#713F12',
+    textAlign: 'center',
+  },
   progressBarCapsule: {
-    width: '94%',
-    marginTop: -18,
+    width: '100%',
     backgroundColor: '#FFFBEB',
     borderRadius: 999,
     borderWidth: 2,
     borderColor: '#FACC15',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.1,
     shadowRadius: 6,
-    elevation: 4,
+    elevation: 3,
     zIndex: 3,
   },
   starCircle: {
@@ -1639,6 +1692,10 @@ const styles = StyleSheet.create({
     color: '#14532D',
     minWidth: 34,
     textAlign: 'right',
+  },
+  roundSectionWrap: {
+    width: '100%',
+    gap: 10,
   },
   jungleListBackdrop: {
     width: '100%',
@@ -1684,8 +1741,8 @@ const styles = StyleSheet.create({
   roundCardLockedTint: { opacity: 0.94 },
   cardPressed: { opacity: 0.93, transform: [{ scale: 0.992 }] },
   roundThumbBox: {
-    width: 96,
-    height: 78,
+    width: 88,
+    height: 74,
     borderRadius: 16,
     backgroundColor: '#FFFFFF',
     borderWidth: 2,

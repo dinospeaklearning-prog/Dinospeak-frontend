@@ -992,7 +992,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#DCFCE7',
   },
-  forestBgImg: { position: 'absolute', inset: 0, width: '100%', height: '100%' },
+  forestBgImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 2 },
   heroTopRowTight: { gap: 4 },
   mascotWrap: { alignItems: 'center', justifyContent: 'center' },

@@ -16,6 +16,7 @@ import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import {
   ACADEMY_BOOKS_STACK_URI,
+  ACADEMY_GRAD_CAP_URI,
   ACADEMY_WOOD_SIGN_URI,
   ICON_CLASS_SCHEDULE_URI,
   ICON_LIVE_CLASSES_URI,
@@ -167,19 +168,32 @@ export function DinoAcademyLanding({
       totalItems > 0 ? Math.max(0, Math.min(100, Math.round((data.completed_count / totalItems) * 100))) : 0;
   }
 
-  // Pick next active or upcoming live class (authorized by backend /student/academy/landing)
-  const liveCandidates: AcademyClassOut[] =
+  // Pick next active or upcoming authorized live class (NEVER show completed/ended/cancelled)
+  const liveCandidates: AcademyClassOut[] = (
     data?.live_classes && data.live_classes.length > 0
       ? data.live_classes
       : data?.upcoming_schedule && data.upcoming_schedule.length > 0
         ? data.upcoming_schedule
-        : [];
+        : []
+  ).filter((c) => c.status === 'live' || c.status === 'scheduled' || c.status === 'published');
+
+  const hasActiveLiveNow = liveCandidates.some((c) => c.status === 'live');
 
   const nextLiveClass: AcademyClassOut | null =
     liveCandidates.find((c) => c.status === 'live') ??
-    liveCandidates.find((c) => c.status === 'scheduled' || c.status === 'published') ??
     liveCandidates[0] ??
     null;
+
+  const nextClassTitle = nextLiveClass
+    ? lang === 'ta' && nextLiveClass.tamil_title
+      ? nextLiveClass.tamil_title
+      : nextLiveClass.title
+    : '';
+  const rawTopic = nextLiveClass
+    ? nextLiveClass.topic || nextLiveClass.chapter || nextLiveClass.subject || ''
+    : '';
+  const nextTopicUnique =
+    rawTopic && !nextClassTitle.toLowerCase().includes(rawTopic.toLowerCase()) ? rawTopic : '';
 
   const nextThumbUri = nextLiveClass
     ? resolveAcademyAssetUrl(apiUrl, nextLiveClass.thumbnail_url) ||
@@ -203,7 +217,7 @@ export function DinoAcademyLanding({
       iconUri: ICON_LIVE_CLASSES_URI,
       bg: '#EAF5FF',
       border: '#60A5FA',
-      showLiveBadge: true,
+      showLiveBadge: hasActiveLiveNow,
       onPress: () => onNavigate('academy_live'),
     },
     {
@@ -288,7 +302,12 @@ export function DinoAcademyLanding({
               />
             </View>
 
-            <View style={styles.boardCol}>
+            <View style={[styles.boardCol, isWide && { paddingRight: 64 }]}>
+              <Image
+                source={{ uri: ACADEMY_GRAD_CAP_URI }}
+                style={styles.gradCapIcon}
+                resizeMode="contain"
+              />
               <View style={[styles.woodBoardBox, isWide && styles.woodBoardBoxWide]}>
                 <Image
                   source={{ uri: ACADEMY_WOOD_SIGN_URI }}
@@ -299,7 +318,7 @@ export function DinoAcademyLanding({
                   <Text
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.72}
+                    minimumFontScale={0.78}
                     style={[styles.woodTitleTxt, isWide && styles.woodTitleTxtWide]}
                   >
                     {t('Dino Academy', 'டைனோ அகாடமி')}
@@ -308,23 +327,20 @@ export function DinoAcademyLanding({
               </View>
 
               <View style={styles.subtitlePill}>
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.75}
-                  style={styles.subtitleTxt}
-                >
+                <Text style={styles.subtitleTxt}>
                   {t('Learn • Practice • Attend • Grow', 'கற்க • பயிற்சி • பங்கேற்க • வளர')}
                 </Text>
               </View>
             </View>
           </View>
 
-          <Image
-            source={{ uri: ACADEMY_BOOKS_STACK_URI }}
-            style={[styles.cornerBooks, isTightPhone && { width: 52, height: 34 }]}
-            resizeMode="contain"
-          />
+          {isWide ? (
+            <Image
+              source={{ uri: ACADEMY_BOOKS_STACK_URI }}
+              style={styles.cornerBooks}
+              resizeMode="contain"
+            />
+          ) : null}
         </View>
 
         {/* COMPACT WHITE SUMMARY BAR: MY PROGRESS | MY XP | DINO COINS */}
@@ -490,20 +506,20 @@ export function DinoAcademyLanding({
                 </View>
 
                 <View style={styles.nextInfoCol}>
-                  <Text numberOfLines={1} style={styles.nextTitleTxt}>
-                    {lang === 'ta' && nextLiveClass.tamil_title
-                      ? nextLiveClass.tamil_title
-                      : nextLiveClass.title}
+                  <Text style={styles.nextTitleTxt}>
+                    {nextClassTitle}
                   </Text>
-                  <Text numberOfLines={1} style={styles.nextTopicTxt}>
-                    {nextLiveClass.topic || nextLiveClass.chapter || nextLiveClass.subject}
-                  </Text>
+                  {nextTopicUnique ? (
+                    <Text style={styles.nextTopicTxt}>
+                      {nextTopicUnique}
+                    </Text>
+                  ) : null}
                   <View style={styles.nextMetaRow}>
-                    <Text numberOfLines={1} style={styles.nextMetaItem}>
+                    <Text style={styles.nextMetaItem}>
                       📅 {formatLocalSchedule(nextLiveClass.scheduled_at, lang)}
                     </Text>
                     <Text style={styles.nextMetaSep}>|</Text>
-                    <Text numberOfLines={1} style={styles.nextMetaItem}>
+                    <Text style={styles.nextMetaItem}>
                       👤 {nextLiveClass.teacher_name}
                     </Text>
                   </View>
@@ -562,11 +578,11 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     width: '100%',
-    backgroundColor: '#E8FAED',
+    backgroundColor: 'transparent',
   },
   scrollContent: {
-    paddingHorizontal: 10,
-    paddingTop: 6,
+    paddingHorizontal: 4,
+    paddingTop: 4,
     paddingBottom: 22,
     alignItems: 'center',
   },
@@ -583,13 +599,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#BAE6FD',
     borderWidth: 2,
     borderColor: '#86EFAC',
-    paddingTop: 6,
-    paddingBottom: 14,
+    paddingTop: 8,
+    paddingBottom: 20,
     paddingHorizontal: 10,
   },
   bannerOuterWide: {
-    paddingTop: 10,
-    paddingBottom: 18,
+    paddingTop: 12,
+    paddingBottom: 22,
     paddingHorizontal: 18,
   },
   forestBgImg: {
@@ -635,20 +651,28 @@ const styles = StyleSheet.create({
     minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingRight: 8,
+    gap: 5,
+  },
+  gradCapIcon: {
+    width: 62,
+    height: 30,
+    marginBottom: -2,
+    zIndex: 3,
   },
   woodBoardBox: {
     position: 'relative',
     width: '100%',
-    maxWidth: 340,
-    height: 82,
+    maxWidth: 420,
+    minHeight: 74,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   woodBoardBoxWide: {
-    maxWidth: 420,
-    height: 98,
+    maxWidth: 460,
+    minHeight: 88,
+    paddingVertical: 14,
   },
   woodSignImg: {
     position: 'absolute',
@@ -660,14 +684,14 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   woodTitleOverlay: {
-    paddingTop: 22,
-    paddingHorizontal: 22,
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
+    zIndex: 2,
   },
   woodTitleTxt: {
-    fontSize: 22,
+    fontSize: 23,
+    lineHeight: 28,
     fontWeight: '900',
     color: '#FDE047',
     textAlign: 'center',
@@ -678,6 +702,7 @@ const styles = StyleSheet.create({
   },
   woodTitleTxtWide: {
     fontSize: 28,
+    lineHeight: 33,
   },
   subtitlePill: {
     backgroundColor: '#FEF9E7',
@@ -686,7 +711,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderWidth: 1.5,
     borderColor: '#86EFAC',
-    maxWidth: '96%',
+    maxWidth: '100%',
     shadowColor: '#14532D',
     shadowOpacity: 0.14,
     shadowRadius: 4,
@@ -694,6 +719,7 @@ const styles = StyleSheet.create({
   },
   subtitleTxt: {
     fontSize: 11.5,
+    lineHeight: 15,
     fontWeight: '900',
     color: '#582C0B',
     textAlign: 'center',

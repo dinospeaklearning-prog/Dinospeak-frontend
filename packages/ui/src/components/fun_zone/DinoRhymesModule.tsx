@@ -15,7 +15,7 @@ import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import forestBannerBg from '../../assets/funzone-forest-banner.webp';
 import { getRhymeStageUri } from './FunZoneArtAssets';
-import { FunZoneMascot, svgToDataUri } from './FunZoneShared';
+import { FunZoneMascot, WoodenTitleBoard, svgToDataUri } from './FunZoneShared';
 import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
 
 const RHYMES_WOOD_PLAQUE_URI = svgToDataUri(`
@@ -531,23 +531,11 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             <FunZoneMascot activity="music" size={isWide ? 112 : isTightPhone ? 80 : 96} />
           </View>
           <View style={styles.heroBoardCol}>
-            <View style={[styles.rhymesWoodWrap, isWide && styles.rhymesWoodWrapWide]}>
-              <Image
-                source={{ uri: RHYMES_WOOD_PLAQUE_URI }}
-                style={styles.forestBgImg}
-                resizeMode="stretch"
-              />
-              <View style={styles.rhymesWoodInner}>
-                <Text style={[styles.rhymesWoodTitle, isWide && styles.rhymesWoodTitleWide]}>
-                  🎵 {t('Rhymes', 'பாடல்கள்')}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.rhymesSubCapsule}>
-              <Text style={styles.rhymesSubTxt}>
-                {t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
-              </Text>
-            </View>
+            <WoodenTitleBoard
+              title={`🎵 ${t('Rhymes', 'பாடல்கள்')}`}
+              subtitle={t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
+              compact={!isWide}
+            />
           </View>
         </View>
       </View>
@@ -728,7 +716,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#DCFCE7',
   },
-  forestBgImg: { position: 'absolute', inset: 0, width: '100%', height: '100%' },
+  forestBgImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 2 },
   heroTopRowTight: { gap: 4 },
   mascotWrap: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
