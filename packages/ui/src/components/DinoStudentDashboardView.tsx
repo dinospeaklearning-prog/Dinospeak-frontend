@@ -1563,6 +1563,7 @@ export function DinoStudentDashboardView({
           activeView !== 'fun_tracing' &&
           activeView !== 'fun_storytelling' &&
           activeView !== 'fun_rhymes' &&
+          activeView !== 'academy' &&
           !(activeView === 'academy_live' && liveRoomActive) ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
@@ -1574,9 +1575,7 @@ export function DinoStudentDashboardView({
                       ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
                       : activeView === 'profile'
                         ? `👤 ${t('Student Profile', 'மாணவர் சுயவிவரம்')}`
-                        : activeView === 'academy'
-                                    ? `🎓 ${t('Dino Academy', 'டைனோ அகாடமி')}`
-                                    : activeView === 'academy_live'
+                        : activeView === 'academy_live'
                                       ? `📡 ${t('Live Classes', 'நேரலை வகுப்புகள்')}`
                                       : activeView === 'academy_recorded'
                                         ? `🎬 ${t('Recorded Classes', 'பதிவு வகுப்புகள்')}`
@@ -2660,10 +2659,9 @@ export function DinoStudentDashboardView({
                 />
               ) : null}
 
-              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV HIDDEN INSIDE ACTIVE LIVE CLASSROOM) */}
+              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV SHOWN ONLY ON SECONDARY PAGES, HIDDEN ON HOMEPAGE & ACTIVE LIVE CLASSROOM) */}
               {!(activeView === 'academy_live' && liveRoomActive) &&
-              (activeView === 'academy' ||
-                activeView === 'academy_live' ||
+              (activeView === 'academy_live' ||
                 activeView === 'academy_recorded' ||
                 activeView === 'academy_schedule' ||
                 activeView === 'academy_my_classes' ||
@@ -2740,20 +2738,17 @@ export function DinoStudentDashboardView({
               {activeView === 'academy' ? (
                 <DinoAcademyLanding
                   apiUrl={apiUrl}
+                  overallProgressPercent={overallProgressPercent}
                   onNavigate={(sec: AcademySectionKey, classId?: number) => {
                     if (classId) setSelectedAcademyClassId(classId);
                     setAcademyDropdownOpen(true);
                     setActiveView(sec);
                   }}
                   onNavigateTab={(tab) => {
-                    if (tab === 'quizzes') {
-                      setActiveView('module');
-                      setActiveModule({
-                        module_key: 'grammar',
-                        title: 'Grammar Practice',
-                        tamil_title: 'இலக்கணப் பயிற்சி',
-                        emoji: '📘',
-                      });
+                    if (tab === 'progress') {
+                      setActiveView('progress');
+                    } else if (tab === 'quizzes') {
+                      setActiveView('academy_homework');
                     }
                   }}
                 />

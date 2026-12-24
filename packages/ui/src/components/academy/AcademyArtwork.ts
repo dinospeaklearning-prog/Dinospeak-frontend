@@ -156,3 +156,206 @@ export function getSubjectThumbnailUri(subject: string, title?: string): string 
   <text x="156" y="106" font-family="Arial,sans-serif" font-size="12" fill="#E0E7FF">English Academy</text>
 </svg>`);
 }
+
+/** Wooden sign with graduation mortarboard resting on top-center & side jungle leaves */
+export const ACADEMY_WOOD_SIGN_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="142" viewBox="0 0 600 142">
+  <defs>
+    <linearGradient id="awWood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C87E36"/>
+      <stop offset="50%" stop-color="#9A5922"/>
+      <stop offset="100%" stop-color="#753E14"/>
+    </linearGradient>
+    <linearGradient id="awLeaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#86EFAC"/>
+      <stop offset="100%" stop-color="#16A34A"/>
+    </linearGradient>
+  </defs>
+  <!-- Left & right sprouting jungle leaves -->
+  <ellipse cx="42" cy="54" rx="34" ry="14" transform="rotate(-24 42 54)" fill="url(#awLeaf)" stroke="#14532D" stroke-width="2.2"/>
+  <ellipse cx="28" cy="84" rx="28" ry="11" transform="rotate(14 28 84)" fill="#22C55E" stroke="#14532D" stroke-width="2.2"/>
+  <ellipse cx="558" cy="54" rx="34" ry="14" transform="rotate(24 558 54)" fill="url(#awLeaf)" stroke="#14532D" stroke-width="2.2"/>
+  <ellipse cx="572" cy="84" rx="28" ry="11" transform="rotate(-14 572 84)" fill="#22C55E" stroke="#14532D" stroke-width="2.2"/>
+  <!-- Upper leaves peeking above board -->
+  <ellipse cx="136" cy="40" rx="24" ry="11" transform="rotate(-18 136 40)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="464" cy="40" rx="24" ry="11" transform="rotate(18 464 40)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <!-- Wood drop shadow -->
+  <rect x="28" y="42" width="544" height="86" rx="24" fill="#431E08" opacity="0.34"/>
+  <!-- Wooden board body -->
+  <rect x="26" y="38" width="548" height="84" rx="24" fill="url(#awWood)" stroke="#582C0B" stroke-width="4.5"/>
+  <rect x="36" y="46" width="528" height="68" rx="18" fill="none" stroke="#DFA160" stroke-width="2" opacity="0.65"/>
+  <path d="M58 62 Q220 56 380 63 T540 60" fill="none" stroke="#6E3B13" stroke-width="2" opacity="0.35"/>
+  <path d="M64 102 Q260 108 420 100 T532 104" fill="none" stroke="#5E300D" stroke-width="2" opacity="0.35"/>
+  <circle cx="48" cy="80" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
+  <circle cx="552" cy="80" r="5" fill="#FDE047" stroke="#854D0E" stroke-width="2"/>
+  <!-- Graduation Cap resting cleanly at top-center -->
+  <polygon points="300,6 244,24 300,42 356,24" fill="#334155" stroke="#0F172A" stroke-width="3" stroke-linejoin="round"/>
+  <polygon points="300,9 252,24 300,38 348,24" fill="#475569"/>
+  <path d="M270,32 L270,48 Q300,56 330,48 L330,32 Z" fill="#1E293B" stroke="#0F172A" stroke-width="2.5"/>
+  <circle cx="300" cy="23" r="4" fill="#FACC15"/>
+  <path d="M300,23 L264,31 L262,48" fill="none" stroke="#FACC15" stroke-width="3" stroke-linecap="round"/>
+  <path d="M258,48 L266,48 L267,62 L257,62 Z" fill="#F59E0B" stroke="#B45309" stroke-width="1.5"/>
+</svg>`);
+
+/** Small stacked textbooks accent on bottom-right of Academy jungle banner */
+export const ACADEMY_BOOKS_STACK_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="76" viewBox="0 0 120 76">
+  <ellipse cx="60" cy="68" rx="48" ry="6" fill="#14532D" opacity="0.22"/>
+  <!-- Bottom coral/red book -->
+  <path d="M16 48 L72 36 L104 48 L48 62 Z" fill="#F97316" stroke="#9A3412" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M16 48 L48 62 L48 70 L16 56 Z" fill="#EA580C" stroke="#9A3412" stroke-width="2"/>
+  <path d="M48 62 L104 48 L104 56 L48 70 Z" fill="#FEF3C7" stroke="#9A3412" stroke-width="2"/>
+  <!-- Top royal-blue book -->
+  <path d="M18 30 L70 18 L102 30 L50 44 Z" fill="#3B82F6" stroke="#1E40AF" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M18 30 L50 44 L50 52 L18 38 Z" fill="#2563EB" stroke="#1E40AF" stroke-width="2"/>
+  <path d="M50 44 L102 30 L102 38 L50 52 Z" fill="#EFF6FF" stroke="#1E40AF" stroke-width="2"/>
+</svg>`);
+
+export const STAT_PROGRESS_ICON_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <rect x="4" y="17" width="6" height="11" rx="2" fill="#F97316"/>
+  <rect x="13" y="11" width="6" height="17" rx="2" fill="#0EA5E9"/>
+  <rect x="22" y="5" width="6" height="23" rx="2" fill="#22C55E"/>
+</svg>`);
+
+export const STAT_XP_ICON_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <path d="M10 19 L7 29 L16 25 L25 29 L22 19 Z" fill="#EF4444" stroke="#991B1B" stroke-width="1.5"/>
+  <circle cx="16" cy="13" r="10" fill="#FACC15" stroke="#B45309" stroke-width="2"/>
+  <polygon points="16,6 18.2,10.6 23.2,11.3 19.6,14.8 20.5,19.8 16,17.4 11.5,19.8 12.4,14.8 8.8,11.3 13.8,10.6" fill="#FEF9C3"/>
+</svg>`);
+
+export const STAT_COINS_ICON_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="34" height="32" viewBox="0 0 34 32">
+  <ellipse cx="14" cy="23" rx="10" ry="4" fill="#D97706" stroke="#92400E" stroke-width="1.5"/>
+  <ellipse cx="14" cy="19" rx="10" ry="4" fill="#F59E0B" stroke="#92400E" stroke-width="1.5"/>
+  <ellipse cx="14" cy="15" rx="10" ry="4" fill="#FDE047" stroke="#92400E" stroke-width="1.5"/>
+  <ellipse cx="23" cy="25" rx="8.5" ry="3.5" fill="#D97706" stroke="#92400E" stroke-width="1.5"/>
+  <ellipse cx="23" cy="21" rx="8.5" ry="3.5" fill="#FDE047" stroke="#92400E" stroke-width="1.5"/>
+</svg>`);
+
+export const ICON_LIVE_CLASSES_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84" viewBox="0 0 110 84">
+  <!-- Sparkles -->
+  <line x1="12" y1="22" x2="21" y2="27" stroke="#2563EB" stroke-width="3" stroke-linecap="round"/>
+  <line x1="9" y1="34" x2="19" y2="34" stroke="#3B82F6" stroke-width="3" stroke-linecap="round"/>
+  <line x1="14" y1="45" x2="22" y2="41" stroke="#60A5FA" stroke-width="3" stroke-linecap="round"/>
+  <!-- Laptop Screen -->
+  <rect x="26" y="16" width="58" height="40" rx="7" fill="#3B82F6" stroke="#1E40AF" stroke-width="3"/>
+  <rect x="31" y="21" width="48" height="30" rx="4" fill="#60A5FA"/>
+  <!-- Play Button inside screen -->
+  <rect x="44" y="27" width="22" height="18" rx="5" fill="#FFFFFF"/>
+  <polygon points="52,31 61,36 52,41" fill="#2563EB"/>
+  <!-- Laptop Base -->
+  <path d="M18 57 H92 L97 65 Q98 68 93 68 H17 Q12 68 13 65 Z" fill="#93C5FD" stroke="#1E40AF" stroke-width="2.5"/>
+  <rect x="46" y="60" width="18" height="3" rx="1.5" fill="#1E40AF"/>
+</svg>`);
+
+export const ICON_RECORDED_CLASSES_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84" viewBox="0 0 110 84">
+  <line x1="14" y1="24" x2="23" y2="29" stroke="#D97706" stroke-width="3" stroke-linecap="round"/>
+  <line x1="11" y1="37" x2="20" y2="37" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/>
+  <line x1="90" y1="24" x2="98" y2="19" stroke="#D97706" stroke-width="3" stroke-linecap="round"/>
+  <line x1="92" y1="35" x2="101" y2="34" stroke="#F59E0B" stroke-width="3" stroke-linecap="round"/>
+  <!-- Open Tilted Clapper Top -->
+  <g transform="rotate(-14 32 32)">
+    <rect x="28" y="14" width="54" height="12" rx="3" fill="#1E3A8A" stroke="#0F172A" stroke-width="2.5"/>
+    <polygon points="36,14 44,14 40,26 32,26" fill="#FFFFFF"/>
+    <polygon points="52,14 60,14 56,26 48,26" fill="#FFFFFF"/>
+    <polygon points="68,14 76,14 72,26 64,26" fill="#FFFFFF"/>
+  </g>
+  <!-- Clapper Body -->
+  <rect x="30" y="30" width="54" height="40" rx="7" fill="#2563EB" stroke="#1E3A8A" stroke-width="2.5"/>
+  <rect x="30" y="28" width="54" height="9" rx="2" fill="#1E40AF"/>
+  <!-- White Play Button -->
+  <rect x="46" y="42" width="22" height="18" rx="5" fill="#FFFFFF"/>
+  <polygon points="54,46 63,51 54,56" fill="#2563EB"/>
+</svg>`);
+
+export const ICON_PRACTICE_QUIZZES_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84" viewBox="0 0 110 84">
+  <line x1="88" y1="22" x2="96" y2="17" stroke="#9333EA" stroke-width="3" stroke-linecap="round"/>
+  <line x1="90" y1="33" x2="100" y2="33" stroke="#A855F7" stroke-width="3" stroke-linecap="round"/>
+  <line x1="89" y1="44" x2="97" y2="48" stroke="#C084FC" stroke-width="3" stroke-linecap="round"/>
+  <!-- Blue Clipboard -->
+  <rect x="26" y="16" width="52" height="58" rx="8" fill="#60A5FA" stroke="#1D4ED8" stroke-width="2.5"/>
+  <rect x="32" y="22" width="40" height="46" rx="4" fill="#FFFFFF"/>
+  <rect x="40" y="10" width="24" height="11" rx="4" fill="#1D4ED8" stroke="#1E3A8A" stroke-width="2"/>
+  <circle cx="52" cy="14" r="2.2" fill="#FFFFFF"/>
+  <!-- Checkmarks + lines -->
+  <path d="M36 33 L39 36 L44 30" fill="none" stroke="#16A34A" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="48" y1="34" x2="66" y2="34" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M36 45 L39 48 L44 42" fill="none" stroke="#16A34A" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="48" y1="46" x2="66" y2="46" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M36 57 L39 60 L44 54" fill="none" stroke="#16A34A" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="48" y1="58" x2="61" y2="58" stroke="#94A3B8" stroke-width="3" stroke-linecap="round"/>
+  <!-- Yellow-Orange Pencil -->
+  <g transform="rotate(-38 78 52)">
+    <rect x="64" y="42" width="32" height="11" rx="3" fill="#FACC15" stroke="#B45309" stroke-width="2"/>
+    <polygon points="64,42 54,47.5 64,53" fill="#FDE68A" stroke="#B45309" stroke-width="1.8"/>
+    <polygon points="57,46 54,47.5 57,49" fill="#0F172A"/>
+    <rect x="92" y="42" width="7" height="11" rx="2" fill="#FB7185" stroke="#B45309" stroke-width="1.8"/>
+  </g>
+</svg>`);
+
+export const ICON_MY_CLASSES_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84" viewBox="0 0 110 84">
+  <line x1="14" y1="26" x2="23" y2="30" stroke="#EC4899" stroke-width="3" stroke-linecap="round"/>
+  <line x1="12" y1="38" x2="21" y2="38" stroke="#F472B6" stroke-width="3" stroke-linecap="round"/>
+  <line x1="16" y1="50" x2="24" y2="46" stroke="#F9A8D4" stroke-width="3" stroke-linecap="round"/>
+  <!-- Bottom Yellow-Orange Book -->
+  <path d="M24 54 L56 42 L86 52 L54 66 Z" fill="#F59E0B" stroke="#B45309" stroke-width="2"/>
+  <path d="M24 54 L54 66 L54 74 L24 62 Z" fill="#D97706" stroke="#B45309" stroke-width="2"/>
+  <path d="M54 66 L86 52 L86 60 L54 74 Z" fill="#FEF3C7" stroke="#B45309" stroke-width="2"/>
+  <!-- Middle Teal-Blue Book -->
+  <path d="M24 41 L56 29 L86 39 L54 53 Z" fill="#0EA5E9" stroke="#0369A1" stroke-width="2"/>
+  <path d="M24 41 L54 53 L54 60 L24 48 Z" fill="#0284C7" stroke="#0369A1" stroke-width="2"/>
+  <path d="M54 53 L86 39 L86 46 L54 60 Z" fill="#E0F2FE" stroke="#0369A1" stroke-width="2"/>
+  <!-- Top Purple Book -->
+  <path d="M24 27 L56 15 L86 25 L54 39 Z" fill="#A855F7" stroke="#6B21A8" stroke-width="2.2"/>
+  <path d="M24 27 L54 39 L54 46 L24 34 Z" fill="#9333EA" stroke="#6B21A8" stroke-width="2"/>
+  <path d="M54 39 L86 25 L86 32 L54 46 Z" fill="#FAF5FF" stroke="#6B21A8" stroke-width="2"/>
+</svg>`);
+
+export const ICON_MY_PROGRESS_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84" viewBox="0 0 110 84">
+  <line x1="15" y1="26" x2="24" y2="30" stroke="#16A34A" stroke-width="3" stroke-linecap="round"/>
+  <line x1="12" y1="38" x2="22" y2="38" stroke="#22C55E" stroke-width="3" stroke-linecap="round"/>
+  <line x1="16" y1="49" x2="24" y2="45" stroke="#4ADE80" stroke-width="3" stroke-linecap="round"/>
+  <!-- Ascending 4 bars -->
+  <rect x="28" y="54" width="11" height="17" rx="3" fill="#0284C7" stroke="#075985" stroke-width="1.8"/>
+  <rect x="43" y="45" width="11" height="26" rx="3" fill="#0EA5E9" stroke="#0369A1" stroke-width="1.8"/>
+  <rect x="58" y="36" width="11" height="35" rx="3" fill="#22C55E" stroke="#15803D" stroke-width="1.8"/>
+  <rect x="73" y="26" width="11" height="45" rx="3" fill="#16A34A" stroke="#14532D" stroke-width="1.8"/>
+  <!-- Bright Orange Rising Growth Arrow -->
+  <polyline points="26,44 46,31 58,36 82,15" fill="none" stroke="#F97316" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="73,11 89,10 86,26" fill="#F97316" stroke="#C2410C" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>`);
+
+export const ICON_CLASS_SCHEDULE_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="84" viewBox="0 0 110 84">
+  <!-- Calendar Card -->
+  <rect x="24" y="16" width="56" height="54" rx="9" fill="#FFFFFF" stroke="#64748B" stroke-width="2.5"/>
+  <path d="M24 25 Q24 16 33 16 H71 Q80 16 80 25 V32 H24 Z" fill="#EF4444" stroke="#B91C1C" stroke-width="2"/>
+  <rect x="36" y="10" width="7" height="12" rx="3.5" fill="#94A3B8" stroke="#475569" stroke-width="1.5"/>
+  <rect x="61" y="10" width="7" height="12" rx="3.5" fill="#94A3B8" stroke="#475569" stroke-width="1.5"/>
+  <!-- Grid Squares -->
+  <rect x="33" y="40" width="10" height="8" rx="2" fill="#CBD5E1"/>
+  <rect x="47" y="40" width="10" height="8" rx="2" fill="#3B82F6"/>
+  <rect x="61" y="40" width="10" height="8" rx="2" fill="#CBD5E1"/>
+  <rect x="33" y="53" width="10" height="8" rx="2" fill="#CBD5E1"/>
+  <rect x="47" y="53" width="10" height="8" rx="2" fill="#CBD5E1"/>
+  <!-- Clock Overlay -->
+  <circle cx="76" cy="56" r="17" fill="#3B82F6" stroke="#1E3A8A" stroke-width="2.5"/>
+  <circle cx="76" cy="56" r="12.5" fill="#FFFFFF"/>
+  <line x1="76" y1="56" x2="76" y2="48" stroke="#1E3A8A" stroke-width="2.5" stroke-linecap="round"/>
+  <line x1="76" y1="56" x2="83" y2="59" stroke="#1E3A8A" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="76" cy="56" r="2" fill="#1E3A8A"/>
+</svg>`);
+
+export const ICON_NEXT_LIVE_CAL_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <rect x="4" y="6" width="24" height="22" rx="5" fill="#FFFFFF"/>
+  <path d="M4 11 Q4 6 9 6 H23 Q28 6 28 11 V13 H4 Z" fill="#EF4444"/>
+  <text x="16" y="24" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="bold" fill="#1E293B">17</text>
+</svg>`);
