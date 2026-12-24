@@ -47,6 +47,10 @@ interface OverviewStats {
 // Instant in-memory cache per student & language so re-opening Fun Zone avoids blank loaders
 const overviewCache = new Map<string, OverviewStats>();
 
+export function invalidateFunZoneOverviewCache() {
+  overviewCache.clear();
+}
+
 export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLandingProps) {
   const { width } = useResponsive();
   const { isTamil, t } = useLanguage();

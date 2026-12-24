@@ -54,14 +54,21 @@ const WOOD_BOARD_URI = svgToDataUri(`
 export function WoodenTitleBoard({
   title,
   subtitle,
+  topBadge,
   compact = false,
 }: {
   title: string;
   subtitle?: string;
+  topBadge?: string;
   compact?: boolean;
 }) {
   return (
     <View style={[styles.woodWrap, compact && styles.woodWrapCompact]}>
+      {topBadge ? (
+        <View style={styles.woodTopBadgePill}>
+          <Text style={styles.woodTopBadgeTxt}>{topBadge}</Text>
+        </View>
+      ) : null}
       <Image
         source={{ uri: WOOD_BOARD_URI }}
         style={styles.woodBgImg}
@@ -90,6 +97,67 @@ export function WoodenTitleBoard({
       </View>
     </View>
   );
+}
+
+const DRAWING_EASEL_BOARD_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170" viewBox="0 0 320 170">
+  <!-- Wooden board easel with rainbow drawing & palette -->
+  <rect x="18" y="14" width="284" height="142" rx="18" fill="#854D0E" stroke="#451A03" stroke-width="5"/>
+  <rect x="28" y="24" width="264" height="122" rx="12" fill="#B45309"/>
+  <!-- Left wooden palette with bright paint dots -->
+  <ellipse cx="92" cy="88" rx="48" ry="38" fill="#FDE68A" stroke="#78350F" stroke-width="3.5"/>
+  <circle cx="116" cy="100" r="8" fill="#B45309" stroke="#78350F" stroke-width="2.5"/>
+  <circle cx="68" cy="74" r="9" fill="#EF4444"/>
+  <circle cx="88" cy="60" r="9" fill="#FACC15"/>
+  <circle cx="114" cy="66" r="9" fill="#22C55E"/>
+  <circle cx="62" cy="96" r="9" fill="#3B82F6"/>
+  <circle cx="84" cy="112" r="9" fill="#A855F7"/>
+  <!-- Paintbrush angled beside palette -->
+  <path d="M132 126 L152 54 L160 56 L140 128 Z" fill="#F59E0B" stroke="#451A03" stroke-width="2"/>
+  <path d="M150 56 C152 38, 165 36, 164 58 Z" fill="#EF4444" stroke="#451A03" stroke-width="2"/>
+  <!-- Pinned white drawing paper with colourful rainbow & clouds -->
+  <rect x="166" y="34" width="112" height="100" rx="8" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2.5"/>
+  <circle cx="222" cy="34" r="4" fill="#EF4444"/>
+  <path d="M180 106 A42 42 0 0 1 264 106" fill="none" stroke="#EF4444" stroke-width="7"/>
+  <path d="M187 106 A35 35 0 0 1 257 106" fill="none" stroke="#F97316" stroke-width="7"/>
+  <path d="M194 106 A28 28 0 0 1 250 106" fill="none" stroke="#FACC15" stroke-width="7"/>
+  <path d="M201 106 A21 21 0 0 1 243 106" fill="none" stroke="#22C55E" stroke-width="7"/>
+  <path d="M208 106 A14 14 0 0 1 236 106" fill="none" stroke="#3B82F6" stroke-width="7"/>
+  <ellipse cx="188" cy="110" rx="14" ry="9" fill="#E0F2FE" stroke="#60A5FA" stroke-width="2"/>
+  <ellipse cx="254" cy="110" rx="14" ry="9" fill="#E0F2FE" stroke="#60A5FA" stroke-width="2"/>
+</svg>
+`);
+
+const DINO_BERET_THUMBSUP_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="170" viewBox="0 0 160 170">
+  <!-- Orange spikes matching DinoSpeak mascot -->
+  <polygon points="56,36 42,24 58,52" fill="#F97316" stroke="#166534" stroke-width="2"/>
+  <polygon points="44,72 28,64 46,88" fill="#F97316" stroke="#166534" stroke-width="2"/>
+  <polygon points="42,104 24,102 44,118" fill="#FACC15" stroke="#166534" stroke-width="2"/>
+  <!-- Green cute dino body & tail -->
+  <path d="M40 124 C22 126, 20 144, 46 146 L52 152 L74 152 L76 144 L92 144 L94 152 L114 152 L114 134 C118 110, 108 94, 96 86 C116 82, 126 66, 122 46 C118 28, 86 22, 62 34 C44 44, 42 74, 48 96 C44 106, 42 114, 40 124 Z" fill="#4ADE80" stroke="#14532D" stroke-width="3.5" stroke-linejoin="round"/>
+  <!-- Yellow belly patch -->
+  <ellipse cx="82" cy="118" rx="18" ry="22" fill="#FEF08A" stroke="#16A34A" stroke-width="2"/>
+  <!-- Red artist beret -->
+  <path d="M48 38 C46 14, 96 8, 120 26 C128 34, 114 44, 84 42 C64 41, 52 42, 48 38 Z" fill="#EF4444" stroke="#7F1D1D" stroke-width="3"/>
+  <path d="M84 12 L88 4" stroke="#7F1D1D" stroke-width="4" stroke-linecap="round"/>
+  <!-- Expressive original DinoSpeak eyes & smile -->
+  <circle cx="72" cy="54" r="9" fill="#0F172A"/>
+  <circle cx="70" cy="51" r="3.2" fill="#FFFFFF"/>
+  <circle cx="102" cy="54" r="9" fill="#0F172A"/>
+  <circle cx="100" cy="51" r="3.2" fill="#FFFFFF"/>
+  <path d="M76 70 Q90 82 104 70" fill="none" stroke="#14532D" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Thumbs-up paw -->
+  <path d="M112 96 L128 96 L128 80 C128 74, 136 74, 136 82 L136 98 L142 102 C145 108, 140 116, 132 116 L112 116 Z" fill="#4ADE80" stroke="#14532D" stroke-width="3" stroke-linejoin="round"/>
+</svg>
+`);
+
+export function DrawingEaselArtwork({ width = 152, height = 84 }: { width?: number; height?: number }) {
+  return <Image source={{ uri: DRAWING_EASEL_BOARD_URI }} style={{ width, height }} resizeMode="contain" />;
+}
+
+export function DinoBeretMascot({ size = 86 }: { size?: number }) {
+  return <Image source={{ uri: DINO_BERET_THUMBSUP_URI }} style={{ width: size, height: Math.round(size * 1.05) }} resizeMode="contain" />;
 }
 
 export function FunZoneMascot({
@@ -139,6 +207,21 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     minWidth: 0,
     width: '100%',
+  },
+  woodTopBadgePill: {
+    zIndex: 4,
+    marginBottom: -8,
+    backgroundColor: '#9A5924',
+    borderWidth: 2,
+    borderColor: '#582C0B',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 2,
+  },
+  woodTopBadgeTxt: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#FEF3C7',
   },
   woodBgImg: {
     position: 'absolute',

@@ -5,10 +5,11 @@
 
 import { svgToDataUri } from './FunZoneShared';
 
-function wrapColourSvg(body: string, bg: string = '#FFFFFF'): string {
+function wrapColourSvg(body: string, bg: string = '#FFFFFF', backdropScene: string = ''): string {
   return svgToDataUri(`
     <svg xmlns="http://www.w3.org/2000/svg" width="720" height="500" viewBox="0 0 720 500">
       <rect width="720" height="500" fill="${bg}"/>
+      ${backdropScene}
       <g stroke="#111827" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="#FFFFFF">
         ${body}
       </g>
@@ -16,25 +17,80 @@ function wrapColourSvg(body: string, bg: string = '#FFFFFF'): string {
   `);
 }
 
+const CODE_TO_TEMPLATE_KEY: Record<string, string> = {
+  draw_dino_happy: 'dino_happy',
+  draw_dino_stego: 'dino_stego',
+  draw_dino_longneck: 'dino_bronto',
+  draw_animal_lion: 'animal_lion',
+  draw_animal_cat: 'animal_cat',
+  draw_animal_elephant: 'animal_elephant',
+  draw_bird_owl: 'bird_owl',
+  draw_bird_parrot: 'bird_parrot',
+  draw_bird_duck: 'bird_duck',
+  draw_fruit_apple: 'fruit_apple',
+  draw_fruit_mango: 'fruit_mango',
+  draw_fruit_pineapple: 'fruit_pineapple',
+  draw_flower_sunflower: 'flower_sunflower',
+  draw_flower_lotus: 'flower_lotus',
+  draw_flower_rose: 'flower_rose',
+  draw_nature_tree: 'nature_tree',
+  draw_nature_rainbow: 'nature_rainbow',
+  draw_nature_butterfly: 'nature_butterfly',
+  draw_vehicle_car: 'vehicle_car',
+  draw_vehicle_boat: 'vehicle_boat',
+  draw_vehicle_rocket: 'vehicle_rocket',
+  draw_shape_castle: 'shape_castle',
+  draw_shape_mandala: 'shape_mandala',
+  draw_shape_robot: 'shape_robot',
+  draw_alpha_a_apple: 'alpha_a',
+  draw_alpha_b_bee: 'alpha_b',
+  draw_alpha_d_dino: 'alpha_d',
+  draw_num_1_candle: 'num_1',
+  draw_num_2_swan: 'num_2',
+  draw_num_5_crown: 'num_5',
+};
+
+export function resolveDrawingTemplateKey(template: {
+  code?: string;
+  svg_paths_json?: Record<string, unknown> | null;
+}): string {
+  const fromJson = template?.svg_paths_json?.template_key;
+  if (typeof fromJson === 'string' && fromJson.trim()) {
+    return fromJson.trim();
+  }
+  const c = template?.code || '';
+  if (CODE_TO_TEMPLATE_KEY[c]) return CODE_TO_TEMPLATE_KEY[c];
+  return c || 'dino_happy';
+}
+
 function buildColouringTemplateSvgBody(templateKey: string, colored: boolean): string {
   const f = (hex: string) => (colored ? hex : '#FFFFFF');
   switch (templateKey) {
     case 'dino_happy':
       return `
-        <path d="M100 130 C110 85, 165 85, 175 120 C205 90, 250 105, 240 135 Z" fill="${f('#E0F2FE')}"/>
-        <path d="M510 115 C525 80, 580 80, 595 110 C625 90, 655 115, 640 140 Z" fill="${f('#E0F2FE')}"/>
-        <path d="M60 415 Q360 370 660 415" fill="none"/>
-        <polygon points="390,95 420,60 442,102" fill="${f('#F97316')}"/>
-        <polygon points="348,135 322,95 375,115" fill="${f('#FACC15')}"/>
-        <polygon points="300,205 268,185 312,175" fill="${f('#F97316')}"/>
-        <polygon points="248,290 218,265 265,260" fill="${f('#FACC15')}"/>
-        <path d="M180 285 C205 355, 295 360, 340 330 C350 385, 420 405, 465 385 C500 365, 510 295, 485 245 C540 235, 575 185, 550 135 C525 92, 435 90, 405 140 C375 185, 360 225, 325 255 C275 295, 210 295, 180 285 Z" fill="${f('#4ADE80')}"/>
-        <path d="M405 248 C445 255, 468 308, 448 355 C415 375, 368 360, 365 310 Z" fill="${f('#FEF08A')}"/>
-        <rect x="358" y="368" width="44" height="58" rx="14" fill="${f('#22C55E')}"/>
-        <rect x="438" y="368" width="44" height="58" rx="14" fill="${f('#22C55E')}"/>
-        <circle cx="485" cy="150" r="18" fill="#111827"/>
-        <circle cx="480" cy="144" r="6" fill="#FFFFFF" stroke="none"/>
-        <path d="M475 198 Q518 212 544 190" fill="none"/>
+        <!-- Grass tufts (closed enclosed regions so Fill works cleanly!) -->
+        <path d="M126 392 L106 346 L138 368 L148 334 L164 366 L192 344 L178 392 Z" fill="${f('#16A34A')}"/>
+        <path d="M498 394 L478 348 L510 370 L520 336 L536 368 L564 346 L550 394 Z" fill="${f('#16A34A')}"/>
+        <!-- Orange & Yellow back/head spikes -->
+        <path d="M350 74 C368 48, 405 56, 406 88 Z" fill="${f('#F97316')}"/>
+        <path d="M300 105 C304 72, 342 70, 355 102 Z" fill="${f('#F97316')}"/>
+        <path d="M270 152 C264 122, 298 112, 316 142 Z" fill="${f('#FACC15')}"/>
+        <path d="M242 225 C228 198, 255 184, 280 205 Z" fill="${f('#F97316')}"/>
+        <path d="M198 286 C178 264, 202 246, 232 268 Z" fill="${f('#FACC15')}"/>
+        <!-- Cute Happy Baby Dino torso + head + tail -->
+        <path d="M148 272 C175 352, 252 372, 305 344 C312 382, 342 396, 376 396 L376 416 C376 426, 422 426, 422 416 L422 396 C444 396, 456 382, 464 374 L464 416 C464 426, 506 426, 506 416 L506 346 C512 308, 492 264, 462 238 C520 242, 574 202, 566 142 C558 84, 476 62, 412 88 C360 110, 338 164, 308 214 C268 276, 194 294, 148 272 Z" fill="${f('#4ADE80')}"/>
+        <!-- Cream belly patch -->
+        <path d="M388 242 C438 250, 460 304, 444 360 C412 378, 362 368, 354 316 C348 276, 364 246, 388 242 Z" fill="${f('#FEF08A')}"/>
+        <!-- Cute spots on lower back -->
+        <ellipse cx="268" cy="296" rx="18" ry="12" transform="rotate(-14 268 296)" fill="${f('#16A34A')}"/>
+        <ellipse cx="308" cy="284" rx="16" ry="11" transform="rotate(-10 308 284)" fill="${f('#16A34A')}"/>
+        <ellipse cx="232" cy="308" rx="14" ry="9" transform="rotate(-18 232 308)" fill="${f('#16A34A')}"/>
+        <!-- Eye & Smile -->
+        <circle cx="468" cy="144" r="24" fill="#111827"/>
+        <circle cx="461" cy="136" r="8" fill="#FFFFFF" stroke="none"/>
+        <circle cx="477" cy="152" r="4" fill="#FFFFFF" stroke="none"/>
+        <circle cx="525" cy="156" r="4" fill="#111827" stroke="none"/>
+        <path d="M476 184 Q514 222 544 186 Q512 198 476 184 Z" fill="${f('#FB7185')}"/>
       `;
     case 'dino_stego':
       return `
@@ -262,11 +318,37 @@ function buildColouringTemplateSvgBody(templateKey: string, colored: boolean): s
 }
 
 export function getColouringTemplateUri(templateKey: string): string {
-  return wrapColourSvg(buildColouringTemplateSvgBody(templateKey, false));
+  return wrapColourSvg(buildColouringTemplateSvgBody(templateKey, false), '#FFFFFF', '');
 }
 
+const REFERENCE_SCENIC_BACKDROP = `
+  <defs>
+    <linearGradient id="refSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="66%" stop-color="#E0F2FE"/>
+      <stop offset="100%" stop-color="#DCFCE7"/>
+    </linearGradient>
+    <linearGradient id="refGrass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#86EFAC"/>
+      <stop offset="100%" stop-color="#22C55E"/>
+    </linearGradient>
+  </defs>
+  <rect width="720" height="500" fill="url(#refSky)"/>
+  <ellipse cx="145" cy="118" rx="74" ry="30" fill="#FFFFFF" opacity="0.85"/>
+  <ellipse cx="185" cy="108" rx="52" ry="26" fill="#FFFFFF" opacity="0.85"/>
+  <ellipse cx="585" cy="128" rx="68" ry="28" fill="#FFFFFF" opacity="0.82"/>
+  <path d="M0 365 Q180 320 380 355 T720 345 L720 500 L0 500 Z" fill="url(#refGrass)"/>
+  <ellipse cx="105" cy="348" rx="78" ry="42" fill="#4ADE80"/>
+  <ellipse cx="622" cy="344" rx="82" ry="46" fill="#4ADE80"/>
+  <ellipse cx="586" cy="434" rx="28" ry="12" fill="#94A3B8" stroke="#475569" stroke-width="2"/>
+`;
+
 export function getColouringReferenceUri(templateKey: string): string {
-  return wrapColourSvg(buildColouringTemplateSvgBody(templateKey, true), '#FFFBEB');
+  return wrapColourSvg(
+    buildColouringTemplateSvgBody(templateKey, true),
+    '#E0F2FE',
+    REFERENCE_SCENIC_BACKDROP,
+  );
 }
 
 export function getTraceExampleUri(illKey: string): string {
