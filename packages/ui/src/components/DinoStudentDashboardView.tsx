@@ -1565,6 +1565,7 @@ export function DinoStudentDashboardView({
           activeView !== 'fun_storytelling' &&
           activeView !== 'fun_rhymes' &&
           activeView !== 'academy' &&
+          activeView !== 'academy_schedule' &&
           !(activeView === 'academy_live' && liveRoomActive) ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
@@ -1580,9 +1581,7 @@ export function DinoStudentDashboardView({
                                       ? `📡 ${t('Live Classes', 'நேரலை வகுப்புகள்')}`
                                       : activeView === 'academy_recorded'
                                         ? `🎬 ${t('Recorded Classes', 'பதிவு வகுப்புகள்')}`
-                                        : activeView === 'academy_schedule'
-                                          ? `📅 ${t('Class Schedule', 'வகுப்பு அட்டவணை')}`
-                                          : activeView === 'academy_my_classes'
+                                        : activeView === 'academy_my_classes'
                                             ? `📖 ${t('My Classes', 'என் வகுப்புகள்')}`
                                             : activeView === 'academy_homework'
                                               ? `✅ ${t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')}`
@@ -2660,10 +2659,9 @@ export function DinoStudentDashboardView({
                 />
               ) : null}
 
-              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV SHOWN ONLY ON SECONDARY PAGES, HIDDEN ON HOMEPAGE, LIVE CLASSES & ACTIVE LIVE CLASSROOM) */}
+              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV SHOWN ONLY ON SECONDARY PAGES THAT USE IT) */}
               {!(activeView === 'academy_live' && liveRoomActive) &&
               (activeView === 'academy_recorded' ||
-                activeView === 'academy_schedule' ||
                 activeView === 'academy_my_classes' ||
                 activeView === 'academy_homework') ? (
                 <ScrollView
@@ -2807,8 +2805,18 @@ export function DinoStudentDashboardView({
                 <DinoAcademySchedule
                   apiUrl={apiUrl}
                   onNavigate={(sec: AcademySectionKey, classId?: number) => {
-                    if (classId) setSelectedAcademyClassId(classId);
+                    setSelectedAcademyClassId(classId ?? null);
+                    setLiveJoinedFromCourses(false);
                     setActiveView(sec);
+                  }}
+                  onNavigateTab={(tab) => {
+                    if (tab === 'quizzes' || tab === 'quiz') {
+                      setHomeworkInitialTab('quiz');
+                      setActiveView('academy_homework');
+                    } else if (tab === 'homework') {
+                      setHomeworkInitialTab('homework');
+                      setActiveView('academy_homework');
+                    }
                   }}
                 />
               ) : null}
