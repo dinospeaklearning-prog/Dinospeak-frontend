@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLanguage } from '../theme/LanguageContext';
+import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { AccentTone, accentTones, colors, radii, spacing, typography } from '../theme/tokens';
@@ -214,6 +215,15 @@ export function DinoGamesRewardsScreen({
   const [playModalOpen, setPlayModalOpen] = useState(false);
   const [loadingRound, setLoadingRound] = useState(false);
   const [activeRoundData, setActiveRoundData] = useState<AdventureRoundDetail | null>(null);
+
+  useRegisterBackStep(
+    Boolean(activeRoundData || playModalOpen),
+    `adventure-round-${activeRoundData?.round_number ?? 'open'}`,
+    () => {
+      setActiveRoundData(null);
+      setPlayModalOpen(false);
+    },
+  );
   const [advSubmitResult, setAdvSubmitResult] = useState<AdventureSubmitResult | null>(null);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [advError, setAdvError] = useState<string | null>(null);

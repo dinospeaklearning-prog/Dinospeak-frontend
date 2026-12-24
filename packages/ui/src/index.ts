@@ -1,5 +1,6 @@
 export * from './theme/tokens';
 export * from './theme/LanguageContext';
+export * from './theme/NavigationHistoryContext';
 export * from './theme/StudentAuthContext';
 export * from './theme/AdminAuthContext';
 export * from './theme/TeacherAuthContext';

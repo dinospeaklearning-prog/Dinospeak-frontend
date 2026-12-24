@@ -624,7 +624,13 @@ export function DinoStudentCoursesModule({
                                   📅 {ls.scheduled_date_ist || 'Scheduled'} • 🕒 {ls.start_time_ist} – {ls.end_time_ist}
                                 </Text>
                               </View>
-                              {ls.live_started && ls.can_join ? (
+                              {ls.status === 'ended' || ls.status === 'completed' ? (
+                                <View style={[styles.waitLessonPill, { backgroundColor: '#DCFCE7', borderColor: '#86EFAC', borderWidth: 1 }]}>
+                                  <Text style={[styles.waitLessonTxt, { color: '#15803D' }]}>
+                                    ✅ {t('Completed', 'முடிந்தது')}
+                                  </Text>
+                                </View>
+                              ) : ls.live_started && ls.can_join ? (
                                 <Pressable
                                   accessibilityRole="button"
                                   onPress={() => onJoinLiveClass(ls.class_id)}
@@ -637,9 +643,7 @@ export function DinoStudentCoursesModule({
                               ) : (
                                 <View style={styles.waitLessonPill}>
                                   <Text style={styles.waitLessonTxt}>
-                                    {ls.status === 'ended'
-                                      ? t('Completed', 'முடிந்தது')
-                                      : t('Waiting Teacher Start', 'ஆசிரியர் தொடங்குவார்')}
+                                    {t('Waiting Teacher Start', 'ஆசிரியர் தொடங்குவார்')}
                                   </Text>
                                 </View>
                               )}

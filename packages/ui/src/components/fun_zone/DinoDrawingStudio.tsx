@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { getColouringReferenceUri, getColouringTemplateUri } from './FunZoneArtAssets';
@@ -104,6 +105,17 @@ export function DinoDrawingStudio({
   const [viewMode, setViewMode] = useState<'rounds' | 'activity'>('rounds');
   const [activeCode, setActiveCode] = useState<string>('');
   const [galleryOpen, setGalleryOpen] = useState(false);
+
+  useRegisterBackStep(
+    viewMode === 'activity',
+    `drawing-activity-${activeCode || 'round'}`,
+    () => setViewMode('rounds'),
+  );
+  useRegisterBackStep(
+    galleryOpen,
+    'drawing-gallery',
+    () => setGalleryOpen(false),
+  );
 
   // Canvas & Tool state
   const [tool, setTool] = useState<ToolMode>('bucket');

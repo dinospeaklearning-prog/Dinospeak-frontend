@@ -20,6 +20,7 @@ import dinoTeacherPointing from '../../assets/dino-teacher-pointing.webp';
 import jungleBackdrop from '../../assets/jungle-backdrop.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useNavigationHistory, useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { TeacherSessionUser, useTeacherAuth } from '../../theme/TeacherAuthContext';
 import { radii } from '../../theme/tokens';
 import { DinoLanguageSwitch } from '../DinoLanguageSwitch';
@@ -218,6 +219,13 @@ export function DinoTeacherPortalScreen({
   const [liveRoomClass, setLiveRoomClass] = useState<TeacherAssignedClassItem | null>(null);
   const [rosterModalBatch, setRosterModalBatch] = useState<any | null>(null);
   const [loadingBatchRoster, setLoadingBatchRoster] = useState(false);
+
+  const navHistory = useNavigationHistory();
+  useRegisterBackStep(
+    activeSection !== 'dashboard' && !liveRoomClass,
+    `teacher-section-${activeSection}`,
+    () => setActiveSection('dashboard'),
+  );
 
   async function handleOpenBatchStudentsModal(batchId: number) {
     if (!teacherToken) return;
@@ -1090,21 +1098,32 @@ export function DinoTeacherPortalScreen({
                   classId={liveRoomClass.id}
                   classTitle={liveRoomClass.title}
                   classLevel={liveRoomClass.class_level}
+                  classLabel={liveRoomClass.class_label}
+                  isCourseBatchClass={liveRoomClass.is_course_batch_class}
                   subject={liveRoomClass.subject}
                   board={liveRoomClass.board}
                   chapter={liveRoomClass.chapter}
                   topic={liveRoomClass.topic}
+                  descriptionText={liveRoomClass.description}
                   teacherName={teacherName}
                   teacherPhotoUrl={profile?.photo_url}
                   scheduledDateIst={liveRoomClass.scheduled_date_ist || ''}
                   startTimeIst={liveRoomClass.start_time_ist || ''}
                   endTimeIst={liveRoomClass.end_time_ist || ''}
                   durationMinutes={liveRoomClass.duration_minutes}
-                  maxParticipants={liveRoomClass.max_participants ?? 12}
+                  maxParticipants={
+                    liveRoomClass.is_course_batch_class && liveRoomClass.student_count > 0
+                      ? liveRoomClass.student_count
+                      : (liveRoomClass.max_participants ?? 12)
+                  }
                   initialStatus={liveRoomClass.status}
                   onSessionExpired={() => {
                     handleTeacherUnauthorized();
                     onRequireTeacherLogin();
+                  }}
+                  onGoBackWithoutEnding={() => {
+                    setLiveRoomClass(null);
+                    setActiveSection('classes');
                   }}
                   onExitClassroom={(endedNormally) => {
                     setLiveRoomClass(null);

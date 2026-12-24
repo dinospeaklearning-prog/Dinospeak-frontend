@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { speakText } from '../../utils/speechSupport';
@@ -100,6 +101,12 @@ export function DinoTraceModule({
   const [viewMode, setViewMode] = useState<'select' | 'trace'>('select');
   const [items, setItems] = useState<TracingItem[]>([]);
   const [activeIdx, setActiveIdx] = useState<number>(0);
+
+  useRegisterBackStep(
+    viewMode === 'trace',
+    `trace-activity-${category}-${activeIdx}`,
+    () => setViewMode('select'),
+  );
   const [completedCount, setCompletedCount] = useState(0);
   const [loading, setLoading] = useState(false);
 

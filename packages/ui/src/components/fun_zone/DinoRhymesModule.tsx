@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { getRhymeStageUri } from './FunZoneArtAssets';
@@ -87,6 +88,12 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [rhymes, setRhymes] = useState<RhymeItem[]>([]);
   const [selectedRhymeId, setSelectedRhymeId] = useState<number | null>(null);
+
+  useRegisterBackStep(
+    selectedRhymeId !== null,
+    `rhyme-player-${selectedRhymeId ?? 'none'}`,
+    () => setSelectedRhymeId(null),
+  );
   const [loading, setLoading] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
   const [durSec, setDurSec] = useState(0);

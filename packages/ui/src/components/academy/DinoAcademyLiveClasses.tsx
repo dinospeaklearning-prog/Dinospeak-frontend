@@ -13,6 +13,7 @@ import {
 import dinoTeacherLaptop from '../../assets/dino-teacher-laptop.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { DinoLiveClassroomStage } from './DinoLiveClassroomStage';
 import {
@@ -36,6 +37,8 @@ export interface DinoAcademyLiveClassesProps {
   initialClassId?: number | null;
   onNavigate: (sec: AcademySectionKey, classId?: number) => void;
   onNavigateTab?: (tabKey: string) => void;
+  onLiveRoomActiveChange?: (active: boolean) => void;
+  onExitLiveRoom?: (endedNormally?: boolean) => void;
 }
 
 export function DinoAcademyLiveClasses({
@@ -43,6 +46,8 @@ export function DinoAcademyLiveClasses({
   initialClassId,
   onNavigate,
   onNavigateTab,
+  onLiveRoomActiveChange,
+  onExitLiveRoom,
 }: DinoAcademyLiveClassesProps) {
   const { width } = useResponsive();
   const { mode: lang } = useLanguage();
@@ -74,6 +79,11 @@ export function DinoAcademyLiveClasses({
     start_time_ist: string;
     end_time_ist: string;
     status: string;
+    is_course_batch_class?: boolean;
+    course_name?: string;
+    batch_name?: string;
+    class_label?: string;
+    assigned_count?: number;
   } | null>(null);
 
   const isDesktop = width >= 940;
@@ -98,16 +108,21 @@ export function DinoAcademyLiveClasses({
       if (lRes.ok) {
         const body: AcademyLandingResponse = await lRes.json();
         setLanding(body);
+        const nonEnded = body.live_classes.filter(
+          (c) => c.status !== 'ended' && c.status !== 'completed' && c.status !== 'cancelled',
+        );
         if (body.live_classes.length > 0) {
           setSelectedId((prev) => {
             if (initialClassId && body.live_classes.some((c) => c.id === initialClassId)) {
               return initialClassId;
             }
-            if (prev && body.live_classes.some((c) => c.id === prev)) {
+            if (prev && nonEnded.some((c) => c.id === prev)) {
               return prev;
             }
-            const currentlyLive = body.live_classes.find((c) => c.status === 'live');
-            return (currentlyLive || body.live_classes[0]).id;
+            const currentlyLive = nonEnded.find((c) => c.status === 'live');
+            if (currentlyLive) return currentlyLive.id;
+            if (nonEnded.length > 0) return nonEnded[0].id;
+            return body.live_classes[0].id;
           });
           if (initialClassId) {
             const matched = body.live_classes.find((c) => c.id === initialClassId);
@@ -132,10 +147,49 @@ export function DinoAcademyLiveClasses({
   }, [loadData]);
 
   const liveClasses = landing?.live_classes || [];
-  const activeClass = useMemo(
-    () => liveClasses.find((c) => c.id === selectedId) || liveClasses[0] || null,
-    [liveClasses, selectedId],
+  const activeUpcomingClasses = useMemo(
+    () => liveClasses.filter((c) => c.status !== 'ended' && c.status !== 'completed' && c.status !== 'cancelled'),
+    [liveClasses],
   );
+  const completedClasses = useMemo(
+    () => liveClasses.filter((c) => c.status === 'ended' || c.status === 'completed'),
+    [liveClasses],
+  );
+  const activeClass = useMemo(
+    () =>
+      activeUpcomingClasses.find((c) => c.id === selectedId) ||
+      liveClasses.find((c) => c.id === selectedId) ||
+      activeUpcomingClasses[0] ||
+      liveClasses[0] ||
+      null,
+    [activeUpcomingClasses, liveClasses, selectedId],
+  );
+
+  const isInActiveLiveRoom = Boolean(
+    activeClass &&
+      joinedRoomId === activeClass.id &&
+      (activeClass.status === 'live' || waitingMeta?.live_started),
+  );
+
+  useEffect(() => {
+    onLiveRoomActiveChange?.(isInActiveLiveRoom);
+    return () => {
+      onLiveRoomActiveChange?.(false);
+    };
+  }, [isInActiveLiveRoom, onLiveRoomActiveChange]);
+
+  useRegisterBackStep(
+    joinedRoomId !== null && !isInActiveLiveRoom,
+    `academy-waiting-${joinedRoomId ?? 'none'}`,
+    () => setJoinedRoomId(null),
+  );
+
+  const formatClassLabelText = useCallback((c: AcademyClassOut) => {
+    if (c.board && (c.board.includes('— Batch') || c.board.includes('Batch '))) {
+      return c.board;
+    }
+    return `Class ${c.class_level} • ${c.subject}`;
+  }, []);
 
   const loadDoubts = useCallback(async () => {
     if (!sessionToken || !activeClass) return;
@@ -167,7 +221,14 @@ export function DinoAcademyLiveClasses({
 
   // Waiting Room live polling: checks every 3s whether Teacher has started LIVE class
   useEffect(() => {
-    if (!sessionToken || !activeClass || joinedRoomId !== null) {
+    if (
+      !sessionToken ||
+      !activeClass ||
+      joinedRoomId !== null ||
+      activeClass.status === 'ended' ||
+      activeClass.status === 'completed' ||
+      activeClass.status === 'cancelled'
+    ) {
       setWaitingMeta(null);
       return;
     }
@@ -257,6 +318,59 @@ export function DinoAcademyLiveClasses({
     return linked;
   }, [assignments, activeClass, activeTab]);
 
+  if (isInActiveLiveRoom && activeClass) {
+    const inferredCourseBatch = Boolean(
+      waitingMeta?.is_course_batch_class || (activeClass.board && activeClass.board.includes('—')),
+    );
+    const resolvedLabel =
+      waitingMeta?.class_label ||
+      (inferredCourseBatch ? activeClass.board : `Class ${activeClass.class_level} • ${activeClass.subject}`);
+    return (
+      <View style={[styles.root, { paddingBottom: 12 }]}>
+        <DinoLiveClassroomStage
+          apiUrl={apiUrl}
+          token={sessionToken || ''}
+          role="student"
+          classId={activeClass.id}
+          classTitle={lang === 'ta' && activeClass.tamil_title ? activeClass.tamil_title : activeClass.title}
+          classLevel={activeClass.class_level}
+          classLabel={resolvedLabel}
+          isCourseBatchClass={inferredCourseBatch}
+          courseName={waitingMeta?.course_name || (inferredCourseBatch ? activeClass.subject : undefined)}
+          batchName={waitingMeta?.batch_name}
+          subject={activeClass.subject}
+          board={activeClass.board}
+          chapter={activeClass.chapter}
+          topic={activeClass.topic}
+          descriptionText={(lang === 'ta' && activeClass.tamil_description) || activeClass.description}
+          materialsJson={activeClass.materials_json}
+          teacherName={waitingMeta?.teacher_name || activeClass.teacher_name}
+          teacherPhotoUrl={waitingMeta?.teacher_photo_url || activeClass.teacher_photo_url}
+          scheduledDateIst={waitingMeta?.scheduled_date_ist || activeClass.scheduled_date_ist || ''}
+          startTimeIst={waitingMeta?.start_time_ist || activeClass.start_time_ist || ''}
+          endTimeIst={waitingMeta?.end_time_ist || activeClass.end_time_ist || ''}
+          durationMinutes={activeClass.duration_minutes}
+          maxParticipants={
+            waitingMeta?.assigned_count && waitingMeta.assigned_count > 0
+              ? waitingMeta.assigned_count
+              : (waitingMeta?.max_live_capacity ?? activeClass.max_participants ?? 12)
+          }
+          initialStatus="live"
+          onSessionExpired={handleUnauthorized}
+          onExitClassroom={(endedNormally) => {
+            setJoinedRoomId(null);
+            onLiveRoomActiveChange?.(false);
+            if (onExitLiveRoom) {
+              onExitLiveRoom(endedNormally);
+            } else {
+              void loadData();
+            }
+          }}
+        />
+      </View>
+    );
+  }
+
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.scrollContent}>
       <AcademyWoodHeader
@@ -269,12 +383,12 @@ export function DinoAcademyLiveClasses({
         isWide={isTablet}
       />
 
-      {liveClasses.length > 0 && joinedRoomId === null ? (
+      {activeUpcomingClasses.length > 0 && joinedRoomId === null ? (
         <View style={{ gap: 10, marginBottom: 14 }}>
           <Text style={{ fontSize: 16, fontWeight: '900', color: '#064E3B' }}>
-            📡 {lang === 'ta' ? 'என் நேரலை வகுப்புகள்' : 'My Live Classes'} ({liveClasses.length})
+            📡 {lang === 'ta' ? 'என் நேரலை வகுப்புகள்' : 'My Live Classes'} ({activeUpcomingClasses.length})
           </Text>
-          {liveClasses.map((c) => {
+          {activeUpcomingClasses.map((c) => {
             const isLive = c.status === 'live';
             const sel = activeClass?.id === c.id;
             const tPhoto = resolveAcademyAssetUrl(apiUrl, c.teacher_photo_url);
@@ -299,14 +413,14 @@ export function DinoAcademyLiveClasses({
                           <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '900' }}>● LIVE NOW</Text>
                         </View>
                       ) : (
-                        <View style={[styles.miniLiveTag, { backgroundColor: c.status === 'ended' ? '#64748B' : '#0284C7' }]}>
+                        <View style={[styles.miniLiveTag, { backgroundColor: '#0284C7' }]}>
                           <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '900' }}>
                             {c.status.toUpperCase()}
                           </Text>
                         </View>
                       )}
                       <Text style={{ fontSize: 12, fontWeight: '800', color: '#4F46E5' }}>
-                        Class {c.class_level} • {c.subject}
+                        {formatClassLabelText(c)}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 14.5, fontWeight: '900', color: '#0F172A' }}>
@@ -344,6 +458,39 @@ export function DinoAcademyLiveClasses({
               </Pressable>
             );
           })}
+        </View>
+      ) : null}
+
+      {completedClasses.length > 0 && joinedRoomId === null ? (
+        <View style={{ gap: 8, marginBottom: 14 }}>
+          <Text style={{ fontSize: 14, fontWeight: '900', color: '#334155' }}>
+            ✅ {lang === 'ta' ? 'முடிந்த வகுப்புகள்' : 'Completed Live Classes'} ({completedClasses.length})
+          </Text>
+          {completedClasses.slice(0, 4).map((c) => (
+            <View key={c.id} style={[styles.liveClassCard, { opacity: 0.9, borderColor: '#CBD5E1' }]}>
+              <View style={styles.liveCardLeft}>
+                <View style={[styles.liveTeacherAvatar, { backgroundColor: '#DCFCE7' }]}>
+                  <Text style={{ fontSize: 20 }}>✅</Text>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#15803D' }}>
+                    {formatClassLabelText(c)}
+                  </Text>
+                  <Text style={{ fontSize: 14, fontWeight: '900', color: '#0F172A' }}>
+                    {lang === 'ta' && c.tamil_title ? c.tamil_title : c.title}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, fontWeight: '600', color: '#64748B' }}>
+                    👩‍🏫 {c.teacher_name} • 📅 {c.scheduled_date_ist || formatLocalSchedule(c.scheduled_at, lang)}
+                  </Text>
+                </View>
+              </View>
+              <View style={[styles.miniLiveTag, { backgroundColor: '#15803D' }]}>
+                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>
+                  ✓ {lang === 'ta' ? 'முடிந்தது' : 'Completed'}
+                </Text>
+              </View>
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -396,32 +543,22 @@ export function DinoAcademyLiveClasses({
                   </Text>
                 </Pressable>
               </View>
-            ) : joinedRoomId === activeClass.id && (activeClass.status === 'live' || waitingMeta?.live_started) ? (
-              <DinoLiveClassroomStage
-                apiUrl={apiUrl}
-                token={sessionToken || ''}
-                role="student"
-                classId={activeClass.id}
-                classTitle={lang === 'ta' && activeClass.tamil_title ? activeClass.tamil_title : activeClass.title}
-                classLevel={activeClass.class_level}
-                subject={activeClass.subject}
-                board={activeClass.board}
-                chapter={activeClass.chapter}
-                topic={activeClass.topic}
-                teacherName={waitingMeta?.teacher_name || activeClass.teacher_name}
-                teacherPhotoUrl={waitingMeta?.teacher_photo_url || activeClass.teacher_photo_url}
-                scheduledDateIst={waitingMeta?.scheduled_date_ist || activeClass.scheduled_date_ist || ''}
-                startTimeIst={waitingMeta?.start_time_ist || activeClass.start_time_ist || ''}
-                endTimeIst={waitingMeta?.end_time_ist || activeClass.end_time_ist || ''}
-                durationMinutes={activeClass.duration_minutes}
-                maxParticipants={waitingMeta?.max_live_capacity ?? activeClass.max_participants ?? 12}
-                initialStatus="live"
-                onSessionExpired={handleUnauthorized}
-                onExitClassroom={() => {
-                  setJoinedRoomId(null);
-                  void loadData();
-                }}
-              />
+            ) : activeClass.status === 'ended' || activeClass.status === 'completed' ? (
+              <View style={styles.waitingRoomCard}>
+                <Image source={dinoTeacherLaptop} style={styles.waitingDino} resizeMode="contain" />
+                <View style={{ flex: 1, alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.waitingHeading}>
+                    ✅ {lang === 'ta' ? 'வகுப்பு நிறைவடைந்தது' : 'Live Class Completed'}
+                  </Text>
+                  <Text style={styles.waitingSubTitle}>{formatClassLabelText(activeClass)}</Text>
+                  <Text style={styles.waitingLesson}>
+                    {activeClass.chapter || activeClass.topic || activeClass.title}
+                  </Text>
+                  <Text style={styles.waitingMetaLine}>
+                    👩‍🏫 {activeClass.teacher_name} • {lang === 'ta' ? 'இந்த வகுப்பு முடிந்துவிட்டது' : 'This session has already ended.'}
+                  </Text>
+                </View>
+              </View>
             ) : (
               /* CLASS WAITING ROOM matching Reference Image 2 top-right */
               <View style={styles.waitingRoomCard}>
@@ -431,7 +568,7 @@ export function DinoAcademyLiveClasses({
                     📹 {lang === 'ta' ? 'வகுப்பு காத்திருப்பு அறை' : 'Class Waiting Room'}
                   </Text>
                   <Text style={styles.waitingSubTitle}>
-                    Class {activeClass.class_level} – {activeClass.subject}
+                    {waitingMeta?.class_label || formatClassLabelText(activeClass)}
                   </Text>
                   <Text style={styles.waitingLesson}>
                     {activeClass.chapter || activeClass.topic || activeClass.title}

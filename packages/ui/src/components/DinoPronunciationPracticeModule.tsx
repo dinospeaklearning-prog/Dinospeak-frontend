@@ -11,6 +11,7 @@ import {
 import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
+import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, radii } from '../theme/tokens';
 import { speakText, stopSpeaking } from '../utils/speechSupport';
@@ -133,6 +134,12 @@ export function DinoPronunciationPracticeModule({
   const [error, setError] = useState<string | null>(null);
   const [activeRound, setActiveRound] = useState<StudentModuleRoundItem | null>(null);
   const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
+
+  useRegisterBackStep(
+    mobileStep === 'activity',
+    'pronunciation-activity',
+    () => setMobileStep('rounds'),
+  );
   const [speedMode, setSpeedMode] = useState<'slow' | 'normal'>('normal');
 
   const [currentWIdx, setCurrentWIdx] = useState(0);

@@ -12,6 +12,7 @@ import {
 import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
+import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, colors, radii } from '../theme/tokens';
 import {
@@ -127,6 +128,12 @@ export function DinoModuleRoundsRunner({
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
   const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
+
+  useRegisterBackStep(
+    mobileStep === 'activity',
+    `module-runner-activity-${moduleKey}`,
+    () => setMobileStep('rounds'),
+  );
   const [showHint, setShowHint] = useState(false);
   const [listenPlaying, setListenPlaying] = useState(false);
   const [listenSpeed, setListenSpeed] = useState<number>(1.0);

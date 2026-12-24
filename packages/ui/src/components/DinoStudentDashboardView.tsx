@@ -17,6 +17,7 @@ import dinoPeek from '../assets/dino-peek.webp';
 import jungleBackdrop from '../assets/jungle-backdrop.webp';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
+import { useNavigationHistory, useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { StudentSessionUser, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, colors, radii } from '../theme/tokens';
 import { getChevronSvgUri } from '../utils/dinoGarmentArtwork';
@@ -169,6 +170,40 @@ export function DinoStudentDashboardView({
 
   const [activeView, setActiveView] = useState<DashboardSubView>('dashboard');
   const [activeModule, setActiveModule] = useState<ActiveModuleSpec | null>(null);
+  const [liveRoomActive, setLiveRoomActive] = useState(false);
+  const [liveJoinedFromCourses, setLiveJoinedFromCourses] = useState(false);
+
+  const navHistory = useNavigationHistory();
+  const handleStepBackSubView = useCallback(() => {
+    if (
+      activeView === 'fun_drawing' ||
+      activeView === 'fun_tracing' ||
+      activeView === 'fun_storytelling' ||
+      activeView === 'fun_rhymes'
+    ) {
+      setActiveView('fun_zone');
+    } else if (activeView === 'academy_live' && liveJoinedFromCourses) {
+      setLiveJoinedFromCourses(false);
+      setActiveView('courses_my');
+    } else if (
+      activeView === 'academy_live' ||
+      activeView === 'academy_recorded' ||
+      activeView === 'academy_schedule' ||
+      activeView === 'academy_my_classes' ||
+      activeView === 'academy_homework'
+    ) {
+      setActiveView('academy');
+    } else {
+      setActiveView('dashboard');
+    }
+    setActiveModule(null);
+  }, [activeView, liveJoinedFromCourses]);
+
+  useRegisterBackStep(
+    activeView !== 'dashboard' && !(activeView === 'academy_live' && liveRoomActive),
+    `student-view-${activeView}-${activeModule?.module_key || 'root'}`,
+    handleStepBackSubView,
+  );
 
   const [refreshing, setRefreshing] = useState(false);
   const [canvasScrollLock, setCanvasScrollLock] = useState(false);
@@ -1424,27 +1459,12 @@ export function DinoStudentDashboardView({
                 <View style={styles.subpageHeaderGroup}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t('Back to Dashboard', 'முகப்புக்குத் திரும்பு')}
+                    accessibilityLabel={t('Back', 'பின்செல்')}
                     onPress={() => {
-                      if (
-                        activeView === 'fun_drawing' ||
-                        activeView === 'fun_tracing' ||
-                        activeView === 'fun_storytelling' ||
-                        activeView === 'fun_rhymes'
-                      ) {
-                        setActiveView('fun_zone');
-                      } else if (
-                        activeView === 'academy_live' ||
-                        activeView === 'academy_recorded' ||
-                        activeView === 'academy_schedule' ||
-                        activeView === 'academy_my_classes' ||
-                        activeView === 'academy_homework'
-                      ) {
-                        setActiveView('academy');
-                      } else {
-                        setActiveView('dashboard');
+                      if (navHistory?.goBack()) {
+                        return;
                       }
-                      setActiveModule(null);
+                      handleStepBackSubView();
                     }}
                     style={({ pressed }) => [
                       styles.cleanBackIconBtn,
@@ -1534,8 +1554,12 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Mobile Subpage Title Strip (Omitted for module & fun_zone views whose compact hero renders title + mascot cleanly) */}
-          {width < 680 && activeView !== 'dashboard' && activeView !== 'module' && activeView !== 'fun_zone' ? (
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone & active live classroom whose stage renders compact bar) */}
+          {width < 680 &&
+          activeView !== 'dashboard' &&
+          activeView !== 'module' &&
+          activeView !== 'fun_zone' &&
+          !(activeView === 'academy_live' && liveRoomActive) ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
                 {activeView === 'shop'
@@ -2639,13 +2663,14 @@ export function DinoStudentDashboardView({
                 />
               ) : null}
 
-              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV + LANDING + 5 SECTIONS) */}
-              {activeView === 'academy' ||
-              activeView === 'academy_live' ||
-              activeView === 'academy_recorded' ||
-              activeView === 'academy_schedule' ||
-              activeView === 'academy_my_classes' ||
-              activeView === 'academy_homework' ? (
+              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV HIDDEN INSIDE ACTIVE LIVE CLASSROOM) */}
+              {!(activeView === 'academy_live' && liveRoomActive) &&
+              (activeView === 'academy' ||
+                activeView === 'academy_live' ||
+                activeView === 'academy_recorded' ||
+                activeView === 'academy_schedule' ||
+                activeView === 'academy_my_classes' ||
+                activeView === 'academy_homework') ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -2708,6 +2733,7 @@ export function DinoStudentDashboardView({
                   }
                   onJoinLiveClass={(cid) => {
                     setSelectedAcademyClassId(cid);
+                    setLiveJoinedFromCourses(true);
                     setAcademyDropdownOpen(true);
                     setActiveView('academy_live');
                   }}
@@ -2740,8 +2766,17 @@ export function DinoStudentDashboardView({
                 <DinoAcademyLiveClasses
                   apiUrl={apiUrl}
                   initialClassId={selectedAcademyClassId}
+                  onLiveRoomActiveChange={setLiveRoomActive}
+                  onExitLiveRoom={() => {
+                    setLiveRoomActive(false);
+                    if (liveJoinedFromCourses) {
+                      setLiveJoinedFromCourses(false);
+                      setActiveView('courses_my');
+                    }
+                  }}
                   onNavigate={(sec: AcademySectionKey, classId?: number) => {
                     if (classId) setSelectedAcademyClassId(classId);
+                    setLiveJoinedFromCourses(false);
                     setActiveView(sec);
                   }}
                 />

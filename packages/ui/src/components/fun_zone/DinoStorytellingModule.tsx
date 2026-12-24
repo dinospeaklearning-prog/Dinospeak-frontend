@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
+import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { getStorySceneUri } from './FunZoneArtAssets';
@@ -155,6 +156,20 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 
   // 5-Question Comprehension Quiz state
   const [quizOpen, setQuizOpen] = useState(false);
+
+  useRegisterBackStep(
+    Boolean(selectedStory),
+    `story-player-${selectedStory?.id ?? 'none'}`,
+    () => {
+      setSelectedStory(null);
+      setQuizOpen(false);
+    },
+  );
+  useRegisterBackStep(
+    Boolean(selectedStory && quizOpen),
+    `story-quiz-${selectedStory?.id ?? 'none'}`,
+    () => setQuizOpen(false),
+  );
   const [qIdx, setQIdx] = useState(0);
   const [selectedAns, setSelectedAns] = useState<number[]>([]);
   const [checkedQuestions, setCheckedQuestions] = useState<Record<number, boolean>>({});

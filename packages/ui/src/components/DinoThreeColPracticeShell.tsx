@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
+import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { cardShadow, radii } from '../theme/tokens';
 import { DinoButton } from './DinoButton';
@@ -133,6 +134,12 @@ export function DinoThreeColPracticeShell({
   const { student } = useStudentAuth();
   const [allRoundsOpen, setAllRoundsOpen] = useState(false);
   const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
+
+  useRegisterBackStep(
+    mobileStep === 'activity',
+    `three-col-activity-${moduleTitleEn.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+    () => setMobileStep('rounds'),
+  );
 
   const isDesktop = width >= 960;
   const completedRoundsCount = rounds.filter((r) => r.status === 'completed').length;

@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
+import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { colors, radii, spacing, typography } from '../theme/tokens';
 import { fetchAuthenticatedPdfBlobUrl, revokeBlobUrl } from '../utils/pdfDownload';
@@ -176,6 +177,17 @@ export function DinoStudentNotesScreen({
   const [sectionFilter, setSectionFilter] = useState<'all' | NoteSectionType>('all');
   const [viewMode, setViewMode] = useState<'subjects' | 'chapters' | 'chapter_hub' | 'notes'>(
     'subjects'
+  );
+
+  useRegisterBackStep(
+    viewMode !== 'subjects',
+    `notes-step-${viewMode}`,
+    () =>
+      setViewMode((prev) => {
+        if (prev === 'notes') return selectedChapterId !== null ? 'chapter_hub' : 'subjects';
+        if (prev === 'chapter_hub') return 'chapters';
+        return 'subjects';
+      }),
   );
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
