@@ -18,11 +18,21 @@ declare global {
   }
 }
 
+declare global {
+  interface Window {
+    YT?: any;
+    onYouTubeIframeAPIReady?: () => void;
+    __dinospeakYtCallbacks?: (() => void)[];
+    __dinospeakActiveYtPlayer?: any;
+  }
+}
+
 export interface YouTubeEmbedPlayerProps {
   videoId: string;
   title: string;
   thumbnailUrl?: string | null;
   autoplay?: boolean;
+  showFullscreenButton?: boolean;
   onEnded?: () => void;
   onTimeUpdate?: (currentSec: number, durationSec: number) => void;
   onStateChange?: (state: 'unstarted' | 'ended' | 'playing' | 'paused' | 'buffering') => void;
@@ -109,6 +119,7 @@ export function YouTubeEmbedPlayer({
   title,
   thumbnailUrl,
   autoplay = false,
+  showFullscreenButton = true,
   onEnded,
   onTimeUpdate,
   onStateChange,
@@ -187,6 +198,17 @@ export function YouTubeEmbedPlayer({
             if (cancelled) return;
             const st = ev.data;
             if (st === 1) {
+              if (
+                window.__dinospeakActiveYtPlayer &&
+                window.__dinospeakActiveYtPlayer !== ev.target
+              ) {
+                try {
+                  window.__dinospeakActiveYtPlayer.pauseVideo?.();
+                } catch {
+                  // ignore previous player pause error
+                }
+              }
+              window.__dinospeakActiveYtPlayer = ev.target;
               setPlaying(true);
               onStateRef.current?.('playing');
             } else if (st === 2) {
@@ -230,6 +252,9 @@ export function YouTubeEmbedPlayer({
       cancelled = true;
       if (pollTimer) clearInterval(pollTimer);
       try {
+        if (window.__dinospeakActiveYtPlayer === playerRef.current) {
+          window.__dinospeakActiveYtPlayer = null;
+        }
         playerRef.current?.stopVideo?.();
         playerRef.current?.destroy?.();
       } catch {
@@ -386,9 +411,11 @@ export function YouTubeEmbedPlayer({
           <Text style={styles.timeTxt}>
             {fmtSec(curSec)} / {fmtSec(durSec)}
           </Text>
-          <Pressable accessibilityRole="button" onPress={handleFullscreen} style={styles.ctrlBtn}>
-            <Text style={styles.ctrlTxt}>⛶ Full</Text>
-          </Pressable>
+          {showFullscreenButton ? (
+            <Pressable accessibilityRole="button" onPress={handleFullscreen} style={styles.ctrlBtn}>
+              <Text style={styles.ctrlTxt}>⛶ Full</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </View>

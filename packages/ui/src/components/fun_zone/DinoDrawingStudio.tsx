@@ -2,87 +2,88 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
-import { getColouringTemplateUri } from './FunZoneArtAssets';
+import { getColouringReferenceUri, getColouringTemplateUri } from './FunZoneArtAssets';
 import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
+
+const DINO_PEEK_IMG = require('../../assets/dino-peek.webp');
 
 export interface DinoDrawingStudioProps {
   apiUrl: string;
   onCoinsChanged?: () => void;
   onInteractionLockChange?: (locked: boolean) => void;
+  onBackToFunZone?: () => void;
 }
-
-type StudioMode = 'free' | 'colouring' | 'lesson';
-type ToolKind = 'pencil' | 'brush' | 'eraser' | 'fill';
 
 interface DrawingTemplateItem {
-  id: number;
   code: string;
-  mode: string;
-  category: string;
   title: string;
-  tamil_title: string;
-  description: string;
-  svg_paths_json: Record<string, any>;
-  image_url?: string | null;
-  completed?: boolean;
+  title_ta: string;
+  category: string;
+  svg_template: string;
+  difficulty: string;
+  default_palette: string[];
+  reward_xp: number;
+  reward_coins: number;
+  round_number: number;
+  best_score: number;
+  completed: boolean;
+  unlocked: boolean;
+  attempts_count: number;
 }
 
-interface SavedArtworkItem {
+interface ArtworkItem {
   id: number;
   title: string;
-  mode: string;
   template_code?: string | null;
-  canvas_data: string;
-  thumbnail_url: string;
-  updated_at: string;
+  canvas_data?: string | null;
+  thumbnail_url?: string | null;
+  created_at: string;
 }
 
-const TEMPLATE_CATEGORIES: { key: string; icon: string; en: string; ta: string }[] = [
-  { key: 'animals', icon: '🐾', en: 'Animals', ta: 'விலங்குகள்' },
-  { key: 'fruits', icon: '🍎', en: 'Fruits', ta: 'பழங்கள்' },
-  { key: 'vehicles', icon: '🚗', en: 'Vehicles', ta: 'வாகனங்கள்' },
-  { key: 'nature', icon: '🌳', en: 'Nature', ta: 'இயற்கை' },
-  { key: 'dinosaurs', icon: '🦖', en: 'Dinosaurs', ta: 'டைனோசர்கள்' },
-  { key: 'birds', icon: '🐦', en: 'Birds', ta: 'பறவைகள்' },
-  { key: 'flowers', icon: '🌸', en: 'Flowers', ta: 'மலர்கள்' },
-  { key: 'shapes', icon: '🔺', en: 'Shapes', ta: 'வடிவங்கள்' },
-  { key: 'alphabets', icon: '🅰️', en: 'Alphabets', ta: 'எழுத்துகள்' },
-  { key: 'numbers', icon: '🔢', en: 'Numbers', ta: 'எண்கள்' },
-];
-
-const PALETTE_COLOURS = [
-  '#EF4444',
-  '#F97316',
-  '#FACC15',
-  '#84CC16',
-  '#16A34A',
-  '#3B82F6',
-  '#9333EA',
-  '#EC4899',
-  '#92400E',
-  '#111827',
-  '#FFFFFF',
-];
+interface EvaluationMetrics {
+  score: number;
+  interior_coverage_pct: number;
+  outside_spill_ratio: number;
+  distinct_colors_count: number;
+  colored_pixels_count: number;
+}
 
 const CANVAS_W = 720;
 const CANVAS_H = 500;
+const DEFAULT_PALETTE = [
+  '#EF4444',
+  '#F97316',
+  '#FACC15',
+  '#22C55E',
+  '#0EA5E9',
+  '#8B5CF6',
+  '#EC4899',
+  '#A16207',
+  '#1E293B',
+];
+
+type ToolMode = 'brush' | 'bucket' | 'eraser';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
-  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  const n = parseInt(full, 16) || 0;
+  const full =
+    clean.length === 3
+      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+      : clean;
+  const n = parseInt(full, 16);
+  if (Number.isNaN(n)) return [34, 197, 94];
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
@@ -90,54 +91,77 @@ export function DinoDrawingStudio({
   apiUrl,
   onCoinsChanged,
   onInteractionLockChange,
+  onBackToFunZone,
 }: DinoDrawingStudioProps) {
   const { width } = useResponsive();
-  const { t } = useLanguage();
-  const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
+  const { isTamil } = useLanguage();
+  const { sessionToken, handleUnauthorized } = useStudentAuth();
+  const isCompact = width < 640;
 
-  const isDesktop = width >= 980;
-  const isCompact = width < 680;
-
-  const [mode, setMode] = useState<StudioMode>('colouring');
-  const [selectedCat, setSelectedCat] = useState<string>('animals');
+  const [loading, setLoading] = useState(true);
   const [templates, setTemplates] = useState<DrawingTemplateItem[]>([]);
-  const [lessons, setLessons] = useState<DrawingTemplateItem[]>([]);
-  const [artworks, setArtworks] = useState<SavedArtworkItem[]>([]);
-  const [loadingCatalog, setLoadingCatalog] = useState(false);
-  const [canvasZoomed, setCanvasZoomed] = useState(false);
+  const [artworks, setArtworks] = useState<ArtworkItem[]>([]);
+  const [viewMode, setViewMode] = useState<'rounds' | 'activity'>('rounds');
+  const [activeCode, setActiveCode] = useState<string>('');
+  const [galleryOpen, setGalleryOpen] = useState(false);
 
-  const [activeTemplate, setActiveTemplate] = useState<DrawingTemplateItem | null>(null);
-  const [activeLesson, setActiveLesson] = useState<DrawingTemplateItem | null>(null);
-  const [lessonStepIdx, setLessonStepIdx] = useState(0);
-
-  const [activeTool, setActiveTool] = useState<ToolKind>('pencil');
-  const [brushColour, setBrushColour] = useState<string>('#EF4444');
-  const [brushSize, setBrushSize] = useState<number>(8);
-
-  const [editingArtworkId, setEditingArtworkId] = useState<number | null>(null);
-  const [showGalleryModal, setShowGalleryModal] = useState(false);
-  const [showSaveModal, setShowSaveModal] = useState(false);
-  const [confirmClearModal, setConfirmClearModal] = useState(false);
-  const [confirmDeleteArtId, setConfirmDeleteArtId] = useState<number | null>(null);
-  const [artworkTitle, setArtworkTitle] = useState('');
-  const [savingArt, setSavingArt] = useState(false);
-  const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
-
+  // Canvas & Tool state
+  const [tool, setTool] = useState<ToolMode>('bucket');
+  const [activeColor, setActiveColor] = useState('#0EA5E9');
+  const [brushSize, setBrushSize] = useState<8 | 14 | 24>(14);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedbackBanner, setFeedbackBanner] = useState<{
+    kind: 'ok' | 'warn';
+    text: string;
+  } | null>(null);
+  const [celebration, setCelebration] = useState<{
+    score: number;
+    xp: number;
+    coins: number;
+    nextCode: string | null;
+  } | null>(null);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const paintCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const templateCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const catScrollRef = useRef<any>(null);
-  const isDrawingRef = useRef(false);
+  const drawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
   const historyRef = useRef<ImageData[]>([]);
   const historyIdxRef = useRef<number>(-1);
+  const exteriorMaskRef = useRef<Uint8Array | null>(null);
+  const outlineMaskRef = useRef<Uint8Array | null>(null);
+  const interiorTotalRef = useRef<number>(0);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const activeTemplate = useMemo(
+    () => templates.find((t) => t.code === activeCode) || null,
+    [templates, activeCode],
+  );
+
+  const paletteColors = useMemo(() => {
+    const custom = activeTemplate?.default_palette;
+    if (custom && custom.length >= 6) {
+      const merged = [...custom];
+      for (const fallback of DEFAULT_PALETTE) {
+        if (!merged.includes(fallback) && merged.length < 9) {
+          merged.push(fallback);
+        }
+      }
+      return merged.slice(0, 9);
+    }
+    return DEFAULT_PALETTE;
+  }, [activeTemplate]);
+
+  const completedCount = useMemo(
+    () => templates.filter((t) => t.completed).length,
+    [templates],
+  );
 
   const loadCatalog = useCallback(async () => {
     if (!sessionToken) return;
-    setLoadingCatalog((prev) => templates.length === 0 ? true : prev);
+    setLoading(true);
     try {
       const res = await fetch(`${apiUrl}/student/fun-zone/drawing/catalog`, {
         headers: { Authorization: `Bearer ${sessionToken}` },
@@ -147,31 +171,33 @@ export function DinoDrawingStudio({
         return;
       }
       if (res.ok) {
-        const body = await res.json();
-        const tpls: DrawingTemplateItem[] = body.templates || [];
+        const data = await res.json();
+        const tpls: DrawingTemplateItem[] = data.templates || [];
         setTemplates(tpls);
-        setLessons(body.lessons || []);
-        setArtworks(body.artworks || []);
-        const preferred = tpls.find((tp) => tp.category === 'animals') || tpls[0] || null;
-        setActiveTemplate((prev) => prev || preferred);
-        setActiveLesson((prev) => prev || (body.lessons?.[0] ?? null));
+        setArtworks(data.artworks || []);
+        if (!activeCode && tpls.length > 0) {
+          const nextPlayable =
+            tpls.find((t) => t.unlocked && !t.completed) || tpls[0];
+          setActiveCode(nextPlayable.code);
+        }
       }
+    } catch {
+      // keep previous list on transient network blip
     } finally {
-      setLoadingCatalog(false);
+      setLoading(false);
     }
-  }, [apiUrl, sessionToken, handleUnauthorized]);
+  }, [apiUrl, sessionToken, handleUnauthorized, activeCode]);
 
   useEffect(() => {
     void loadCatalog();
-  }, [loadCatalog]);
-
-  const syncHistoryFlags = useCallback(() => {
-    setCanUndo(historyIdxRef.current > 0);
-    setCanRedo(historyIdxRef.current >= 0 && historyIdxRef.current < historyRef.current.length - 1);
-  }, []);
+    return () => {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      onInteractionLockChange?.(false);
+    };
+  }, [loadCatalog, onInteractionLockChange]);
 
   const pushSnapshot = useCallback(() => {
-    const cvs = canvasRef.current;
+    const cvs = paintCanvasRef.current;
     if (!cvs) return;
     const ctx = cvs.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
@@ -181,1410 +207,1449 @@ export function DinoDrawingStudio({
     if (trimmed.length > 25) trimmed.shift();
     historyRef.current = trimmed;
     historyIdxRef.current = trimmed.length - 1;
-    syncHistoryFlags();
-  }, [syncHistoryFlags]);
+    setCanUndo(historyIdxRef.current > 0);
+    setCanRedo(false);
+  }, []);
 
-  const resetBlankCanvas = useCallback(() => {
-    const cvs = canvasRef.current;
-    if (!cvs) return;
-    const ctx = cvs.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    // Student layer stays transparent above white paper backing so Eraser only removes student strokes
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    historyRef.current = [];
-    historyIdxRef.current = -1;
-    pushSnapshot();
-    setIsDirty(false);
-  }, [pushSnapshot]);
-
-  const drawImageSrcToCanvas = useCallback(
-    (src: string, markClean: boolean = true) => {
-      const tCvs = templateCanvasRef.current;
-      const tCtx = tCvs?.getContext('2d', { willReadFrequently: true });
-      if (!tCvs || !tCtx) {
-        resetBlankCanvas();
-        return;
-      }
-      tCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-      const ImgCtor = globalThis.Image;
-      if (!ImgCtor) {
-        resetBlankCanvas();
-        return;
-      }
-      const img = new ImgCtor();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        tCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-        const scale = Math.min(CANVAS_W / img.width, CANVAS_H / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        tCtx.drawImage(img, (CANVAS_W - w) / 2, (CANVAS_H - h) / 2, w, h);
-        // Strip near-white background from immutable template layer so student fills shine underneath cleanly
-        const tData = tCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
-        const px = tData.data;
-        for (let i = 0; i < px.length; i += 4) {
-          if (px[i + 3] > 0 && px[i] > 232 && px[i + 1] > 232 && px[i + 2] > 232) {
-            px[i + 3] = 0;
-          }
-        }
-        tCtx.putImageData(tData, 0, 0);
-        if (markClean) resetBlankCanvas();
-      };
-      img.src = src;
-    },
-    [resetBlankCanvas]
-  );
-
-  const drawArtworkToStudentCanvas = useCallback(
-    (artDataUri: string, tplCode?: string | null) => {
-      const sCvs = canvasRef.current;
-      const sCtx = sCvs?.getContext('2d', { willReadFrequently: true });
-      const ImgCtor = globalThis.Image;
-      if (!sCvs || !sCtx || !ImgCtor) return;
-
-      const matchedTpl = tplCode ? templates.find((tp) => tp.code === tplCode) : null;
-      if (matchedTpl) {
-        setMode('colouring');
-        setSelectedCat(matchedTpl.category);
-        setActiveTemplate(matchedTpl);
-        const tplSrc = matchedTpl.image_url
-          ? `${apiUrl}${matchedTpl.image_url}`
-          : getColouringTemplateUri(String(matchedTpl.svg_paths_json?.template_key || 'dino_happy'));
-        drawImageSrcToCanvas(tplSrc, false);
-      } else {
-        templateCanvasRef.current?.getContext('2d')?.clearRect(0, 0, CANVAS_W, CANVAS_H);
-      }
-
-      const img = new ImgCtor();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        sCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-        sCtx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
-        historyRef.current = [];
-        historyIdxRef.current = -1;
-        pushSnapshot();
-        setIsDirty(false);
-      };
-      img.src = artDataUri;
-    },
-    [templates, apiUrl, drawImageSrcToCanvas, pushSnapshot]
-  );
-
-  // Load selected mode/template onto immutable guide layer & clear student layer
-  useEffect(() => {
-    if (Platform.OS !== 'web' || editingArtworkId !== null) return;
-    if (mode === 'free') {
-      const tCtx = templateCanvasRef.current?.getContext('2d', { willReadFrequently: true });
-      tCtx?.clearRect(0, 0, CANVAS_W, CANVAS_H);
-      resetBlankCanvas();
-    } else if (mode === 'colouring' && activeTemplate) {
-      const src = activeTemplate.image_url
-        ? `${apiUrl}${activeTemplate.image_url}`
-        : getColouringTemplateUri(String(activeTemplate.svg_paths_json?.template_key || 'dino_happy'));
-      drawImageSrcToCanvas(src, true);
-    } else if (mode === 'lesson' && activeLesson) {
-      const tCtx = templateCanvasRef.current?.getContext('2d', { willReadFrequently: true });
-      tCtx?.clearRect(0, 0, CANVAS_W, CANVAS_H);
-      resetBlankCanvas();
-    }
-  }, [mode, activeTemplate, activeLesson, editingArtworkId, apiUrl, resetBlankCanvas, drawImageSrcToCanvas]);
-
-  const floodFillAt = useCallback(
-    (startX: number, startY: number, fillHex: string) => {
-      const cvs = canvasRef.current;
+  const clearPaintCanvas = useCallback(
+    (resetHistory = true) => {
+      const cvs = paintCanvasRef.current;
       if (!cvs) return;
       const ctx = cvs.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
-
-      const x0 = Math.max(0, Math.min(CANVAS_W - 1, Math.floor(startX)));
-      const y0 = Math.max(0, Math.min(CANVAS_H - 1, Math.floor(startY)));
-      const imgData = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
-      const data = imgData.data;
-
-      const tCtx = templateCanvasRef.current?.getContext('2d', { willReadFrequently: true });
-      const tData = tCtx ? tCtx.getImageData(0, 0, CANVAS_W, CANVAS_H).data : null;
-
-      const sampleColor = (pIdx: number): [number, number, number] => {
-        const dIdx = pIdx * 4;
-        if (tData && tData[dIdx + 3] > 60) {
-          return [tData[dIdx], tData[dIdx + 1], tData[dIdx + 2]];
-        }
-        if (data[dIdx + 3] > 20) {
-          return [data[dIdx], data[dIdx + 1], data[dIdx + 2]];
-        }
-        return [255, 255, 255];
-      };
-
-      const startPIdx = y0 * CANVAS_W + x0;
-      const [tr, tg, tb] = sampleColor(startPIdx);
-      const [fr, fg, fb] = hexToRgb(fillHex);
-
-      // Do not fill directly onto immutable black outline or identical existing colour
-      if (tData && tData[startPIdx * 4 + 3] > 60 && tr < 85 && tg < 85 && tb < 85) return;
-      if (Math.abs(tr - fr) < 8 && Math.abs(tg - fg) < 8 && Math.abs(tb - fb) < 8) return;
-
-      const visited = new Uint8Array(CANVAS_W * CANVAS_H);
-      const stack: number[] = [x0, y0];
-      const tol = 58;
-
-      while (stack.length > 0) {
-        const py = stack.pop()!;
-        const px = stack.pop()!;
-        const pIdx = py * CANVAS_W + px;
-        if (visited[pIdx]) continue;
-        if (tData && tData[pIdx * 4 + 3] > 70) continue;
-
-        const [cr, cg, cb] = sampleColor(pIdx);
-        if (Math.abs(cr - tr) > tol || Math.abs(cg - tg) > tol || Math.abs(cb - tb) > tol) continue;
-
-        const dIdx = pIdx * 4;
-        visited[pIdx] = 1;
-        data[dIdx] = fr;
-        data[dIdx + 1] = fg;
-        data[dIdx + 2] = fb;
-        data[dIdx + 3] = 255;
-
-        if (px > 0) stack.push(px - 1, py);
-        if (px < CANVAS_W - 1) stack.push(px + 1, py);
-        if (py > 0) stack.push(px, py - 1);
-        if (py < CANVAS_H - 1) stack.push(px, py + 1);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      if (resetHistory) {
+        const initialSnap = ctx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+        historyRef.current = [initialSnap];
+        historyIdxRef.current = 0;
+        setCanUndo(false);
+        setCanRedo(false);
+      } else {
+        pushSnapshot();
       }
-
-      ctx.putImageData(imgData, 0, 0);
-      pushSnapshot();
-      setIsDirty(true);
     },
-    [pushSnapshot]
+    [pushSnapshot],
   );
 
-  const canvasCoordsFromEvent = (ev: any): { x: number; y: number } => {
-    const cvs = canvasRef.current;
+  const computeTemplateRegions = useCallback((tData: Uint8ClampedArray) => {
+    const total = CANVAS_W * CANVAS_H;
+    const outline = new Uint8Array(total);
+    const exterior = new Uint8Array(total);
+
+    for (let i = 0; i < total; i++) {
+      const idx = i * 4;
+      const alpha = tData[idx + 3];
+      const lum = (tData[idx] + tData[idx + 1] + tData[idx + 2]) / 3;
+      if (alpha > 45 && lum < 175) {
+        outline[i] = 1;
+      }
+    }
+
+    // BFS from all 4 outer edges to mark exterior space outside closed shapes
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+    const enqueue = (p: number) => {
+      if (!outline[p] && !exterior[p]) {
+        exterior[p] = 1;
+        queue[tail++] = p;
+      }
+    };
+
+    for (let x = 0; x < CANVAS_W; x++) {
+      enqueue(x);
+      enqueue((CANVAS_H - 1) * CANVAS_W + x);
+    }
+    for (let y = 0; y < CANVAS_H; y++) {
+      enqueue(y * CANVAS_W);
+      enqueue(y * CANVAS_W + (CANVAS_W - 1));
+    }
+
+    while (head < tail) {
+      const p = queue[head++];
+      const x = p % CANVAS_W;
+      const y = (p / CANVAS_W) | 0;
+      if (x > 0) enqueue(p - 1);
+      if (x < CANVAS_W - 1) enqueue(p + 1);
+      if (y > 0) enqueue(p - CANVAS_W);
+      if (y < CANVAS_H - 1) enqueue(p + CANVAS_W);
+    }
+
+    let interior = 0;
+    for (let i = 0; i < total; i++) {
+      if (!outline[i] && !exterior[i]) interior++;
+    }
+
+    outlineMaskRef.current = outline;
+    exteriorMaskRef.current = exterior;
+    interiorTotalRef.current = interior;
+  }, []);
+
+  // Load SVG outline into overlay canvas whenever entering activity for a round
+  useEffect(() => {
+    if (viewMode !== 'activity' || !activeTemplate || Platform.OS !== 'web') return;
+    setCelebration(null);
+    setFeedbackBanner(null);
+    setConfirmReset(false);
+
+    const pCvs = paintCanvasRef.current;
+    if (pCvs) {
+      const pCtx = pCvs.getContext('2d', { willReadFrequently: true });
+      if (pCtx) {
+        pCtx.fillStyle = '#FFFFFF';
+        pCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        const initialSnap = pCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+        historyRef.current = [initialSnap];
+        historyIdxRef.current = 0;
+        setCanUndo(false);
+        setCanRedo(false);
+      }
+    }
+
+    const tCvs = templateCanvasRef.current;
+    if (!tCvs) return;
+    const tCtx = tCvs.getContext('2d', { willReadFrequently: true });
+    if (!tCtx) return;
+    tCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+    const img = new window.Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      tCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+      tCtx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
+      const tImg = tCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+      computeTemplateRegions(tImg.data);
+    };
+    img.src = getColouringTemplateUri(activeTemplate.code);
+  }, [viewMode, activeTemplate, computeTemplateRegions]);
+
+  const openRound = (item: DrawingTemplateItem) => {
+    if (!item.unlocked) {
+      setFeedbackBanner({
+        kind: 'warn',
+        text: isTamil
+          ? 'இந்த சுற்றைத் திறக்க முந்தைய சுற்றை முதலில் முடிக்கவும்!'
+          : 'Complete the previous round first to unlock this picture!',
+      });
+      return;
+    }
+    if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+    setFeedbackBanner(null);
+    setActiveCode(item.code);
+    setViewMode('activity');
+  };
+
+  const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const cvs = paintCanvasRef.current;
     if (!cvs) return { x: 0, y: 0 };
     const rect = cvs.getBoundingClientRect();
+    const scaleX = CANVAS_W / Math.max(1, rect.width);
+    const scaleY = CANVAS_H / Math.max(1, rect.height);
     return {
-      x: ((ev.clientX - rect.left) / Math.max(1, rect.width)) * CANVAS_W,
-      y: ((ev.clientY - rect.top) / Math.max(1, rect.height)) * CANVAS_H,
+      x: Math.max(0, Math.min(CANVAS_W - 1, Math.round((e.clientX - rect.left) * scaleX))),
+      y: Math.max(0, Math.min(CANVAS_H - 1, Math.round((e.clientY - rect.top) * scaleY))),
     };
   };
 
-  const onCanvasPointerDown = (ev: any) => {
-    ev.preventDefault?.();
-    ev.stopPropagation?.();
-    onInteractionLockChange?.(true);
-    const cvs = canvasRef.current;
-    if (!cvs) return;
-    cvs.setPointerCapture?.(ev.pointerId);
-    const pt = canvasCoordsFromEvent(ev);
+  const floodFillAt = useCallback((startX: number, startY: number, fillHex: string) => {
+    const pCvs = paintCanvasRef.current;
+    if (!pCvs) return false;
+    const pCtx = pCvs.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return false;
 
-    if (activeTool === 'fill') {
-      floodFillAt(pt.x, pt.y, brushColour);
+    const imgData = pCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+    const data = imgData.data;
+    const outline = outlineMaskRef.current;
+
+    const startIdx = startY * CANVAS_W + startX;
+    if (outline && outline[startIdx]) return false;
+
+    const [fillR, fillG, fillB] = hexToRgb(fillHex);
+    const sOff = startIdx * 4;
+    const targetR = data[sOff];
+    const targetG = data[sOff + 1];
+    const targetB = data[sOff + 2];
+
+    // Skip if already virtually the same colour
+    if (
+      Math.abs(targetR - fillR) < 8 &&
+      Math.abs(targetG - fillG) < 8 &&
+      Math.abs(targetB - fillB) < 8
+    ) {
+      return false;
+    }
+
+    const total = CANVAS_W * CANVAS_H;
+    const visited = new Uint8Array(total);
+    const stack = new Int32Array(total);
+    let sp = 0;
+    stack[sp++] = startIdx;
+    visited[startIdx] = 1;
+
+    const matchesTarget = (pIdx: number) => {
+      if (outline && outline[pIdx]) return false;
+      const off = pIdx * 4;
+      const dr = Math.abs(data[off] - targetR);
+      const dg = Math.abs(data[off + 1] - targetG);
+      const db = Math.abs(data[off + 2] - targetB);
+      return dr <= 42 && dg <= 42 && db <= 42;
+    };
+
+    while (sp > 0) {
+      const p = stack[--sp];
+      const off = p * 4;
+      data[off] = fillR;
+      data[off + 1] = fillG;
+      data[off + 2] = fillB;
+      data[off + 3] = 255;
+
+      const x = p % CANVAS_W;
+      const y = (p / CANVAS_W) | 0;
+
+      if (x > 0) {
+        const left = p - 1;
+        if (!visited[left] && matchesTarget(left)) {
+          visited[left] = 1;
+          stack[sp++] = left;
+        }
+      }
+      if (x < CANVAS_W - 1) {
+        const right = p + 1;
+        if (!visited[right] && matchesTarget(right)) {
+          visited[right] = 1;
+          stack[sp++] = right;
+        }
+      }
+      if (y > 0) {
+        const up = p - CANVAS_W;
+        if (!visited[up] && matchesTarget(up)) {
+          visited[up] = 1;
+          stack[sp++] = up;
+        }
+      }
+      if (y < CANVAS_H - 1) {
+        const down = p + CANVAS_W;
+        if (!visited[down] && matchesTarget(down)) {
+          visited[down] = 1;
+          stack[sp++] = down;
+        }
+      }
+    }
+
+    pCtx.putImageData(imgData, 0, 0);
+    return true;
+  }, []);
+
+  const drawStrokeSegment = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const pCvs = paintCanvasRef.current;
+    if (!pCvs) return;
+    const pCtx = pCvs.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return;
+    pCtx.save();
+    pCtx.lineCap = 'round';
+    pCtx.lineJoin = 'round';
+    pCtx.lineWidth = tool === 'eraser' ? Math.max(18, brushSize + 6) : brushSize;
+    pCtx.strokeStyle = tool === 'eraser' ? '#FFFFFF' : activeColor;
+    pCtx.beginPath();
+    pCtx.moveTo(from.x, from.y);
+    pCtx.lineTo(to.x, to.y);
+    pCtx.stroke();
+    pCtx.restore();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (saving || celebration) return;
+    e.preventDefault();
+    const pt = getCanvasPoint(e);
+    setFeedbackBanner(null);
+
+    if (tool === 'bucket') {
+      const changed = floodFillAt(pt.x, pt.y, activeColor);
+      if (changed) pushSnapshot();
       return;
     }
 
-    isDrawingRef.current = true;
+    drawingRef.current = true;
+    onInteractionLockChange?.(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore on unsupported hosts
+    }
     lastPtRef.current = pt;
-
-    const ctx = cvs.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    ctx.save();
-    ctx.globalCompositeOperation = activeTool === 'eraser' ? 'destination-out' : 'source-over';
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, Math.max(1, (activeTool === 'eraser' ? brushSize * 1.15 : activeTool === 'brush' ? brushSize * 1.45 : brushSize) / 2), 0, Math.PI * 2);
-    ctx.fillStyle = activeTool === 'eraser' ? 'rgba(0,0,0,1)' : brushColour;
-    ctx.globalAlpha = activeTool === 'brush' ? 0.85 : 1.0;
-    ctx.fill();
-    ctx.restore();
-    setIsDirty(true);
+    drawStrokeSegment(pt, { x: pt.x + 0.1, y: pt.y + 0.1 });
   };
 
-  const onCanvasPointerMove = (ev: any) => {
-    if (!isDrawingRef.current || activeTool === 'fill') return;
-    ev.preventDefault?.();
-    const cvs = canvasRef.current;
-    const prev = lastPtRef.current;
-    if (!cvs || !prev) return;
-    const ctx = cvs.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-
-    const pt = canvasCoordsFromEvent(ev);
-    ctx.save();
-    ctx.globalCompositeOperation = activeTool === 'eraser' ? 'destination-out' : 'source-over';
-    ctx.beginPath();
-    ctx.moveTo(prev.x, prev.y);
-    ctx.lineTo(pt.x, pt.y);
-    ctx.strokeStyle = activeTool === 'eraser' ? 'rgba(0,0,0,1)' : brushColour;
-    ctx.lineWidth =
-      activeTool === 'brush'
-        ? brushSize * 1.85
-        : activeTool === 'eraser'
-          ? brushSize * 2.2
-          : Math.max(2, brushSize * 0.85);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.globalAlpha = activeTool === 'brush' ? 0.65 : 1.0;
-    ctx.stroke();
-    ctx.restore();
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current || tool === 'bucket') return;
+    e.preventDefault();
+    const pt = getCanvasPoint(e);
+    const prev = lastPtRef.current || pt;
+    drawStrokeSegment(prev, pt);
     lastPtRef.current = pt;
   };
 
-  const onCanvasPointerUp = (ev: any) => {
+  const endStroke = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
     onInteractionLockChange?.(false);
-    if (!isDrawingRef.current) return;
-    ev.preventDefault?.();
-    isDrawingRef.current = false;
     lastPtRef.current = null;
+    if (e) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
     pushSnapshot();
   };
 
   const handleUndo = () => {
     if (historyIdxRef.current <= 0) return;
-    const cvs = canvasRef.current;
-    const ctx = cvs?.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
+    const pCvs = paintCanvasRef.current;
+    const pCtx = pCvs?.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return;
     historyIdxRef.current -= 1;
-    ctx.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
-    syncHistoryFlags();
+    pCtx.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
+    setCanUndo(historyIdxRef.current > 0);
+    setCanRedo(true);
   };
 
   const handleRedo = () => {
     if (historyIdxRef.current >= historyRef.current.length - 1) return;
-    const cvs = canvasRef.current;
-    const ctx = cvs?.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
+    const pCvs = paintCanvasRef.current;
+    const pCtx = pCvs?.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return;
     historyIdxRef.current += 1;
-    ctx.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
-    syncHistoryFlags();
+    pCtx.putImageData(historyRef.current[historyIdxRef.current], 0, 0);
+    setCanUndo(true);
+    setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
   };
 
-  const executeConfirmedClear = () => {
-    setConfirmClearModal(false);
-    setEditingArtworkId(null);
-    // Clear removes ONLY student-created strokes/colours while preserving original template layer
-    resetBlankCanvas();
-  };
+  const evaluateDrawing = (): EvaluationMetrics => {
+    const pCvs = paintCanvasRef.current;
+    const pCtx = pCvs?.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) {
+      return {
+        score: 0,
+        interior_coverage_pct: 0,
+        outside_spill_ratio: 1,
+        distinct_colors_count: 0,
+        colored_pixels_count: 0,
+      };
+    }
 
-  const handleSaveDrawing = async () => {
-    if (!sessionToken || savingArt) return;
-    const cvs = canvasRef.current;
-    if (!cvs) return;
-    const titleToSave =
-      artworkTitle.trim() ||
-      (mode === 'colouring' && activeTemplate
-        ? activeTemplate.title
-        : mode === 'lesson' && activeLesson
-          ? activeLesson.title
-          : 'My Dino Artwork');
+    const img = pCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
+    const data = img.data;
+    const exterior = exteriorMaskRef.current;
+    const outline = outlineMaskRef.current;
+    const interiorTotal = interiorTotalRef.current;
+    const total = CANVAS_W * CANVAS_H;
 
-    setSavingArt(true);
-    try {
-      const comp = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-      let dataUrl = cvs.toDataURL('image/png');
-      if (comp) {
-        comp.width = CANVAS_W;
-        comp.height = CANVAS_H;
-        const cctx = comp.getContext('2d');
-        if (cctx) {
-          cctx.fillStyle = '#FFFFFF';
-          cctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-          cctx.drawImage(cvs, 0, 0);
-          if (templateCanvasRef.current && mode === 'colouring') {
-            cctx.drawImage(templateCanvasRef.current, 0, 0);
-          }
-          dataUrl = comp.toDataURL('image/png');
+    let colored = 0;
+    let interiorColored = 0;
+    let exteriorColored = 0;
+    const buckets = new Set<string>();
+
+    for (let i = 0; i < total; i++) {
+      if (outline && outline[i]) continue;
+      const off = i * 4;
+      const r = data[off];
+      const g = data[off + 1];
+      const b = data[off + 2];
+      // Check non-white pixel
+      if (r < 242 || g < 242 || b < 242) {
+        colored++;
+        if (i % 7 === 0) {
+          buckets.add(`${r >> 5}-${g >> 5}-${b >> 5}`);
+        }
+        if (exterior && exterior[i]) {
+          exteriorColored++;
+        } else {
+          interiorColored++;
         }
       }
-      const res = await fetch(`${apiUrl}/student/fun-zone/drawing/artworks`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          artwork_id: editingArtworkId,
-          title: titleToSave,
-          mode,
-          template_code: activeTemplate?.code ?? activeLesson?.code ?? null,
-          canvas_data: dataUrl,
-          thumbnail_url: dataUrl,
-        }),
-      });
-      if (res.ok) {
-        const body = await res.json();
-        setEditingArtworkId(body.artwork.id);
-        setShowSaveModal(false);
-        setIsDirty(false);
-        setFeedbackBanner(body.reward?.message || t('Saved to My Art Gallery!', 'ஓவியம் சேமிக்கப்பட்டது!'));
-        await loadCatalog();
-        await refreshProfile(apiUrl);
-        onCoinsChanged?.();
-      }
-    } finally {
-      setSavingArt(false);
     }
+
+    const effectiveInteriorTotal =
+      interiorTotal > 400 ? interiorTotal : Math.round(total * 0.28);
+    const coveragePct = Math.min(
+      100,
+      Math.round((interiorColored / Math.max(1, effectiveInteriorTotal)) * 1000) / 10,
+    );
+    const spillRatio =
+      colored > 0 ? Math.round((exteriorColored / colored) * 1000) / 1000 : 0;
+    const distinctColors = buckets.size;
+
+    // Honest deterministic rubric: coverage (0..75) + neatness (0..15) + multi-color (0..10)
+    const coveragePts = Math.min(75, Math.round(coveragePct * 0.85));
+    const neatPts =
+      spillRatio <= 0.08
+        ? 15
+        : spillRatio <= 0.25
+        ? 11
+        : spillRatio <= 0.45
+        ? 6
+        : 0;
+    const colorPts = distinctColors >= 3 ? 10 : distinctColors === 2 ? 7 : 3;
+    const score =
+      colored < 350 || coveragePct < 20
+        ? Math.min(25, coveragePts)
+        : Math.max(1, Math.min(100, coveragePts + neatPts + colorPts));
+
+    return {
+      score,
+      interior_coverage_pct: coveragePct,
+      outside_spill_ratio: spillRatio,
+      distinct_colors_count: distinctColors,
+      colored_pixels_count: colored,
+    };
   };
 
-  const handleFinishLesson = async () => {
-    if (!sessionToken || !activeLesson) return;
-    const res = await fetch(
-      `${apiUrl}/student/fun-zone/drawing/lessons/${activeLesson.code}/complete`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${sessionToken}` },
+  const buildCompositeDataUrl = (): string => {
+    const pCvs = paintCanvasRef.current;
+    const tCvs = templateCanvasRef.current;
+    if (!pCvs || typeof document === 'undefined') return '';
+    const out = document.createElement('canvas');
+    out.width = CANVAS_W;
+    out.height = CANVAS_H;
+    const ctx = out.getContext('2d');
+    if (!ctx) return '';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.drawImage(pCvs, 0, 0);
+    if (tCvs) ctx.drawImage(tCvs, 0, 0);
+    return out.toDataURL('image/jpeg', 0.82);
+  };
+
+  const handleFinishRound = async () => {
+    if (!activeTemplate || !sessionToken || saving) return;
+    const metrics = evaluateDrawing();
+
+    if (metrics.colored_pixels_count < 350 || metrics.interior_coverage_pct < 20) {
+      setFeedbackBanner({
+        kind: 'warn',
+        text: isTamil
+          ? 'முதலில் படத்திற்குள் வண்ணம் தீட்டவும்! காலியான படம் சேமிக்கப்படாது.'
+          : 'Please colour inside the picture first! A blank canvas cannot be completed.',
+      });
+      return;
+    }
+
+    if (metrics.outside_spill_ratio > 0.65) {
+      setFeedbackBanner({
+        kind: 'warn',
+        text: isTamil
+          ? 'கோடுகளுக்கு வெளியே அதிகம் வரைந்துள்ளீர்கள். படத்திற்குள் அழகாக வண்ணம் தீட்டவும்!'
+          : 'Most of your colours went outside the lines. Colour neatly inside the shapes!',
+      });
+      return;
+    }
+
+    setSaving(true);
+    setFeedbackBanner(null);
+    try {
+      const compositeData = buildCompositeDataUrl();
+      const res = await fetch(
+        `${apiUrl}/student/fun-zone/drawing/rounds/${activeTemplate.code}/complete`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({
+            canvas_data: compositeData,
+            thumbnail_url: compositeData,
+            ...metrics,
+          }),
+        },
+      );
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
       }
-    );
-    if (res.ok) {
-      const body = await res.json();
-      setFeedbackBanner(body.message);
-      await loadCatalog();
-      await refreshProfile(apiUrl);
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedbackBanner({
+          kind: 'warn',
+          text:
+            data?.detail ||
+            (isTamil ? 'சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.' : 'Could not save right now.'),
+        });
+        return;
+      }
+
+      if (!data.accepted) {
+        setFeedbackBanner({
+          kind: 'warn',
+          text: isTamil
+            ? `மதிப்பெண் ${data.score}/100. குறைந்தபட்சம் 60 மதிப்பெண் பெற இன்னும் கொஞ்சம் உள்ளே வண்ணம் தீட்டவும்!`
+            : `Score ${data.score}/100. Colour a little more neatly inside the picture to reach 60+!`,
+        });
+        return;
+      }
+
       onCoinsChanged?.();
+      await loadCatalog();
+      setCelebration({
+        score: data.score,
+        xp: data.reward?.xp_earned || 0,
+        coins: data.reward?.coins_earned || 0,
+        nextCode: data.next_round_code || null,
+      });
+
+      if (data.next_round_code) {
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          setCelebration(null);
+          setActiveCode(data.next_round_code);
+        }, 1900);
+      }
+    } catch {
+      setFeedbackBanner({
+        kind: 'warn',
+        text: isTamil ? 'இணைய பிழை. மீண்டும் முயற்சிக்கவும்.' : 'Network error. Please retry.',
+      });
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDeleteArtwork = async (artId: number) => {
     if (!sessionToken) return;
-    const res = await fetch(`${apiUrl}/student/fun-zone/drawing/artworks/${artId}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${sessionToken}` },
-    });
-    if (res.ok) {
-      if (editingArtworkId === artId) setEditingArtworkId(null);
-      setConfirmDeleteArtId(null);
-      await loadCatalog();
+    try {
+      const res = await fetch(`${apiUrl}/student/fun-zone/drawing/artworks/${artId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
+      if (res.ok) {
+        setArtworks((prev) => prev.filter((a) => a.id !== artId));
+      }
+    } catch {
+      // ignore
     }
   };
 
-  const filteredTemplates = useMemo(
-    () => templates.filter((tpl) => tpl.category === selectedCat),
-    [templates, selectedCat]
-  );
-
-  const lessonSteps: { step: number; en: string; ta: string; part: string }[] = useMemo(
-    () => (Array.isArray(activeLesson?.svg_paths_json?.steps) ? activeLesson!.svg_paths_json.steps : []),
-    [activeLesson]
-  );
-
-  const currentLessonStep = lessonSteps[lessonStepIdx] || null;
-  const lessonGuideUri = useMemo(() => {
-    if (mode !== 'lesson' || !activeLesson) return null;
-    return getColouringTemplateUri(String(activeLesson.svg_paths_json?.template_key || 'fruit_apple'));
-  }, [mode, activeLesson]);
-
-  return (
-    <View style={styles.root}>
-      {/* COMPACT WOODEN HEADER BAR MATCHING REFERENCE IMAGE 2 */}
-      <View style={styles.topCompactHeader}>
-        <FunZoneMascot activity="painting" size={isCompact ? 46 : 62} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <WoodenTitleBoard
-            title={`🎨 ${t('Drawing & Colouring', 'வரைதல் & வண்ணம் தீட்டுதல்')}`}
-            compact
-          />
-        </View>
-      </View>
-
-      {/* 3-TAB MODE SWITCHER: Free Drawing | Colouring Book | Learn to Draw */}
-      <View style={styles.modesRow}>
-        {(
-          [
-            { key: 'free', icon: '✏️', en: 'Free Drawing', ta: 'சுய வரைதல்' },
-            { key: 'colouring', icon: '📖', en: 'Colouring Book', ta: 'வண்ணப் புத்தகம்' },
-            { key: 'lesson', icon: '🔗', en: 'Learn to Draw', ta: 'வரையக் கற்றுக்கொள்' },
-          ] as const
-        ).map((m) => {
-          const active = mode === m.key;
-          return (
-            <Pressable
-              key={m.key}
-              accessibilityRole="button"
-              onPress={() => {
-                setEditingArtworkId(null);
-                setMode(m.key);
-              }}
-              style={({ pressed }) => [
-                styles.modePill,
-                active && styles.modePillActive,
-                pressed && { opacity: 0.88 },
-              ]}
-            >
-              <Text numberOfLines={1} style={[styles.modePillTxt, active && styles.modePillTxtActive]}>
-                {m.icon} {t(m.en, m.ta)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* HORIZONTAL CATEGORY RAIL WITH < > ARROWS */}
-      <View style={styles.catStripShell}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Scroll categories left"
-          onPress={() => catScrollRef.current?.scrollTo({ x: 0, animated: true })}
-          style={styles.catArrowBtn}
-        >
-          <Text style={styles.catArrowTxt}>‹</Text>
-        </Pressable>
-        <ScrollView
-          ref={catScrollRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.catListRow}
-          style={{ flex: 1, minWidth: 0 }}
-        >
-          {TEMPLATE_CATEGORIES.map((cat) => {
-            const active = selectedCat === cat.key;
-            return (
-              <Pressable
-                key={cat.key}
-                accessibilityRole="button"
-                onPress={() => {
-                  setSelectedCat(cat.key);
-                  setEditingArtworkId(null);
-                  if (mode === 'free') setMode('colouring');
-                  const first = templates.find((tp) => tp.category === cat.key);
-                  if (first) setActiveTemplate(first);
-                }}
-                style={[styles.catChipCard, active && styles.catChipCardActive]}
-              >
-                <Text style={styles.catChipIcon}>{cat.icon}</Text>
-                <Text numberOfLines={1} style={[styles.catChipTxt, active && styles.catChipTxtActive]}>
-                  {t(cat.en, cat.ta)}
+  // ── ROUND SELECTION VIEW ───────────────────────────────────────────────────
+  if (viewMode === 'rounds') {
+    return (
+      <View style={styles.container}>
+        <View style={styles.heroCard}>
+          <View style={styles.heroRow}>
+            <FunZoneMascot activity="painting" size={isCompact ? 76 : 92} />
+            <View style={{ flex: 1, minWidth: 160, gap: 6 }}>
+              <WoodenTitleBoard
+                compact
+                title={isTamil ? 'வரைதல் & வண்ணம்' : 'Drawing & Colouring'}
+              />
+              <View style={styles.subtitlePill}>
+                <Text style={styles.subtitleTxt}>
+                  {isTamil ? 'தொடங்க ஒரு சுற்றைத் தேர்ந்தெடுக்கவும்' : 'Choose a Round to Start'}
                 </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Scroll categories right"
-          onPress={() => catScrollRef.current?.scrollToEnd({ animated: true })}
-          style={styles.catArrowBtn}
-        >
-          <Text style={styles.catArrowTxt}>›</Text>
-        </Pressable>
-      </View>
-
-      {/* COMPACT COLOURING TEMPLATE PICKER WHEN IN COLOURING MODE */}
-      {mode === 'colouring' && filteredTemplates.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.subTemplateRow}>
-          {filteredTemplates.map((tpl) => {
-            const selected = activeTemplate?.code === tpl.code;
-            const thumbSrc = tpl.image_url
-              ? `${apiUrl}${tpl.image_url}`
-              : getColouringTemplateUri(String(tpl.svg_paths_json?.template_key || 'dino_happy'));
-            return (
-              <Pressable
-                key={tpl.code}
-                accessibilityRole="button"
-                onPress={() => {
-                  setEditingArtworkId(null);
-                  setActiveTemplate(tpl);
-                }}
-                style={[styles.thumbBox, selected && styles.thumbBoxActive]}
-              >
-                <Image source={{ uri: thumbSrc }} style={styles.thumbImg} resizeMode="contain" />
-                <Text numberOfLines={1} style={styles.thumbLbl}>
-                  {t(tpl.title, tpl.tamil_title || tpl.title)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      ) : null}
-
-      {feedbackBanner ? (
-        <View style={styles.feedbackBar}>
-          <Text style={styles.feedbackTxt}>🎉 {feedbackBanner}</Text>
-          <Pressable accessibilityRole="button" onPress={() => setFeedbackBanner(null)}>
-            <Text style={styles.feedbackDismiss}>✕</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {/* LEARN TO DRAW STEP GUIDE BAR */}
-      {mode === 'lesson' && activeLesson ? (
-        <View style={styles.lessonGuideBar}>
-          <View style={styles.lessonSelectRow}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {lessons.map((l) => (
-                <Pressable
-                  key={l.code}
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setActiveLesson(l);
-                    setLessonStepIdx(0);
-                    setEditingArtworkId(null);
-                  }}
-                  style={[
-                    styles.lessonChip,
-                    activeLesson.code === l.code && styles.lessonChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.lessonChipTxt,
-                      activeLesson.code === l.code && styles.lessonChipTxtActive,
-                    ]}
-                  >
-                    {l.completed ? '✓ ' : ''}{t(l.title, l.tamil_title || l.title)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-
-          {currentLessonStep ? (
-            <View style={styles.stepInstructRow}>
-              <Text style={styles.stepInstructTxt}>
-                {t(`Step ${lessonStepIdx + 1}/${lessonSteps.length}: `, `படி ${lessonStepIdx + 1}/${lessonSteps.length}: `)}
-                {t(currentLessonStep.en, currentLessonStep.ta)}
-              </Text>
-              <View style={styles.stepBtns}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={lessonStepIdx === 0}
-                  onPress={() => setLessonStepIdx((i) => Math.max(0, i - 1))}
-                  style={[styles.stepNavBtn, lessonStepIdx === 0 && { opacity: 0.45 }]}
-                >
-                  <Text style={styles.stepNavTxt}>◀ {t('Prev', 'முந்தைய')}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={executeConfirmedClear}
-                  style={styles.stepNavBtn}
-                >
-                  <Text style={styles.stepNavTxt}>↻ {t('Retry', 'மீண்டும்')}</Text>
-                </Pressable>
-                {lessonStepIdx < lessonSteps.length - 1 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setLessonStepIdx((i) => Math.min(lessonSteps.length - 1, i + 1))}
-                    style={[styles.stepNavBtn, styles.stepNextBtn]}
-                  >
-                    <Text style={styles.stepNextTxt}>{t('Next', 'அடுத்து')} ▶</Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => void handleFinishLesson()}
-                    style={[styles.stepNavBtn, styles.stepFinishBtn]}
-                  >
-                    <Text style={styles.stepNextTxt}>✓ {t('Finish', 'முடிந்தது')}</Text>
-                  </Pressable>
-                )}
               </View>
             </View>
+          </View>
+
+          <View style={styles.actionStrip}>
+            {onBackToFunZone ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onBackToFunZone}
+                style={styles.backChip}
+              >
+                <Text style={styles.backChipTxt}>← {isTamil ? 'பின்செல்' : 'Fun Zone'}</Text>
+              </Pressable>
+            ) : null}
+            <View style={styles.progressCounterPill}>
+              <Text style={styles.progressCounterTxt}>
+                ⭐ {completedCount} / {templates.length} {isTamil ? 'முடிந்தது' : 'Completed'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setGalleryOpen(true)}
+              style={styles.galleryChip}
+            >
+              <Text style={styles.galleryChipTxt}>
+                🖼️ {isTamil ? 'படத்தொகுப்பு' : 'Gallery'} ({artworks.length})
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {feedbackBanner ? (
+          <View
+            style={[
+              styles.feedbackBox,
+              feedbackBanner.kind === 'warn' ? styles.feedbackWarn : styles.feedbackOk,
+            ]}
+          >
+            <Text style={styles.feedbackTxt}>{feedbackBanner.text}</Text>
+          </View>
+        ) : null}
+
+        {loading && templates.length === 0 ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator size="large" color="#16A34A" />
+          </View>
+        ) : (
+          <View style={styles.roundList}>
+            {templates.map((item) => {
+              const titleText = isTamil && item.title_ta ? item.title_ta : item.title;
+              const isCurrent = item.unlocked && !item.completed;
+              const thumbUri = item.unlocked
+                ? getColouringReferenceUri(item.code)
+                : getColouringTemplateUri(item.code);
+
+              return (
+                <Pressable
+                  key={item.code}
+                  accessibilityRole="button"
+                  onPress={() => openRound(item)}
+                  style={[
+                    styles.roundCard,
+                    item.completed && styles.roundCardCompleted,
+                    isCurrent && styles.roundCardCurrent,
+                    !item.unlocked && styles.roundCardLocked,
+                  ]}
+                >
+                  <View style={styles.roundThumbBox}>
+                    <Image
+                      source={{ uri: thumbUri }}
+                      style={styles.roundThumbImg}
+                      resizeMode="contain"
+                    />
+                  </View>
+
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.roundNumTxt}>
+                      {isTamil ? `சுற்று ${item.round_number}` : `Round ${item.round_number}`}
+                    </Text>
+                    <Text style={styles.roundTitleTxt} numberOfLines={1}>
+                      {titleText}
+                    </Text>
+
+                    <View style={styles.roundBadgeRow}>
+                      {item.completed ? (
+                        <View style={styles.badgeCompleted}>
+                          <Text style={styles.badgeCompletedTxt}>
+                            ✓ {isTamil ? 'முடிந்தது' : 'Completed'}
+                          </Text>
+                        </View>
+                      ) : item.unlocked ? (
+                        <View style={styles.badgePlayNow}>
+                          <Text style={styles.badgePlayNowTxt}>
+                            ▶ {isTamil ? 'தொடங்கு' : 'Play Now'}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.badgeLocked}>
+                          <Text style={styles.badgeLockedTxt}>
+                            🔒 {isTamil ? 'பூட்டப்பட்டது' : 'Locked'}
+                          </Text>
+                        </View>
+                      )}
+
+                      {item.unlocked ? (
+                        <View style={styles.scoreBadge}>
+                          <Text style={styles.scoreBadgeTxt}>
+                            ⭐ {item.best_score > 0 ? `${item.best_score}/100` : '-/100'}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+
+                  {!item.unlocked ? (
+                    <Text style={styles.lockGlyph}>🔒</Text>
+                  ) : (
+                    <Text style={styles.playGlyph}>{item.completed ? '🎨' : '➜'}</Text>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
+        {/* Optional Small Art Gallery Modal */}
+        <Modal
+          visible={galleryOpen}
+          animationType="slide"
+          transparent
+          onRequestClose={() => setGalleryOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  🖼️ {isTamil ? 'என் படத்தொகுப்பு' : 'My Art Gallery'}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setGalleryOpen(false)}
+                  style={styles.modalCloseBtn}
+                >
+                  <Text style={styles.modalCloseTxt}>✕</Text>
+                </Pressable>
+              </View>
+              <ScrollView style={{ maxHeight: 420 }}>
+                {artworks.length === 0 ? (
+                  <Text style={styles.emptyGalleryTxt}>
+                    {isTamil
+                      ? 'இன்னும் ஓவியங்கள் சேமிக்கப்படவில்லை.'
+                      : 'No saved drawings yet. Complete Round 1 to save your first art!'}
+                  </Text>
+                ) : (
+                  <View style={styles.galleryGrid}>
+                    {artworks.map((art) => (
+                      <View key={art.id} style={styles.galleryCard}>
+                        {art.thumbnail_url || art.canvas_data ? (
+                          <Image
+                            source={{ uri: (art.thumbnail_url || art.canvas_data) as string }}
+                            style={styles.galleryImg}
+                            resizeMode="contain"
+                          />
+                        ) : null}
+                        <Text style={styles.galleryCardTitle} numberOfLines={1}>
+                          {art.title}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => void handleDeleteArtwork(art.id)}
+                          style={styles.deleteArtBtn}
+                        >
+                          <Text style={styles.deleteArtTxt}>🗑️ {isTamil ? 'நீக்கு' : 'Delete'}</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      </View>
+    );
+  }
+
+  // ── DEDICATED DRAWING ACTIVITY VIEW ────────────────────────────────────────
+  const roundIdx = activeTemplate?.round_number || 1;
+  const roundTitle = activeTemplate
+    ? isTamil && activeTemplate.title_ta
+      ? activeTemplate.title_ta
+      : activeTemplate.title
+    : '';
+
+  return (
+    <View style={styles.activityRoot}>
+      {/* Compact Top Activity Header */}
+      <View style={styles.activityTopBar}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+            setViewMode('rounds');
+          }}
+          style={styles.roundBackBtn}
+        >
+          <Text style={styles.roundBackTxt}>←</Text>
+        </Pressable>
+
+        <View style={styles.roundTitleBanner}>
+          <Text style={styles.roundBannerTxt} numberOfLines={1}>
+            🎨 {isTamil ? `சுற்று ${roundIdx}` : `Round ${roundIdx}`} : {roundTitle}
+          </Text>
+        </View>
+
+        <View style={styles.roundCounterChip}>
+          <Text style={styles.roundCounterTxt}>
+            {roundIdx} / {Math.max(1, templates.length)}
+          </Text>
+        </View>
+      </View>
+
+      {/* Reference Picture Card (Top Left) + Peeking Dino (Top Right) */}
+      <View style={styles.guideRow}>
+        <View style={styles.refThumbCard}>
+          {activeTemplate ? (
+            <Image
+              source={{ uri: getColouringReferenceUri(activeTemplate.code) }}
+              style={styles.refThumbImg}
+              resizeMode="contain"
+            />
           ) : null}
+          <Text style={styles.refCaptionTxt}>{isTamil ? 'மாதிரி' : 'Reference'}</Text>
+        </View>
+
+        <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 8 }}>
+          <Text style={styles.guideHintTxt}>
+            {tool === 'bucket'
+              ? isTamil
+                ? '🪣 பகுதியைத் தட்டி நிறம் நிரப்பவும்!'
+                : '🪣 Tap inside any shape to fill with colour!'
+              : tool === 'brush'
+              ? isTamil
+                ? '🖌️ கவனமாக உள்ளே வரையவும்!'
+                : '🖌️ Colour smoothly inside the outline!'
+              : isTamil
+              ? '🧽 தேவையற்றதை அழிக்கவும்.'
+              : '🧽 Drag to erase mistakes.'}
+          </Text>
+        </View>
+
+        <Image source={DINO_PEEK_IMG} style={styles.peekDinoImg} resizeMode="contain" />
+      </View>
+
+      {/* Feedback Banner */}
+      {feedbackBanner ? (
+        <View
+          style={[
+            styles.feedbackBox,
+            feedbackBanner.kind === 'warn' ? styles.feedbackWarn : styles.feedbackOk,
+          ]}
+        >
+          <Text style={styles.feedbackTxt}>{feedbackBanner.text}</Text>
         </View>
       ) : null}
 
-      {/* PRIMARY DRAWING CANVAS (FULL-WIDTH / PROMINENT FOCUS MATCHING REFERENCE 2) */}
-      <View style={[styles.canvasFrame, canvasZoomed && styles.canvasFrameZoomed]}>
-        {loadingCatalog ? <ActivityIndicator size="large" color="#16A34A" /> : null}
+      {/* Main White Colouring Canvas */}
+      <View style={styles.canvasCard}>
         {Platform.OS === 'web' ? (
-          <View style={styles.webCanvasContainer}>
-            {mode === 'lesson' && lessonGuideUri ? (
-              <Image
-                source={{ uri: lessonGuideUri }}
-                style={styles.lessonTraceGhost}
-                resizeMode="contain"
-              />
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={canvasZoomed ? t('Normal canvas size', 'சாதாரண அளவு') : t('Expand canvas', 'பெரிதாக்கு')}
-              onPress={() => setCanvasZoomed((z) => !z)}
-              style={styles.canvasZoomBtn}
-            >
-              <Text style={styles.canvasZoomTxt}>{canvasZoomed ? '🔍−' : '🔍+'}</Text>
-            </Pressable>
-            <View
+          <div
+            style={{
+              position: 'relative',
+              width: '100%',
+              maxWidth: 660,
+              aspectRatio: '720 / 500',
+              margin: '0 auto',
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              overflow: 'hidden',
+              border: '2px solid #DCFCE7',
+              touchAction: 'none',
+              userSelect: 'none',
+            }}
+          >
+            <canvas
+              ref={paintCanvasRef}
+              width={CANVAS_W}
+              height={CANVAS_H}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={endStroke}
+              onPointerCancel={endStroke}
               style={{
-                position: 'relative',
                 width: '100%',
-                backgroundColor: '#FFFFFF',
-                borderRadius: 14,
-                overflow: 'hidden',
-                overscrollBehavior: 'none',
+                height: '100%',
+                display: 'block',
+                cursor: tool === 'bucket' ? 'cell' : 'crosshair',
                 touchAction: 'none',
-              } as any}
-            >
-              <canvas
-                ref={canvasRef}
-                width={CANVAS_W}
-                height={CANVAS_H}
-                aria-label="Dino Drawing Canvas"
-                onPointerDown={onCanvasPointerDown}
-                onPointerMove={onCanvasPointerMove}
-                onPointerUp={onCanvasPointerUp}
-                onPointerCancel={onCanvasPointerUp}
-                onPointerLeave={onCanvasPointerUp}
-                style={{
-                  width: '100%',
-                  height: 'auto',
-                  aspectRatio: '720 / 500',
-                  borderRadius: 14,
-                  touchAction: 'none',
-                  cursor: activeTool === 'fill' ? 'cell' : 'crosshair',
-                  display: 'block',
-                  backgroundColor: 'transparent',
-                  position: 'relative',
-                  zIndex: 1,
-                }}
-              />
-              <canvas
-                ref={templateCanvasRef}
-                width={CANVAS_W}
-                height={CANVAS_H}
-                aria-label="Immutable Drawing Template Layer"
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  pointerEvents: 'none',
-                  zIndex: 2,
-                }}
-              />
+              }}
+            />
+            <canvas
+              ref={templateCanvasRef}
+              width={CANVAS_W}
+              height={CANVAS_H}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                width: '100%',
+                height: '100%',
+                pointerEvents: 'none',
+              }}
+            />
+          </div>
+        ) : (
+          <Text style={styles.guideHintTxt}>Canvas drawing is enabled in the browser view.</Text>
+        )}
+
+        {/* Celebration Overlay on Round Completion */}
+        {celebration ? (
+          <View style={styles.celebrationOverlay}>
+            <Text style={styles.celebTitle}>🎉 {isTamil ? 'அருமை!' : 'Awesome Job!'}</Text>
+            <Text style={styles.celebScore}>
+              ⭐ {isTamil ? 'மதிப்பெண்' : 'Score'}: {celebration.score}/100
+            </Text>
+            {celebration.xp > 0 || celebration.coins > 0 ? (
+              <Text style={styles.celebReward}>
+                +{celebration.xp} XP · +{celebration.coins} 🪙
+              </Text>
+            ) : (
+              <Text style={styles.celebRepeatNote}>
+                {isTamil
+                  ? 'ஓவியம் சேமிக்கப்பட்டது! (முதல் முறை மட்டுமே நாணயம்)'
+                  : 'Score saved! Rewards are awarded once per round.'}
+              </Text>
+            )}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+              {celebration.nextCode ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+                    setCelebration(null);
+                    setActiveCode(celebration.nextCode as string);
+                  }}
+                  style={styles.celebNextBtn}
+                >
+                  <Text style={styles.celebNextTxt}>
+                    {isTamil ? 'அடுத்த சுற்று ➜' : 'Next Round ➜'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setCelebration(null);
+                    setViewMode('rounds');
+                  }}
+                  style={styles.celebNextBtn}
+                >
+                  <Text style={styles.celebNextTxt}>
+                    {isTamil ? 'அனைத்து சுற்றுகள்' : 'All Rounds'}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
-        ) : (
-          <Text style={styles.nativeFallbackTxt}>
-            {t('Interactive canvas drawing runs in web & touch browsers.', 'வரைதல் தளம் உலாவியில் செயல்படும்.')}
-          </Text>
-        )}
+        ) : null}
       </View>
 
-      {/* COLOUR PALETTE DOTS STRIP + BRUSH SIZE */}
-      <View style={styles.paletteStripCard}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchesRow}>
-          {PALETTE_COLOURS.map((hex) => {
-            const selected = brushColour.toUpperCase() === hex && activeTool !== 'eraser';
+      {/* Bottom Compact Palette & Tool Bar */}
+      <View style={styles.dockCard}>
+        <View style={styles.paletteRow}>
+          {paletteColors.map((hex) => {
+            const selected = activeColor === hex && tool !== 'eraser';
             return (
               <Pressable
                 key={hex}
                 accessibilityRole="button"
-                accessibilityLabel={`Colour ${hex}`}
                 onPress={() => {
-                  setBrushColour(hex);
-                  if (activeTool === 'eraser') setActiveTool('pencil');
+                  setActiveColor(hex);
+                  if (tool === 'eraser') setTool('bucket');
                 }}
                 style={[
-                  styles.swatchCircle,
+                  styles.swatchBtn,
                   { backgroundColor: hex },
-                  hex === '#FFFFFF' && { borderColor: '#CBD5E1', borderWidth: 1.5 },
                   selected && styles.swatchSelected,
                 ]}
-              >
-                {selected ? (
-                  <Text style={[styles.swatchCheck, { color: hex === '#FFFFFF' || hex === '#FACC15' ? '#0F172A' : '#FFFFFF' }]}>
-                    ✓
-                  </Text>
-                ) : null}
-              </Pressable>
+              />
             );
           })}
-          {Platform.OS === 'web' ? (
-            <input
-              type="color"
-              aria-label="Custom colour picker"
-              value={brushColour}
-              onChange={(e: any) => {
-                setBrushColour(e.target.value);
-                if (activeTool === 'eraser') setActiveTool('pencil');
-              }}
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 999,
-                border: '2px solid #CBD5E1',
-                cursor: 'pointer',
-                padding: 0,
-                flexShrink: 0,
-              }}
-            />
-          ) : null}
-        </ScrollView>
-        <View style={styles.brushDotsRow}>
-          {[4, 10, 18].map((sz, idx) => (
-            <Pressable
-              key={sz}
-              accessibilityRole="button"
-              accessibilityLabel={`Brush size ${idx === 0 ? 'S' : idx === 1 ? 'M' : 'L'}`}
-              onPress={() => setBrushSize(sz)}
-              style={[styles.sizeDotBtn, brushSize === sz && styles.sizeDotBtnActive]}
-            >
-              <View
-                style={{
-                  width: 6 + idx * 4,
-                  height: 6 + idx * 4,
-                  borderRadius: 999,
-                  backgroundColor: activeTool === 'eraser' ? '#64748B' : brushColour === '#FFFFFF' ? '#475569' : brushColour,
-                }}
-              />
-            </Pressable>
-          ))}
         </View>
-      </View>
 
-      {/* COMPACT TOOLS & UNDO/REDO/CLEAR BAR MATCHING REFERENCE 2 */}
-      <View style={styles.toolsBarRow}>
-        {(
-          [
-            { key: 'pencil', icon: '✏️', en: 'Pencil', ta: 'பென்சில்' },
-            { key: 'brush', icon: '🖌️', en: 'Brush', ta: 'தூரிகை' },
-            { key: 'eraser', icon: '🧼', en: 'Eraser', ta: 'அழி' },
-            { key: 'fill', icon: '🪣', en: 'Fill', ta: 'நிரப்பு' },
-          ] as const
-        ).map((tool) => {
-          const active = activeTool === tool.key;
-          return (
-            <Pressable
-              key={tool.key}
-              accessibilityRole="button"
-              onPress={() => setActiveTool(tool.key)}
-              style={[styles.toolChipBtn, active && styles.toolChipBtnActive]}
-            >
-              <Text style={styles.toolChipIcon}>{tool.icon}</Text>
-              <Text numberOfLines={1} style={[styles.toolChipTxt, active && styles.toolChipTxtActive]}>
-                {t(tool.en, tool.ta)}
-              </Text>
-            </Pressable>
-          );
-        })}
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={!canUndo}
-          onPress={handleUndo}
-          style={[styles.toolChipBtn, !canUndo && { opacity: 0.45 }]}
-        >
-          <Text style={styles.toolChipIcon}>↩️</Text>
-          <Text style={styles.toolChipTxt}>{t('Undo', 'பின்')}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={!canRedo}
-          onPress={handleRedo}
-          style={[styles.toolChipBtn, !canRedo && { opacity: 0.45 }]}
-        >
-          <Text style={styles.toolChipIcon}>↪️</Text>
-          <Text style={styles.toolChipTxt}>{t('Redo', 'முன்')}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            if (isDirty) setConfirmClearModal(true);
-            else executeConfirmedClear();
-          }}
-          style={[styles.toolChipBtn, styles.clearChipBtn]}
-        >
-          <Text style={styles.toolChipIcon}>🗑️</Text>
-          <Text style={[styles.toolChipTxt, { color: '#BE123C' }]}>{t('Clear', 'அழி')}</Text>
-        </Pressable>
-      </View>
-
-      {/* BOTTOM ACTION BUTTONS: SAVE DRAWING | MY ART GALLERY */}
-      <View style={styles.bottomCtaRow}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setArtworkTitle(
-              activeTemplate && mode === 'colouring'
-                ? activeTemplate.title
-                : activeLesson && mode === 'lesson'
-                  ? activeLesson.title
-                  : 'My Dino Art'
-            );
-            setShowSaveModal(true);
-          }}
-          style={styles.saveDrawingBtn}
-        >
-          <Text style={styles.saveDrawingTxt}>💾 {t('Save Drawing', 'ஓவியத்தைச் சேமி')}</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setShowGalleryModal((v) => !v)}
-          style={styles.galleryToggleBtn}
-        >
-          <Text style={styles.galleryToggleTxt}>
-            🖼️ {t(`My Art Gallery (${artworks.length})`, `ஓவியக் கூடம் (${artworks.length})`)}
-          </Text>
-        </Pressable>
-      </View>
-
-      {/* INLINE CONFIRM CLEAR BANNER */}
-      {confirmClearModal ? (
-        <View style={styles.confirmOverlayCard}>
-          <Text style={styles.confirmTitle}>
-            {t('Clear your unsaved artwork on the canvas?', 'தற்போதைய ஓவியத்தை அழிக்கவா?')}
-          </Text>
-          <View style={styles.confirmRow}>
-            <Pressable accessibilityRole="button" onPress={() => setConfirmClearModal(false)} style={styles.cancelBtn}>
-              <Text style={styles.cancelTxt}>{t('Keep Drawing', 'தொடர்க')}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={executeConfirmedClear} style={styles.dangerBtn}>
-              <Text style={styles.dangerTxt}>{t('Yes, Clear', 'ஆம், அழி')}</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-
-      {/* SAVE DRAWING MODAL PANEL */}
-      {showSaveModal ? (
-        <View style={styles.confirmOverlayCard}>
-          <Text style={styles.confirmTitle}>🎨 {t('Save Your Artwork to My Art Gallery', 'ஓவியத்தைச் சேமிக்கவும்')}</Text>
-          <TextInput
-            value={artworkTitle}
-            onChangeText={setArtworkTitle}
-            placeholder={t('Enter artwork title...', 'ஓவியத்தின் தலைப்பு...')}
-            style={styles.titleInput}
-          />
-          <View style={styles.confirmRow}>
-            <Pressable accessibilityRole="button" onPress={() => setShowSaveModal(false)} style={styles.cancelBtn}>
-              <Text style={styles.cancelTxt}>{t('Cancel', 'ரத்து')}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={savingArt}
-              onPress={() => void handleSaveDrawing()}
-              style={styles.okGreenBtn}
-            >
-              <Text style={styles.okGreenTxt}>
-                {savingArt ? t('Saving...', 'சேமிக்கிறது...') : t('Confirm Save', 'சேமி')}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
-
-      {/* MY ART GALLERY SECTION */}
-      {showGalleryModal ? (
-        <View style={styles.galleryPanel}>
-          <View style={styles.galleryHead}>
-            <Text style={styles.galleryHeadTitle}>
-              🖼️ {t('My Art Gallery (Private Collection)', 'என் ஓவியக் கூடம்')}
+        <View style={styles.toolsRow}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setTool('brush')}
+            style={[styles.toolBtn, tool === 'brush' && styles.toolBtnActive]}
+          >
+            <Text style={styles.toolIcon}>🖌️</Text>
+            <Text style={[styles.toolLbl, tool === 'brush' && styles.toolLblActive]}>
+              {isTamil ? 'தூரிகை' : 'Brush'}
             </Text>
-            <Pressable accessibilityRole="button" onPress={() => setShowGalleryModal(false)}>
-              <Text style={styles.closeTxt}>{t('Close ✕', 'மூடு ✕')}</Text>
-            </Pressable>
-          </View>
-          {artworks.length === 0 ? (
-            <Text style={styles.emptyGalleryTxt}>
-              {t('Draw or colour something above and click Save Drawing!', 'மேலே படம் வரைந்து சேமியுங்கள்!')}
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setTool('bucket')}
+            style={[styles.toolBtn, tool === 'bucket' && styles.toolBtnActive]}
+          >
+            <Text style={styles.toolIcon}>🪣</Text>
+            <Text style={[styles.toolLbl, tool === 'bucket' && styles.toolLblActive]}>
+              {isTamil ? 'நிரப்பு' : 'Fill'}
             </Text>
-          ) : (
-            <View style={styles.galleryGrid}>
-              {artworks.map((art) => (
-                <View key={art.id} style={styles.galleryCard}>
-                  <Image source={{ uri: art.thumbnail_url }} style={styles.galleryImg} resizeMode="contain" />
-                  <Text numberOfLines={1} style={styles.galleryArtTitle}>{art.title}</Text>
-                  <View style={styles.galleryCardBtns}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setEditingArtworkId(art.id);
-                        setShowGalleryModal(false);
-                        drawArtworkToStudentCanvas(art.canvas_data, art.template_code);
-                      }}
-                      style={styles.reopenBtn}
-                    >
-                      <Text style={styles.reopenTxt}>✏️ {t('Edit', 'திருத்து')}</Text>
-                    </Pressable>
-                    {confirmDeleteArtId === art.id ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => void handleDeleteArtwork(art.id)}
-                        style={styles.delConfirmBtn}
-                      >
-                        <Text style={styles.delConfirmTxt}>{t('Confirm?', 'உறுதி?')}</Text>
-                      </Pressable>
-                    ) : (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setConfirmDeleteArtId(art.id)}
-                        style={styles.delBtn}
-                      >
-                        <Text style={styles.delTxt}>🗑️</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setTool('eraser')}
+            style={[styles.toolBtn, tool === 'eraser' && styles.toolBtnActive]}
+          >
+            <Text style={styles.toolIcon}>🧽</Text>
+            <Text style={[styles.toolLbl, tool === 'eraser' && styles.toolLblActive]}>
+              {isTamil ? 'அழிப்பான்' : 'Eraser'}
+            </Text>
+          </Pressable>
+
+          {tool !== 'bucket' ? (
+            <View style={styles.sizeGroup}>
+              {([8, 14, 24] as const).map((sz) => (
+                <Pressable
+                  key={sz}
+                  accessibilityRole="button"
+                  onPress={() => setBrushSize(sz)}
+                  style={[styles.sizeChip, brushSize === sz && styles.sizeChipActive]}
+                >
+                  <View
+                    style={{
+                      width: sz === 8 ? 6 : sz === 14 ? 10 : 14,
+                      height: sz === 8 ? 6 : sz === 14 ? 10 : 14,
+                      borderRadius: 99,
+                      backgroundColor: brushSize === sz ? '#FFFFFF' : '#14532D',
+                    }}
+                  />
+                </Pressable>
               ))}
             </View>
-          )}
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleUndo}
+            disabled={!canUndo}
+            style={[styles.toolBtn, !canUndo && styles.toolDisabled]}
+          >
+            <Text style={styles.toolIcon}>↩</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleRedo}
+            disabled={!canRedo}
+            style={[styles.toolBtn, !canRedo && styles.toolDisabled]}
+          >
+            <Text style={styles.toolIcon}>↪</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setConfirmReset(true)}
+            style={styles.toolBtn}
+          >
+            <Text style={styles.toolIcon}>🗑️</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void handleFinishRound()}
+            disabled={saving}
+            style={styles.doneBtn}
+          >
+            {saving ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.doneBtnTxt}>✓ {isTamil ? 'முடி' : 'Done'}</Text>
+            )}
+          </Pressable>
         </View>
-      ) : null}
+
+        {confirmReset ? (
+          <View style={styles.confirmResetBar}>
+            <Text style={styles.confirmResetTxt}>
+              {isTamil ? 'படத்தை முழுமையாக அழிக்கவா?' : 'Clear your colouring and start fresh?'}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                clearPaintCanvas(false);
+                setConfirmReset(false);
+              }}
+              style={styles.confirmYesBtn}
+            >
+              <Text style={styles.confirmYesTxt}>{isTamil ? 'ஆம், அழி' : 'Clear'}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setConfirmReset(false)}
+              style={styles.confirmNoBtn}
+            >
+              <Text style={styles.confirmNoTxt}>{isTamil ? 'வேண்டாம்' : 'Keep'}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 8, width: '100%', maxWidth: 960, alignSelf: 'center' },
-  topCompactHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  modesRow: { flexDirection: 'row', gap: 6, width: '100%' },
-  modePill: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modePillActive: {
-    backgroundColor: '#15803D',
-    borderColor: '#14532D',
-  },
-  modePillTxt: { fontSize: 12, fontWeight: '800', color: '#1E293B', textAlign: 'center' },
-  modePillTxtActive: { color: '#FFFFFF' },
-  catStripShell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    padding: 6,
-  },
-  catArrowBtn: {
-    width: 28,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: '#F0FDF4',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  catArrowTxt: { fontSize: 20, fontWeight: '900', color: '#15803D', lineHeight: 22 },
-  catChipCard: {
-    minWidth: 74,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    alignItems: 'center',
-    gap: 2,
-  },
-  catChipCardActive: {
-    backgroundColor: '#FEF08A',
-    borderColor: '#EAB308',
-    borderWidth: 2,
-  },
-  catChipIcon: { fontSize: 18 },
-  catChipTxt: { fontSize: 11, fontWeight: '800', color: '#1E293B' },
-  catChipTxtActive: { color: '#713F12', fontWeight: '900' },
-  subTemplateRow: { gap: 8, paddingVertical: 2 },
-  canvasFrame: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
+  container: { gap: 12, paddingBottom: 16 },
+  heroCard: {
+    backgroundColor: '#ECFDF5',
     borderRadius: radii.xl,
-    borderWidth: 3,
-    borderColor: '#22C55E',
-    padding: 5,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  canvasFrameZoomed: {
-    borderColor: '#15803D',
-    transform: [{ scale: 1.02 }],
-    zIndex: 10,
-  },
-  canvasZoomBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    zIndex: 8,
-    backgroundColor: '#16A34A',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
     borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  canvasZoomTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
-  paletteStripCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  swatchesRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  swatchCheck: { fontSize: 12, fontWeight: '900', textAlign: 'center', lineHeight: 22 },
-  toolsBarRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    padding: 6,
-  },
-  toolChipBtn: {
-    flexGrow: 1,
-    minWidth: 52,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    paddingVertical: 6,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  toolChipBtnActive: {
-    backgroundColor: '#FEF08A',
-    borderColor: '#EAB308',
-    borderWidth: 2,
-  },
-  clearChipBtn: { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' },
-  toolChipIcon: { fontSize: 15 },
-  toolChipTxt: { fontSize: 10.5, fontWeight: '800', color: '#1E293B', textAlign: 'center' },
-  toolChipTxtActive: { color: '#713F12', fontWeight: '900' },
-  bottomCtaRow: {
-    flexDirection: 'row',
-    gap: 8,
-    width: '100%',
-  },
-  feedbackBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#DCFCE7',
-    borderColor: '#22C55E',
-    borderWidth: 1.5,
-    borderRadius: radii.md,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  feedbackTxt: { fontSize: 13.5, fontWeight: '800', color: '#14532D', flex: 1 },
-  feedbackDismiss: { fontSize: 16, fontWeight: '900', color: '#14532D', paddingLeft: 10 },
-  lessonGuideBar: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FCD34D',
-    borderWidth: 1.5,
-    borderRadius: radii.lg,
-    padding: 10,
-    gap: 8,
-  },
-  lessonSelectRow: { width: '100%' },
-  lessonChip: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#FDE68A',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  lessonChipActive: { backgroundColor: '#D97706', borderColor: '#B45309' },
-  lessonChipTxt: { fontSize: 12.5, fontWeight: '800', color: '#78350F' },
-  lessonChipTxtActive: { color: '#FFFFFF' },
-  stepInstructRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  stepInstructTxt: { fontSize: 14, fontWeight: '900', color: '#78350F', flex: 1, minWidth: 220 },
-  stepBtns: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  stepNavBtn: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-  },
-  stepNavTxt: { fontSize: 12.5, fontWeight: '800', color: '#1E293B' },
-  stepNextBtn: { backgroundColor: '#2563EB', borderColor: '#1D4ED8' },
-  stepFinishBtn: { backgroundColor: '#16A34A', borderColor: '#15803D' },
-  stepNextTxt: { fontSize: 12.5, fontWeight: '900', color: '#FFFFFF' },
-  studioRow: { flexDirection: 'row', alignItems: 'stretch', gap: 10, width: '100%' },
-  studioCol: { flexDirection: 'column' },
-  fullWidth: { width: '100%' },
-  leftTemplatesCard: {
-    width: 158,
-    backgroundColor: '#FEFCE8',
-    borderRadius: radii.lg,
-    borderWidth: 2,
-    borderColor: '#FDE047',
-    padding: 8,
-    gap: 6,
-  },
-  panelTitle: { fontSize: 13, fontWeight: '900', color: '#14532D', textAlign: 'center' },
-  catListCol: { gap: 4 },
-  catListRow: { flexDirection: 'row', gap: 6 },
-  catBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  catBtnActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
-  catIcon: { fontSize: 14 },
-  catTxt: { fontSize: 12, fontWeight: '800', color: '#1E293B', flexShrink: 1 },
-  catTxtActive: { color: '#FFFFFF' },
-  paletteCard: {
-    width: 126,
-    backgroundColor: '#FFFBEB',
-    borderRadius: radii.lg,
-    borderWidth: 2,
-    borderColor: '#FDE68A',
-    padding: 8,
-    alignItems: 'center',
-    gap: 8,
-  },
-  swatchesGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  swatchCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOpacity: 0.14,
-    shadowRadius: 2,
-  },
-  swatchSelected: {
-    borderColor: '#0F172A',
-    borderWidth: 3,
-    transform: [{ scale: 1.08 }],
-  },
-  customPickerWrap: { marginTop: 2 },
-  brushLbl: { fontSize: 12, fontWeight: '900', color: '#6D28D9' },
-  brushDotsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
-  sizeDotBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sizeDotBtnActive: { borderColor: '#EC4899', borderWidth: 2, backgroundColor: '#FDF2F8' },
-  webCanvasContainer: {
-    width: '100%',
-    position: 'relative',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  lessonTraceGhost: {
-    position: 'absolute',
-    inset: 0,
-    width: '100%',
-    height: '100%',
-    opacity: 0.24,
-    pointerEvents: 'none' as any,
-  },
-  nativeFallbackTxt: { padding: 24, fontSize: 14, fontWeight: '700', color: '#64748B' },
-  rightToolsCard: {
-    width: 158,
-    backgroundColor: '#FEFCE8',
-    borderRadius: radii.lg,
-    borderWidth: 2,
-    borderColor: '#FDE047',
-    padding: 8,
-    gap: 8,
-    justifyContent: 'space-between',
-  },
-  toolsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between' },
-  toolBtn: {
-    width: '47.5%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    paddingVertical: 8,
-    alignItems: 'center',
-    gap: 2,
-  },
-  toolBtnActive: { backgroundColor: '#DCFCE7', borderColor: '#16A34A', borderWidth: 2 },
-  toolIcon: { fontSize: 18 },
-  toolTxt: { fontSize: 11, fontWeight: '800', color: '#1E293B', textAlign: 'center' },
-  toolTxtActive: { color: '#14532D' },
-  undoRedoRow: { flexDirection: 'row', gap: 6 },
-  miniActionBtn: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
-  miniActionTxt: { fontSize: 11.5, fontWeight: '800', color: '#1E293B' },
-  clearBtn: {
-    backgroundColor: '#FFF1F2',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#FECDD3',
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  clearBtnTxt: { fontSize: 12.5, fontWeight: '900', color: '#BE123C' },
-  saveDrawingBtn: {
-    flex: 1,
-    backgroundColor: '#15803D',
-    borderRadius: 999,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveDrawingTxt: { fontSize: 13.5, fontWeight: '900', color: '#FFFFFF' },
-  bottomGalleryStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    borderColor: '#86EFAC',
+    padding: 12,
     gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.94)',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#FDE68A',
-    padding: 8,
   },
-  galleryToggleBtn: {
-    flex: 1,
-    backgroundColor: '#EDE9FE',
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#C4B5FD',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  galleryToggleTxt: { fontSize: 13, fontWeight: '900', color: '#4C1D95' },
-  thumbBox: {
-    width: 84,
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  subtitlePill: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    alignSelf: 'flex-start',
+  },
+  subtitleTxt: { fontSize: 13, fontWeight: '800', color: '#14532D' },
+  actionStrip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  backChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  backChipTxt: { fontSize: 12, fontWeight: '800', color: '#14532D' },
+  progressCounterPill: {
+    backgroundColor: '#FEF9C3',
+    borderWidth: 1.5,
+    borderColor: '#FDE047',
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  progressCounterTxt: { fontSize: 12, fontWeight: '900', color: '#854D0E' },
+  galleryChip: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#F9A8D4',
+    borderRadius: radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginLeft: 'auto',
+  },
+  galleryChipTxt: { fontSize: 12, fontWeight: '800', color: '#9D174D' },
+  loadingBox: { padding: 36, alignItems: 'center' },
+  roundList: { gap: 10 },
+  roundCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#E2E8F0',
+    padding: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+  },
+  roundCardCompleted: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#4ADE80',
+  },
+  roundCardCurrent: {
+    backgroundColor: '#FFF1F2',
+    borderColor: '#F472B6',
+  },
+  roundCardLocked: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+    opacity: 0.85,
+  },
+  roundThumbBox: {
+    width: 68,
+    height: 54,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
     padding: 4,
     alignItems: 'center',
-    gap: 2,
+    justifyContent: 'center',
   },
-  thumbBoxActive: { borderColor: '#16A34A', borderWidth: 2.5, backgroundColor: '#ECFDF5' },
-  thumbImg: { width: 70, height: 48 },
-  thumbLbl: { fontSize: 10.5, fontWeight: '800', color: '#1E293B' },
-  confirmOverlayCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.lg,
-    borderWidth: 2,
+  roundThumbImg: { width: '100%', height: '100%' },
+  roundNumTxt: { fontSize: 14, fontWeight: '900', color: '#1E293B' },
+  roundTitleTxt: { fontSize: 13, fontWeight: '700', color: '#475569' },
+  roundBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+  badgeCompleted: {
+    backgroundColor: '#22C55E',
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  badgeCompletedTxt: { fontSize: 11, fontWeight: '900', color: '#FFFFFF' },
+  badgePlayNow: {
+    backgroundColor: '#86EFAC',
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  badgePlayNowTxt: { fontSize: 11, fontWeight: '900', color: '#14532D' },
+  badgeLocked: {
+    backgroundColor: '#E2E8F0',
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  badgeLockedTxt: { fontSize: 11, fontWeight: '800', color: '#475569' },
+  scoreBadge: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: radii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+  },
+  scoreBadgeTxt: { fontSize: 11, fontWeight: '900', color: '#92400E' },
+  lockGlyph: { fontSize: 20, marginRight: 6 },
+  playGlyph: { fontSize: 18, marginRight: 6, color: '#16A34A', fontWeight: '900' },
+
+  // Activity view
+  activityRoot: { gap: 8, paddingBottom: 14 },
+  activityTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F0FDF4',
+    borderRadius: 18,
+    borderWidth: 1.5,
     borderColor: '#86EFAC',
-    padding: 14,
+    padding: 6,
+  },
+  roundBackBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#1D4ED8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roundBackTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 16 },
+  roundTitleBanner: {
+    flex: 1,
+    backgroundColor: '#7C3AED',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  roundBannerTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
+  roundCounterChip: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  roundCounterTxt: { fontSize: 12, fontWeight: '900', color: '#1E293B' },
+  guideRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  refThumbCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: '#93C5FD',
+    padding: 4,
+    alignItems: 'center',
+    width: 82,
+  },
+  refThumbImg: { width: 70, height: 48 },
+  refCaptionTxt: { fontSize: 10, fontWeight: '800', color: '#1E40AF' },
+  guideHintTxt: { fontSize: 12, fontWeight: '800', color: '#14532D' },
+  peekDinoImg: { width: 74, height: 64 },
+
+  feedbackBox: {
+    borderRadius: 12,
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  feedbackWarn: { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' },
+  feedbackOk: { backgroundColor: '#DCFCE7', borderColor: '#22C55E' },
+  feedbackTxt: { fontSize: 12, fontWeight: '800', color: '#1E293B' },
+
+  canvasCard: {
+    position: 'relative',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 6,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+  },
+  celebrationOverlay: {
+    position: 'absolute',
+    inset: 8,
+    backgroundColor: 'rgba(240, 253, 244, 0.95)',
+    borderRadius: 16,
+    borderWidth: 2.5,
+    borderColor: '#22C55E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    gap: 6,
+  },
+  celebTitle: { fontSize: 22, fontWeight: '900', color: '#15803D' },
+  celebScore: { fontSize: 17, fontWeight: '900', color: '#B45309' },
+  celebReward: { fontSize: 15, fontWeight: '900', color: '#7C3AED' },
+  celebRepeatNote: { fontSize: 12, fontWeight: '700', color: '#475569', textAlign: 'center' },
+  celebNextBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: radii.pill,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  celebNextTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 14 },
+
+  dockCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#CBD5E1',
+    padding: 10,
     gap: 10,
   },
-  confirmTitle: { fontSize: 15, fontWeight: '900', color: '#0F172A' },
-  titleInput: {
+  paletteRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  swatchBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.16,
+    shadowRadius: 3,
+  },
+  swatchSelected: {
+    borderColor: '#0F172A',
+    transform: [{ scale: 1.16 }],
+  },
+  toolsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  toolBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  confirmRow: { flexDirection: 'row', gap: 8, justifyContent: 'flex-end' },
-  cancelBtn: {
+  toolBtnActive: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#16A34A',
+  },
+  toolDisabled: { opacity: 0.4 },
+  toolIcon: { fontSize: 16 },
+  toolLbl: { fontSize: 12, fontWeight: '800', color: '#334155' },
+  toolLblActive: { color: '#14532D' },
+  sizeGroup: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  sizeChip: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#F1F5F9',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  cancelTxt: { fontSize: 13, fontWeight: '800', color: '#334155' },
-  dangerBtn: {
-    backgroundColor: '#E11D48',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
-  dangerTxt: { fontSize: 13, fontWeight: '900', color: '#FFFFFF' },
-  okGreenBtn: {
+  sizeChipActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
+  doneBtn: {
     backgroundColor: '#16A34A',
-    borderRadius: 999,
+    borderRadius: radii.pill,
     paddingHorizontal: 16,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    marginLeft: 4,
   },
-  okGreenTxt: { fontSize: 13, fontWeight: '900', color: '#FFFFFF' },
-  galleryPanel: {
+  doneBtnTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
+
+  confirmResetBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+    borderRadius: 12,
+    padding: 8,
+  },
+  confirmResetTxt: { fontSize: 12, fontWeight: '800', color: '#991B1B' },
+  confirmYesBtn: {
+    backgroundColor: '#EF4444',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  confirmYesTxt: { color: '#FFFFFF', fontWeight: '800', fontSize: 12 },
+  confirmNoBtn: {
     backgroundColor: '#FFFFFF',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#DDD6FE',
-    padding: 14,
-    gap: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
-  galleryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  galleryHeadTitle: { fontSize: 16, fontWeight: '900', color: '#4C1D95' },
-  closeTxt: { fontSize: 13, fontWeight: '900', color: '#64748B' },
-  emptyGalleryTxt: { fontSize: 13.5, fontWeight: '700', color: '#64748B' },
+  confirmNoTxt: { color: '#334155', fontWeight: '800', fontSize: 12 },
+
+  // Gallery Modal
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    padding: 16,
+    gap: 12,
+    maxWidth: 680,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: { fontSize: 17, fontWeight: '900', color: '#14532D' },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseTxt: { fontSize: 15, fontWeight: '900', color: '#334155' },
+  emptyGalleryTxt: { fontSize: 13, fontWeight: '700', color: '#64748B', paddingVertical: 20, textAlign: 'center' },
   galleryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   galleryCard: {
-    width: 152,
+    width: 150,
     backgroundColor: '#F8FAFC',
     borderRadius: 14,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
     padding: 8,
     gap: 6,
-  },
-  galleryImg: { width: '100%', height: 92, backgroundColor: '#FFFFFF', borderRadius: 10 },
-  galleryArtTitle: { fontSize: 12.5, fontWeight: '800', color: '#0F172A' },
-  galleryCardBtns: { flexDirection: 'row', gap: 6 },
-  reopenBtn: {
-    flex: 1,
-    backgroundColor: '#16A34A',
-    borderRadius: 999,
-    paddingVertical: 5,
     alignItems: 'center',
   },
-  reopenTxt: { fontSize: 11.5, fontWeight: '900', color: '#FFFFFF' },
-  delBtn: {
-    backgroundColor: '#FFE4E6',
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+  galleryImg: { width: 130, height: 90, backgroundColor: '#FFFFFF', borderRadius: 10 },
+  galleryCardTitle: { fontSize: 12, fontWeight: '800', color: '#1E293B' },
+  deleteArtBtn: {
+    backgroundColor: '#FEE2E2',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  delTxt: { fontSize: 12 },
-  delConfirmBtn: {
-    backgroundColor: '#E11D48',
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-  delConfirmTxt: { fontSize: 11, fontWeight: '900', color: '#FFFFFF' },
+  deleteArtTxt: { fontSize: 11, fontWeight: '800', color: '#B91C1C' },
 });

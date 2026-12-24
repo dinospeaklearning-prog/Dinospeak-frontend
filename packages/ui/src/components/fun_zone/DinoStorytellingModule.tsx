@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,7 +13,7 @@ import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { getStorySceneUri } from './FunZoneArtAssets';
-import { FunZoneMascot } from './FunZoneShared';
+import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
 
 export interface DinoStorytellingModuleProps {
@@ -35,6 +34,7 @@ interface StorySummary {
   video_url?: string | null;
   youtube_video_id?: string | null;
   duration_seconds: number;
+  subtitles_vtt?: string | null;
   moral_en: string;
   moral_ta: string;
   language_mode: string;
@@ -81,6 +81,46 @@ function fmtTime(sec: number): string {
   return `${m}:${rem < 10 ? '0' : ''}${rem}`;
 }
 
+interface VttCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+function parseVttTimestamp(ts: string): number {
+  const parts = ts.trim().replace(',', '.').split(':');
+  if (parts.length === 3) {
+    return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+  }
+  if (parts.length === 2) {
+    return Number(parts[0]) * 60 + Number(parts[1]);
+  }
+  return Number(parts[0]) || 0;
+}
+
+function parseVttCues(vtt?: string | null): VttCue[] {
+  if (!vtt) return [];
+  const lines = vtt.replace(/\r/g, '').split('\n');
+  const cues: VttCue[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line.includes('-->')) continue;
+    const [startRaw, endRaw] = line.split('-->');
+    const start = parseVttTimestamp(startRaw);
+    const end = parseVttTimestamp((endRaw || '').trim().split(' ')[0]);
+    const textLines: string[] = [];
+    i++;
+    while (i < lines.length && lines[i].trim() !== '') {
+      textLines.push(lines[i].trim());
+      i++;
+    }
+    if (textLines.length > 0 && !Number.isNaN(start) && !Number.isNaN(end)) {
+      cues.push({ start, end, text: textLines.join(' ') });
+    }
+  }
+  return cues;
+}
+
 export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytellingModuleProps) {
   const { width } = useResponsive();
   const { isTamil, t } = useLanguage();
@@ -102,6 +142,16 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   const [videoEnded, setVideoEnded] = useState(false);
   const [videoRewardMsg, setVideoRewardMsg] = useState<string | null>(null);
   const [playerReplayKey, setPlayerReplayKey] = useState(0);
+  const [captionsOn, setCaptionsOn] = useState(true);
+  const [curVideoSec, setCurVideoSec] = useState(0);
+  const [durVideoSec, setDurVideoSec] = useState(0);
+  const [watchWarning, setWatchWarning] = useState<string | null>(null);
+
+  const watchedSecondsRef = useRef(0);
+  const isPlayingRef = useRef(false);
+  const lastTickMsRef = useRef(0);
+  const quizAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 5-Question Comprehension Quiz state
   const [quizOpen, setQuizOpen] = useState(false);
@@ -157,9 +207,31 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     return () => clearTimeout(timer);
   }, [category, searchQuery, loadStories]);
 
+  const clearAllTimers = useCallback(() => {
+    if (quizAdvanceTimerRef.current) {
+      clearTimeout(quizAdvanceTimerRef.current);
+      quizAdvanceTimerRef.current = null;
+    }
+    if (autoReturnTimerRef.current) {
+      clearTimeout(autoReturnTimerRef.current);
+      autoReturnTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearAllTimers();
+  }, [clearAllTimers]);
+
   const openStory = useCallback(
     async (summary: StorySummary) => {
       if (!sessionToken) return;
+      clearAllTimers();
+      watchedSecondsRef.current = 0;
+      isPlayingRef.current = false;
+      lastTickMsRef.current = 0;
+      setCurVideoSec(0);
+      setDurVideoSec(summary.duration_seconds || 0);
+      setWatchWarning(null);
       setSelectedStory(summary);
       setQuizQuestions([]);
       setQuizOpen(false);
@@ -189,12 +261,28 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         setLoadingDetail(false);
       }
     },
-    [apiUrl, sessionToken, handleUnauthorized]
+    [apiUrl, sessionToken, handleUnauthorized, clearAllTimers]
   );
 
   const handleVideoEnded = useCallback(async () => {
-    setVideoEnded(true);
     if (!selectedStory || !sessionToken) return;
+    if (isPlayingRef.current && lastTickMsRef.current > 0) {
+      watchedSecondsRef.current += Math.min(2, (Date.now() - lastTickMsRef.current) / 1000);
+      isPlayingRef.current = false;
+    }
+    const effectiveDur = durVideoSec || selectedStory.duration_seconds || 30;
+    const minRequired = Math.min(20, Math.max(4, Math.floor(effectiveDur * 0.45)));
+    if (!selectedStory.read_completed && watchedSecondsRef.current < minRequired) {
+      setWatchWarning(
+        t(
+          'Watch the full story video first instead of skipping to the end so we know you heard it!',
+          'கதையை முன்னோக்கித் தள்ளாமல் முழுமையாகப் பார்த்த பின்னரே வினாடி வினா திறக்கும்!'
+        )
+      );
+      return;
+    }
+    setWatchWarning(null);
+    setVideoEnded(true);
     try {
       const res = await fetch(`${apiUrl}/student/fun-zone/stories/${selectedStory.id}/progress`, {
         method: 'POST',
@@ -221,15 +309,16 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     } catch {
       // keep videoEnded = true so Start Quiz stays unlocked
     }
-  }, [apiUrl, selectedStory, sessionToken, handleUnauthorized, refreshProfile, onCoinsChanged]);
+  }, [apiUrl, selectedStory, durVideoSec, sessionToken, handleUnauthorized, refreshProfile, onCoinsChanged, t]);
 
   const startQuiz = useCallback(() => {
+    clearAllTimers();
     setQuizOpen(true);
     setQIdx(0);
     setSelectedAns(new Array(quizQuestions.length).fill(-1));
     setCheckedQuestions({});
     setQuizResult(null);
-  }, [quizQuestions.length]);
+  }, [quizQuestions.length, clearAllTimers]);
 
   const submitQuiz = useCallback(async () => {
     if (!selectedStory || !sessionToken) return;
@@ -270,11 +359,17 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         }
         void refreshProfile(apiUrl);
         onCoinsChanged?.();
+        clearAllTimers();
+        autoReturnTimerRef.current = setTimeout(() => {
+          setSelectedStory(null);
+          setQuizOpen(false);
+          setQuizResult(null);
+        }, 2800);
       }
     } finally {
       setSubmittingQuiz(false);
     }
-  }, [apiUrl, selectedStory, sessionToken, selectedAns, handleUnauthorized, refreshProfile, onCoinsChanged]);
+  }, [apiUrl, selectedStory, sessionToken, selectedAns, handleUnauthorized, refreshProfile, onCoinsChanged, clearAllTimers]);
 
   const displayTitle = (s: StorySummary) =>
     activeLang === 'ta' ? s.title_ta || s.title_en : s.title_en;
@@ -327,6 +422,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
+                  clearAllTimers();
                   setQuizOpen(false);
                   setQuizResult(null);
                   setPlayerReplayKey((k) => k + 1);
@@ -338,6 +434,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
+                  clearAllTimers();
                   setSelectedStory(null);
                   setQuizOpen(false);
                   setQuizResult(null);
@@ -471,12 +568,18 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
               <Pressable
                 accessibilityRole="button"
                 disabled={chosen < 0}
-                onPress={() =>
+                onPress={() => {
                   setCheckedQuestions((prev) => ({
                     ...prev,
                     [qIdx]: true,
-                  }))
-                }
+                  }));
+                  clearAllTimers();
+                  quizAdvanceTimerRef.current = setTimeout(() => {
+                    if (qIdx < totalQ - 1) {
+                      setQIdx((i) => Math.min(totalQ - 1, i + 1));
+                    }
+                  }, 1500);
+                }}
                 style={[styles.quizNextBtn, chosen < 0 && { opacity: 0.45 }]}
               >
                 <Text style={styles.quizNextTxt}>{t('Submit Answer', 'பதில் சமர்ப்பி')}</Text>
@@ -484,7 +587,10 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
             ) : qIdx < totalQ - 1 ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setQIdx((i) => Math.min(totalQ - 1, i + 1))}
+                onPress={() => {
+                  clearAllTimers();
+                  setQIdx((i) => Math.min(totalQ - 1, i + 1));
+                }}
                 style={styles.quizNextBtn}
               >
                 <Text style={styles.quizNextTxt}>{t('Next Question', 'அடுத்த கேள்வி')} ›</Text>
@@ -510,6 +616,8 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   // ── DEDICATED STORY VIDEO PLAYBACK VIEW ───────────────────────────────────
   if (selectedStory) {
     const ytId = selectedStory.youtube_video_id || extractYoutubeIdClient(selectedStory.video_url);
+    const vttCues = parseVttCues(selectedStory.subtitles_vtt);
+    const activeCue = vttCues.find((c) => curVideoSec >= c.start && curVideoSec <= c.end);
 
     return (
       <View style={styles.root}>
@@ -517,6 +625,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
           <Pressable
             accessibilityRole="button"
             onPress={() => {
+              clearAllTimers();
               setSelectedStory(null);
               setQuizOpen(false);
               setVideoEnded(false);
@@ -544,20 +653,64 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         {loadingDetail ? <ActivityIndicator size="small" color="#16A34A" /> : null}
 
         {ytId ? (
-          <YouTubeEmbedPlayer
-            key={`story-yt-${selectedStory.id}-${ytId}-${playerReplayKey}`}
-            videoId={ytId}
-            title={displayTitle(selectedStory)}
-            thumbnailUrl={getThumbUrl(selectedStory)}
-            autoplay
-            onEnded={() => void handleVideoEnded()}
-            unavailableText={t(
-              'This story video is unavailable or embedding was disabled. You can watch on YouTube or try another story.',
-              'இந்தக் கதை வீடியோ தற்போது உட்பொதிக்க முடியவில்லை. YouTube-இல் பார்க்கலாம் அல்லது வேறு கதையைத் தேர்ந்தெடுக்கலாம்.'
-            )}
-            openExternalLabel={t('Watch on YouTube', 'YouTube-இல் பார்க்க')}
-            replayLabel={t('Replay', 'மீண்டும்')}
-          />
+          <View style={{ gap: 8 }}>
+            <YouTubeEmbedPlayer
+              key={`story-yt-${selectedStory.id}-${ytId}-${playerReplayKey}`}
+              videoId={ytId}
+              title={displayTitle(selectedStory)}
+              thumbnailUrl={getThumbUrl(selectedStory)}
+              autoplay
+              showFullscreenButton={false}
+              onStateChange={(st) => {
+                const now = Date.now();
+                if (st === 'playing') {
+                  isPlayingRef.current = true;
+                  lastTickMsRef.current = now;
+                } else {
+                  if (isPlayingRef.current && lastTickMsRef.current > 0) {
+                    watchedSecondsRef.current += Math.min(2, (now - lastTickMsRef.current) / 1000);
+                  }
+                  isPlayingRef.current = false;
+                }
+              }}
+              onTimeUpdate={(cur, dur) => {
+                const now = Date.now();
+                if (isPlayingRef.current && lastTickMsRef.current > 0) {
+                  watchedSecondsRef.current += Math.min(1.5, (now - lastTickMsRef.current) / 1000);
+                  lastTickMsRef.current = now;
+                }
+                setCurVideoSec(cur);
+                if (dur > 0) setDurVideoSec(dur);
+              }}
+              onEnded={() => void handleVideoEnded()}
+              unavailableText={t(
+                'This story video is unavailable or embedding was disabled. You can watch on YouTube or try another story.',
+                'இந்தக் கதை வீடியோ தற்போது உட்பொதிக்க முடியவில்லை. YouTube-இல் பார்க்கலாம் அல்லது வேறு கதையைத் தேர்ந்தெடுக்கலாம்.'
+              )}
+              openExternalLabel={t('Watch on YouTube', 'YouTube-இல் பார்க்க')}
+              replayLabel={t('Replay', 'மீண்டும்')}
+            />
+            <View style={styles.captionBarRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setCaptionsOn((v) => !v)}
+                style={[styles.ccToggleBtn, captionsOn && styles.ccToggleBtnActive]}
+              >
+                <Text style={[styles.ccToggleTxt, captionsOn && styles.ccToggleTxtActive]}>
+                  CC {captionsOn ? t('On', 'இயக்கம்') : t('Off', 'நிறுத்தம்')}
+                </Text>
+              </Pressable>
+              {captionsOn ? (
+                <View style={styles.subtitleStrip}>
+                  <Text style={styles.subtitleStripTxt} numberOfLines={2}>
+                    {activeCue?.text ||
+                      selectedStory.description ||
+                      displayMoral(selectedStory)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
         ) : (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>
@@ -565,6 +718,12 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
             </Text>
           </View>
         )}
+
+        {watchWarning ? (
+          <View style={styles.watchWarnBanner}>
+            <Text style={styles.watchWarnTxt}>⏱ {watchWarning}</Text>
+          </View>
+        ) : null}
 
         {videoEnded ? (
           <View style={styles.storyCompletedCard}>
@@ -625,9 +784,9 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   return (
     <View style={styles.root}>
       <View style={styles.heroHeader}>
-        <FunZoneMascot activity="reading" size={62} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={styles.heroTitle}>📖 {t('Storytelling', 'கதை நேரம்')}</Text>
+        <FunZoneMascot activity="reading" size={68} />
+        <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
+          <WoodenTitleBoard compact title={t('Storytelling', 'கதை நேரம்')} />
           <Text style={styles.heroSub}>
             {t('Watch • Listen • Learn • Think', 'பார் • கேள் • கற்று சிந்தி')}
           </Text>
@@ -655,11 +814,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         ) : null}
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.catRow}
-      >
+      <View style={styles.catWrapRow}>
         {STORY_CATEGORIES.map((c) => {
           const active = category === c.key;
           return (
@@ -675,7 +830,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       {loadingList ? (
         <View style={styles.loaderBox}>
@@ -779,6 +934,36 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 13.5, fontWeight: '700', color: '#0F172A', paddingVertical: 3 },
   clearSearchTxt: { fontSize: 14, fontWeight: '900', color: '#64748B', paddingHorizontal: 4 },
   catRow: { gap: 8, paddingVertical: 2 },
+  catWrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
+  captionBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  ccToggleBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  ccToggleBtnActive: { backgroundColor: '#1E293B', borderColor: '#0F172A' },
+  ccToggleTxt: { fontSize: 12, fontWeight: '900', color: '#334155' },
+  ccToggleTxtActive: { color: '#FFFFFF' },
+  subtitleStrip: {
+    flex: 1,
+    minWidth: 180,
+    backgroundColor: '#0F172A',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  subtitleStripTxt: { fontSize: 12.5, fontWeight: '800', color: '#FEF08A' },
+  watchWarnBanner: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    padding: 10,
+  },
+  watchWarnTxt: { fontSize: 12.5, fontWeight: '800', color: '#92400E', textAlign: 'center' },
   catPill: {
     backgroundColor: '#FFFFFF',
     borderRadius: 999,

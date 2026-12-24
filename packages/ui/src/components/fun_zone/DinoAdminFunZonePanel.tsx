@@ -20,7 +20,7 @@ export interface DinoAdminFunZonePanelProps {
   onUnauthorized: () => void;
 }
 
-type FunAdminTab = 'templates' | 'tracing' | 'stories' | 'rhymes';
+type FunAdminTab = 'templates' | 'tracing' | 'stories' | 'rhymes' | 'progress';
 
 interface AdminQuizQuestionDraft {
   question: string;
@@ -60,6 +60,7 @@ export function DinoAdminFunZonePanel({
   const [tracingItems, setTracingItems] = useState<any[]>([]);
   const [stories, setStories] = useState<any[]>([]);
   const [rhymes, setRhymes] = useState<any[]>([]);
+  const [progressSummary, setProgressSummary] = useState<any[]>([]);
 
   // Quick Add Template Form
   const [tplTitle, setTplTitle] = useState('');
@@ -116,7 +117,9 @@ export function DinoAdminFunZonePanel({
             ? 'tracing'
             : tab === 'stories'
               ? 'stories'
-              : 'rhymes';
+              : tab === 'progress'
+                ? 'progress-summary'
+                : 'rhymes';
       const res = await fetch(`${apiUrl}/admin/fun-zone/${endpoint}`, {
         headers: { Authorization: `Bearer ${authToken}` },
       });
@@ -129,6 +132,7 @@ export function DinoAdminFunZonePanel({
         if (tab === 'templates') setTemplates(data);
         else if (tab === 'tracing') setTracingItems(data);
         else if (tab === 'stories') setStories(data);
+        else if (tab === 'progress') setProgressSummary(Array.isArray(data) ? data : data.students || []);
         else setRhymes(data);
       }
     } finally {
@@ -506,6 +510,7 @@ export function DinoAdminFunZonePanel({
             { id: 'rhymes', lbl: t('🎵 Rhymes (YouTube)', '🎵 பாடல்கள் (YouTube)') },
             { id: 'templates', lbl: t('🎨 Drawing Templates', '🎨 வரைதல் மாதிரிகள்') },
             { id: 'tracing', lbl: t('✏️ Trace with Dino', '✏️ எழுத்துப் பயிற்சி') },
+            { id: 'progress', lbl: t('📊 Student Progress', '📊 மாணவர் முன்னேற்றம்') },
           ] as const
         ).map((tb) => (
           <Pressable
@@ -1149,6 +1154,40 @@ export function DinoAdminFunZonePanel({
               </Pressable>
             </View>
           ))}
+        </ScrollView>
+      ) : null}
+
+      {/* ── STUDENT FUN ZONE PROGRESS SUMMARY ─────────────────────────────── */}
+      {tab === 'progress' ? (
+        <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ gap: 8 }}>
+          <Text style={styles.countSummary}>
+            {t('Students with Fun Zone Activity', 'மகிழ் உலக மாணவர் முன்னேற்றம்')}: {progressSummary.length}
+          </Text>
+          {progressSummary.length === 0 ? (
+            <Text style={styles.itemSub}>
+              {t('No student Fun Zone completions recorded yet.', 'இன்னும் மாணவர் செயல்பாடுகள் இல்லை.')}
+            </Text>
+          ) : (
+            progressSummary.map((st) => (
+              <View key={st.student_id} style={styles.itemRow}>
+                <View style={styles.itemInfo}>
+                  <Text style={styles.itemTitle}>
+                    {st.student_name} • Class {st.class_level}
+                  </Text>
+                  <Text style={styles.itemSub}>
+                    🎨 Drawing Rounds: {st.drawing_completed} (Avg {st.drawing_avg_score}/100) ·
+                    ✏️ Trace: {st.tracing_completed} · 📖 Stories: {st.stories_completed} ·
+                    🎵 Rhymes: {st.rhymes_completed}
+                  </Text>
+                </View>
+                <View style={styles.pubBtn}>
+                  <Text style={styles.pubBtnTxt}>
+                    📝 Quiz Avg {st.story_quiz_avg}%
+                  </Text>
+                </View>
+              </View>
+            ))
+          )}
         </ScrollView>
       ) : null}
     </View>

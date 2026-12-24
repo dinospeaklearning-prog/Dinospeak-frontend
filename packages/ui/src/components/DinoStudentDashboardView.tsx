@@ -2615,6 +2615,7 @@ export function DinoStudentDashboardView({
                   apiUrl={apiUrl}
                   onCoinsChanged={() => void refreshProfile(apiUrl)}
                   onInteractionLockChange={setCanvasScrollLock}
+                  onBackToFunZone={() => setActiveView('fun_zone')}
                 />
               ) : null}
 

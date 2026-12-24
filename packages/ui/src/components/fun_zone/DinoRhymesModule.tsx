@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,7 +13,7 @@ import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { getRhymeStageUri } from './FunZoneArtAssets';
-import { FunZoneMascot } from './FunZoneShared';
+import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
 
 export interface DinoRhymesModuleProps {
@@ -90,9 +89,37 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const [selectedRhymeId, setSelectedRhymeId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [currentSec, setCurrentSec] = useState(0);
+  const [durSec, setDurSec] = useState(0);
   const [rewardMsg, setRewardMsg] = useState<string | null>(null);
+  const [watchNotice, setWatchNotice] = useState<string | null>(null);
   const [favCodes, setFavCodes] = useState<Record<string, boolean>>({});
   const [brokenThumbs, setBrokenThumbs] = useState<Record<number, boolean>>({});
+
+  const watchedSecRef = useRef(0);
+  const isPlayingRef = useRef(false);
+  const lastTickMsRef = useRef(0);
+  const completionSentRef = useRef(false);
+  const autoReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const resetPlaybackTracking = useCallback((initialDur = 0) => {
+    if (autoReturnTimerRef.current) {
+      clearTimeout(autoReturnTimerRef.current);
+      autoReturnTimerRef.current = null;
+    }
+    watchedSecRef.current = 0;
+    isPlayingRef.current = false;
+    lastTickMsRef.current = 0;
+    completionSentRef.current = false;
+    setCurrentSec(0);
+    setDurSec(initialDur);
+    setWatchNotice(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (autoReturnTimerRef.current) clearTimeout(autoReturnTimerRef.current);
+    };
+  }, []);
 
   const loadRhymes = useCallback(async () => {
     if (!sessionToken) return;
@@ -142,8 +169,10 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   );
 
   const handleRhymeCompleted = useCallback(
-    async (rhyme: RhymeItem) => {
-      if (!sessionToken) return;
+    async (rhyme: RhymeItem, triggerAutoReturn = true) => {
+      if (!sessionToken || completionSentRef.current) return;
+      completionSentRef.current = true;
+      setWatchNotice(null);
       try {
         const res = await fetch(`${apiUrl}/student/fun-zone/rhymes/${rhyme.id}/progress`, {
           method: 'POST',
@@ -162,7 +191,10 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         }
         if (res.ok) {
           const data = await res.json();
-          if (data?.message) setRewardMsg(data.message);
+          setRewardMsg(
+            data?.message ||
+              t('Awesome Singing! Rhyme Completed!', 'அருமையாகப் பாடினீர்கள்! பாடல் முடிந்தது!')
+          );
           setRhymes((prev) =>
             prev.map((item) =>
               item.id === rhyme.id
@@ -172,12 +204,22 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
           );
           void refreshProfile(apiUrl);
           onCoinsChanged?.();
+          if (triggerAutoReturn) {
+            if (autoReturnTimerRef.current) clearTimeout(autoReturnTimerRef.current);
+            autoReturnTimerRef.current = setTimeout(() => {
+              setSelectedRhymeId(null);
+              setRewardMsg(null);
+              resetPlaybackTracking(0);
+            }, 2500);
+          }
+        } else {
+          completionSentRef.current = false;
         }
       } catch {
-        // silent network retry handled naturally on next play
+        completionSentRef.current = false;
       }
     },
-    [apiUrl, sessionToken, handleUnauthorized, refreshProfile, onCoinsChanged]
+    [apiUrl, sessionToken, handleUnauthorized, refreshProfile, onCoinsChanged, resetPlaybackTracking, t]
   );
 
   const getThumbUrl = (r: RhymeItem): string => {
@@ -208,7 +250,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             onPress={() => {
               setSelectedRhymeId(null);
               setRewardMsg(null);
-              setCurrentSec(0);
+              resetPlaybackTracking(0);
             }}
             style={styles.backPill}
           >
@@ -240,8 +282,52 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             title={displayTitle(selectedRhyme)}
             thumbnailUrl={getThumbUrl(selectedRhyme)}
             autoplay
-            onTimeUpdate={(sec) => setCurrentSec(sec)}
-            onEnded={() => void handleRhymeCompleted(selectedRhyme)}
+            showFullscreenButton={false}
+            onStateChange={(st) => {
+              const now = Date.now();
+              if (st === 'playing') {
+                isPlayingRef.current = true;
+                lastTickMsRef.current = now;
+              } else {
+                if (isPlayingRef.current && lastTickMsRef.current > 0) {
+                  watchedSecRef.current += Math.min(2, (now - lastTickMsRef.current) / 1000);
+                }
+                isPlayingRef.current = false;
+              }
+            }}
+            onTimeUpdate={(sec, dur) => {
+              const now = Date.now();
+              if (isPlayingRef.current && lastTickMsRef.current > 0) {
+                watchedSecRef.current += Math.min(1.5, (now - lastTickMsRef.current) / 1000);
+                lastTickMsRef.current = now;
+              }
+              setCurrentSec(sec);
+              const totalDur = dur > 0 ? dur : selectedRhyme.duration_seconds || 0;
+              if (dur > 0) setDurSec(dur);
+              if (
+                totalDur > 0 &&
+                !selectedRhyme.listened_completed &&
+                !completionSentRef.current &&
+                watchedSecRef.current >= Math.max(5, totalDur * 0.72) &&
+                sec >= totalDur * 0.72
+              ) {
+                void handleRhymeCompleted(selectedRhyme, true);
+              }
+            }}
+            onEnded={() => {
+              const effectiveDur = durSec || selectedRhyme.duration_seconds || 20;
+              const minNeeded = Math.min(15, Math.max(4, effectiveDur * 0.45));
+              if (selectedRhyme.listened_completed || watchedSecRef.current >= minNeeded) {
+                void handleRhymeCompleted(selectedRhyme, true);
+              } else {
+                setWatchNotice(
+                  t(
+                    'Listen along without skipping to unlock completion!',
+                    'முழுப் பாடலையும் கேட்டு முடித்ததும் நிறைவு மதிப்பெண் கிடைக்கும்!'
+                  )
+                );
+              }
+            }}
             unavailableText={t(
               'This rhyme video is temporarily unavailable or embedding is disabled. You can watch on YouTube or return to Rhymes.',
               'இந்தப் பாடல் வீடியோ தற்போது உட்பொதிக்க முடியவில்லை. YouTube-இல் பார்க்கலாம் அல்லது வேறு பாடலைத் தேர்ந்தெடுக்கலாம்.'
@@ -259,6 +345,12 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             </Text>
           </View>
         )}
+
+        {watchNotice ? (
+          <View style={styles.watchNoticeBanner}>
+            <Text style={styles.watchNoticeTxt}>🎶 {watchNotice}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.actionChipsRow}>
           <Pressable
@@ -281,20 +373,25 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             </Text>
           </Pressable>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void handleRhymeCompleted(selectedRhyme)}
+          <View
             style={[
-              styles.completeActionBtn,
+              styles.completeStatusPill,
               selectedRhyme.listened_completed && styles.completedDoneBtn,
             ]}
           >
-            <Text style={styles.completeActionTxt}>
+            <Text style={styles.completeStatusTxt}>
               {selectedRhyme.listened_completed
-                ? `✅ ${t('Completed (+20 XP Earned)', 'முடிந்தது (+20 XP)')}`
-                : `✓ ${t('Mark Completed', 'முடிந்ததாகக் குறி')}`}
+                ? `✅ ${t('Completed!', 'முடிந்தது!')}`
+                : `🎧 ${t('Listening Progress', 'கேட்கும் நிலை')}: ${Math.min(
+                    100,
+                    Math.round(
+                      (watchedSecRef.current /
+                        Math.max(8, durSec || selectedRhyme.duration_seconds || 20)) *
+                        100
+                    )
+                  )}%`}
             </Text>
-          </Pressable>
+          </View>
         </View>
 
         {hasLyrics ? (
@@ -326,6 +423,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
               onPress={() => {
                 setSelectedRhymeId(prevRhyme.id);
                 setRewardMsg(null);
+                resetPlaybackTracking(prevRhyme.duration_seconds || 0);
               }}
               style={styles.prevNextBtn}
             >
@@ -342,6 +440,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
               onPress={() => {
                 setSelectedRhymeId(nextRhyme.id);
                 setRewardMsg(null);
+                resetPlaybackTracking(nextRhyme.duration_seconds || 0);
               }}
               style={styles.prevNextBtn}
             >
@@ -362,9 +461,9 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
     <View style={styles.root}>
       {/* Compact Header Strip matching Reference */}
       <View style={styles.heroHeader}>
-        <FunZoneMascot activity="music" size={62} />
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text style={styles.heroTitle}>⭐ {t('Rhymes', 'பாடல்கள்')}</Text>
+        <FunZoneMascot activity="music" size={68} />
+        <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
+          <WoodenTitleBoard compact title={t('Rhymes', 'பாடல்கள்')} />
           <Text style={styles.heroSub}>
             {t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
           </Text>
@@ -394,11 +493,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
       </View>
 
       {/* Category Filter Pills */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.catRow}
-      >
+      <View style={styles.catWrapRow}>
         {RHYME_CATEGORIES.map((c) => {
           const active = category === c.key;
           return (
@@ -414,7 +509,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
             </Pressable>
           );
         })}
-      </ScrollView>
+      </View>
 
       {loading ? (
         <View style={styles.loaderBox}>
@@ -441,7 +536,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
                 accessibilityRole="button"
                 onPress={() => {
                   setRewardMsg(null);
-                  setCurrentSec(0);
+                  resetPlaybackTracking(item.duration_seconds || 0);
                   setSelectedRhymeId(item.id);
                 }}
                 style={[
@@ -731,16 +826,25 @@ const styles = StyleSheet.create({
     borderColor: '#FB7185',
   },
   secondaryActionTxt: { fontSize: 13, fontWeight: '800', color: '#1E293B' },
-  completeActionBtn: {
-    backgroundColor: '#16A34A',
+  completeStatusPill: {
+    backgroundColor: '#E2E8F0',
     borderRadius: 999,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
   completedDoneBtn: {
-    backgroundColor: '#059669',
+    backgroundColor: '#16A34A',
   },
-  completeActionTxt: { fontSize: 13, fontWeight: '900', color: '#FFFFFF' },
+  completeStatusTxt: { fontSize: 13, fontWeight: '900', color: '#0F172A' },
+  watchNoticeBanner: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    padding: 10,
+  },
+  watchNoticeTxt: { fontSize: 12.5, fontWeight: '800', color: '#92400E', textAlign: 'center' },
+  catWrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
   lyricsCard: {
     backgroundColor: '#FEF9C3',
     borderRadius: 16,
