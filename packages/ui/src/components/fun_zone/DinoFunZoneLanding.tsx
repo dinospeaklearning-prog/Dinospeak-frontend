@@ -1,7 +1,6 @@
 /// <reference path="../../assets.d.ts" />
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   ImageSourcePropType,
   Pressable,
@@ -45,21 +44,31 @@ interface OverviewStats {
   rank?: number | null;
 }
 
+// Instant in-memory cache per student & language so re-opening Fun Zone avoids blank loaders
+const overviewCache = new Map<string, OverviewStats>();
+
 export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLandingProps) {
   const { width } = useResponsive();
   const { isTamil, t } = useLanguage();
-  const { sessionToken, handleUnauthorized } = useStudentAuth();
-  const [stats, setStats] = useState<OverviewStats | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { sessionToken, student, handleUnauthorized } = useStudentAuth();
 
   const isWide = width >= 720;
-  const isNarrow = width < 330;
   const isTightPhone = width < 380;
-  const activeLang = isTamil ? 'ta' : 'en';
+  const activeLang: 'en' | 'ta' = isTamil ? 'ta' : 'en';
+  const cacheKey = `${student?.id ?? 0}:${activeLang}`;
+
+  const [stats, setStats] = useState<OverviewStats | null>(() => overviewCache.get(cacheKey) ?? null);
+  const [loading, setLoading] = useState<boolean>(() => !overviewCache.has(cacheKey));
 
   const loadOverview = useCallback(async () => {
     if (!sessionToken) return;
-    setLoading(true);
+    const cached = overviewCache.get(cacheKey);
+    if (cached) {
+      setStats(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const res = await fetch(`${apiUrl}/student/fun-zone/overview?language=${activeLang}`, {
         headers: { Authorization: `Bearer ${sessionToken}` },
@@ -70,16 +79,29 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
       }
       if (res.ok) {
         const body = (await res.json()) as OverviewStats;
+        overviewCache.set(cacheKey, body);
         setStats(body);
       }
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, activeLang, sessionToken, handleUnauthorized]);
+  }, [apiUrl, activeLang, cacheKey, sessionToken, handleUnauthorized]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  // Immediately reuse authenticated student summary from StudentAuthContext (no temporary 0 flash)
+  const displayCoins = stats?.coins_balance ?? student?.coinsBalance ?? null;
+  const displayXp = stats?.total_xp ?? student?.totalXp ?? null;
+  const displayLevel = stats?.level ?? student?.level ?? null;
+
+  const formatProg = (done: number | undefined, total: number | undefined, unitEn: string, unitTa: string) => {
+    if (typeof done === 'number' && typeof total === 'number') {
+      return t(`${done} / ${total} ${unitEn}`, `${done} / ${total} ${unitTa}`);
+    }
+    return loading ? t('Syncing progress...', 'விவரம் ஏற்றப்படுகிறது...') : t('Ready to play', 'தயார்');
+  };
 
   const cards: {
     key: FunZoneActivityKey;
@@ -102,10 +124,10 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
   }[] = [
     {
       key: 'drawing',
-      title: 'Drawing &\nColouring',
-      taTitle: 'வரைதல் &\nவண்ணம்',
+      title: 'Drawing & Colouring',
+      taTitle: 'வரைதல் & வண்ணம்',
       desc: 'Draw, colour and create your own artwork!',
-      taDesc: 'படம் வரைந்து வண்ணம் தீட்டுங்கள்!',
+      taDesc: 'படம் வரைந்து வண்ணம் தீட்டி மகிழுங்கள்!',
       cta: 'Start Drawing',
       taCta: 'தொடங்குக',
       bg: '#FFEBF3',
@@ -117,19 +139,19 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
       btnColor: '#EC4899',
       illus: cardDrawingImg,
       progIcon: '🎨',
-      progressTxt: stats
-        ? t(
-            `${stats.drawing_completed_count} / ${stats.drawing_templates_count} Completed`,
-            `${stats.drawing_completed_count} / ${stats.drawing_templates_count} முடிந்தது`
-          )
-        : t('0 / 30 Completed', '0 / 30 முடிந்தது'),
+      progressTxt: formatProg(
+        stats?.drawing_completed_count,
+        stats?.drawing_templates_count,
+        'Completed',
+        'முடிந்தது'
+      ),
     },
     {
       key: 'tracing',
-      title: 'Trace with\nDino',
-      taTitle: 'எழுத்துப்\nபயிற்சி',
+      title: 'Trace with Dino',
+      taTitle: 'டைனோவுடன் எழுது',
       desc: 'Learn letters, numbers and shapes!',
-      taDesc: 'எழுத்து, எண் & வடிவப் பயிற்சி!',
+      taDesc: 'எழுத்துகள், எண்கள் மற்றும் வடிவங்களை எழுதிப் பழகுங்கள்!',
       cta: 'Start Tracing',
       taCta: 'பயிற்சி செய்',
       bg: '#E8F4FF',
@@ -141,19 +163,19 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
       btnColor: '#16A34A',
       illus: cardTracingImg,
       progIcon: '✏️',
-      progressTxt: stats
-        ? t(
-            `${stats.tracing_completed_count} / ${stats.tracing_total_count} Completed`,
-            `${stats.tracing_completed_count} / ${stats.tracing_total_count} முடிந்தது`
-          )
-        : t('0 / 195 Completed', '0 / 195 முடிந்தது'),
+      progressTxt: formatProg(
+        stats?.tracing_completed_count,
+        stats?.tracing_total_count,
+        'Completed',
+        'முடிந்தது'
+      ),
     },
     {
       key: 'storytelling',
       title: 'Storytelling',
       taTitle: 'கதை நேரம்',
       desc: 'Read and listen to wonderful stories!',
-      taDesc: 'அழகான கதைகள் படித்து மகிழ்க!',
+      taDesc: 'அழகான கதைகளைப் படித்து கேட்டு மகிழுங்கள்!',
       cta: 'Read Stories',
       taCta: 'கதை படி',
       bg: '#FFF8DA',
@@ -165,19 +187,19 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
       btnColor: '#EA580C',
       illus: cardStoryImg,
       progIcon: '📖',
-      progressTxt: stats
-        ? t(
-            `${stats.stories_completed_count} / ${stats.stories_total_count} Stories Read`,
-            `${stats.stories_completed_count} / ${stats.stories_total_count} கதைகள்`
-          )
-        : t('0 / 10 Stories Read', '0 / 10 கதைகள்'),
+      progressTxt: formatProg(
+        stats?.stories_completed_count,
+        stats?.stories_total_count,
+        'Stories Read',
+        'கதைகள்'
+      ),
     },
     {
       key: 'rhymes',
       title: 'Rhymes',
       taTitle: 'பாடல்கள்',
       desc: 'Sing along and learn with music!',
-      taDesc: 'இசையுடன் சேர்ந்து பாடுங்கள்!',
+      taDesc: 'இசையுடன் சேர்ந்து பாடி கற்றுக்கொள்ளுங்கள்!',
       cta: 'Play Rhymes',
       taCta: 'பாடல் கேள்',
       bg: '#F3EBFF',
@@ -189,12 +211,12 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
       btnColor: '#7C3AED',
       illus: cardRhymesImg,
       progIcon: '🎵',
-      progressTxt: stats
-        ? t(
-            `${stats.rhymes_completed_count} / ${stats.rhymes_total_count} Rhymes Played`,
-            `${stats.rhymes_completed_count} / ${stats.rhymes_total_count} பாடல்கள்`
-          )
-        : t('0 / 10 Rhymes Played', '0 / 10 பாடல்கள்'),
+      progressTxt: formatProg(
+        stats?.rhymes_completed_count,
+        stats?.rhymes_total_count,
+        'Rhymes Played',
+        'பாடல்கள்'
+      ),
     },
   ];
 
@@ -221,96 +243,81 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
           </View>
         </View>
 
-        {loading && !stats ? (
-          <View style={styles.statsStrip}>
-            <ActivityIndicator size="small" color="#16A34A" />
-          </View>
-        ) : stats ? (
-          <View style={styles.statsStrip}>
-            <View style={styles.statSegment}>
-              <Text style={styles.statEmoji}>🪙</Text>
-              <View style={styles.statTextGroup}>
-                <Text style={styles.statLabel} numberOfLines={1}>
-                  {t('Dino Coins', 'நாணயங்கள்')}
-                </Text>
-                <Text style={styles.statValue}>{stats.coins_balance}</Text>
-              </View>
-            </View>
-
-            <View style={styles.statDivider} />
-
-            <View style={styles.statSegment}>
-              <Text style={styles.statEmoji}>⭐</Text>
-              <View style={styles.statTextGroup}>
-                <Text style={styles.statLabel} numberOfLines={1}>
-                  {t('Earned XP', 'பெற்ற XP')}
-                </Text>
-                <Text style={styles.statValue}>{stats.total_xp}</Text>
-              </View>
-            </View>
-
-            <View style={styles.statDivider} />
-
-            <View style={styles.statSegment}>
-              <Text style={styles.statEmoji}>📶</Text>
-              <Text style={[styles.statLevelTxt, isTightPhone && { fontSize: 12 }]} numberOfLines={1}>
-                {t(`Level ${stats.level}`, `நிலை ${stats.level}`)}
+        <View style={styles.statsStrip}>
+          <View style={styles.statSegment}>
+            <Text style={styles.statEmoji}>🪙</Text>
+            <View style={styles.statTextGroup}>
+              <Text style={styles.statLabel} numberOfLines={1}>
+                {t('Dino Coins', 'நாணயங்கள்')}
+              </Text>
+              <Text style={styles.statValue}>
+                {displayCoins !== null ? displayCoins : '—'}
               </Text>
             </View>
-
-            {typeof stats.rank === 'number' && stats.rank > 0 ? (
-              <>
-                <View style={styles.statDivider} />
-                <View style={styles.statSegment}>
-                  <Text style={styles.statEmoji}>🏅</Text>
-                  <Text style={[styles.statLevelTxt, isTightPhone && { fontSize: 12 }]} numberOfLines={1}>
-                    {t(`Rank #${stats.rank}`, `தரம் #${stats.rank}`)}
-                  </Text>
-                </View>
-              </>
-            ) : null}
           </View>
-        ) : null}
+
+          <View style={styles.statDivider} />
+
+          <View style={styles.statSegment}>
+            <Text style={styles.statEmoji}>⭐</Text>
+            <View style={styles.statTextGroup}>
+              <Text style={styles.statLabel} numberOfLines={1}>
+                {t('Earned XP', 'பெற்ற XP')}
+              </Text>
+              <Text style={styles.statValue}>
+                {displayXp !== null ? displayXp : '—'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.statDivider} />
+
+          <View style={styles.statSegment}>
+            <Text style={styles.statEmoji}>📶</Text>
+            <Text style={[styles.statLevelTxt, isTightPhone && { fontSize: 12 }]} numberOfLines={1}>
+              {displayLevel !== null ? t(`Level ${displayLevel}`, `நிலை ${displayLevel}`) : t('Level —', 'நிலை —')}
+            </Text>
+          </View>
+
+          {typeof stats?.rank === 'number' && stats.rank > 0 ? (
+            <>
+              <View style={styles.statDivider} />
+              <View style={styles.statSegment}>
+                <Text style={styles.statEmoji}>🏅</Text>
+                <Text style={[styles.statLevelTxt, isTightPhone && { fontSize: 12 }]} numberOfLines={1}>
+                  {t(`Rank #${stats.rank}`, `தரம் #${stats.rank}`)}
+                </Text>
+              </View>
+            </>
+          ) : null}
+        </View>
       </View>
 
-      {/* 2x2 ILLUSTRATED PASTEL ACTIVITY GRID MATCHING REFERENCE DESIGN */}
-      <View style={[styles.gridWrap, isWide && styles.gridWrapWide]}>
+      {/* FOUR LARGE FULL-WIDTH RECTANGULAR CARDS STACKED VERTICALLY */}
+      <View style={styles.cardsColumn}>
         {cards.map((card) => (
           <Pressable
             key={card.key}
             accessibilityRole="button"
             onPress={() => onSelectActivity(card.key)}
             style={({ pressed }) => [
-              styles.card,
-              isWide && styles.cardWide,
-              isNarrow && styles.cardFull,
-              !isWide && !isNarrow && styles.cardTwoColMobile,
+              styles.rectCard,
+              isWide && styles.rectCardWide,
               { backgroundColor: card.bg, borderColor: card.border },
-              pressed && { opacity: 0.93, transform: [{ scale: 0.985 }] },
+              pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
             ]}
           >
-            <View style={[styles.cardTopRow, isWide && styles.cardTopRowWide]}>
+            <View style={[styles.rectTopRow, isWide && styles.rectTopRowWide]}>
               <Image
                 source={card.illus}
-                style={[
-                  styles.cardIllus,
-                  isWide
-                    ? styles.cardIllusWide
-                    : isTightPhone
-                      ? styles.cardIllusTight
-                      : styles.cardIllusMobile,
-                ]}
+                style={[styles.rectIllus, isWide && styles.rectIllusWide]}
                 resizeMode="contain"
               />
-              <View style={styles.cardCopyCol}>
+              <View style={styles.rectCopyCol}>
                 <Text
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.78}
                   style={[
-                    styles.cardTitle,
-                    isWide && styles.cardTitleWide,
-                    isTightPhone && styles.cardTitleTight,
-                    isTamil && !isWide && styles.cardTitleTamilCompact,
+                    styles.rectTitle,
+                    isWide && styles.rectTitleWide,
                     { color: card.titleColor },
                   ]}
                   numberOfLines={2}
@@ -318,38 +325,39 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
                   {t(card.title, card.taTitle)}
                 </Text>
                 <Text
-                  style={[
-                    styles.cardDesc,
-                    isWide && styles.cardDescWide,
-                    isTightPhone && styles.cardDescTight,
-                  ]}
-                  numberOfLines={4}
+                  style={[styles.rectDesc, isWide && styles.rectDescWide]}
+                  numberOfLines={2}
                 >
                   {t(card.desc, card.taDesc)}
                 </Text>
+                <View
+                  style={[
+                    styles.progressPill,
+                    { backgroundColor: card.badgeBg, borderColor: card.badgeBorder },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.progressPillTxt,
+                      isWide && styles.progressPillTxtWide,
+                      { color: card.badgeTextColor },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {card.progIcon} {card.progressTxt}
+                  </Text>
+                </View>
               </View>
             </View>
 
             <View
               style={[
-                styles.progressPill,
-                { backgroundColor: card.badgeBg, borderColor: card.badgeBorder },
+                styles.ctaBtn,
+                isWide && styles.ctaBtnWide,
+                { backgroundColor: card.btnColor },
               ]}
             >
-              <Text
-                style={[
-                  styles.progressPillTxt,
-                  isTightPhone && styles.progressPillTxtTight,
-                  { color: card.badgeTextColor },
-                ]}
-                numberOfLines={1}
-              >
-                {card.progIcon} {card.progressTxt}
-              </Text>
-            </View>
-
-            <View style={[styles.ctaBtn, isWide && styles.ctaBtnWide, { backgroundColor: card.btnColor }]}>
-              <Text style={[styles.ctaBtnTxt, isTightPhone && styles.ctaBtnTxtTight]} numberOfLines={1}>
+              <Text style={[styles.ctaBtnTxt, isWide && styles.ctaBtnTxtWide]} numberOfLines={1}>
                 ▶ {t(card.cta, card.taCta)}
               </Text>
             </View>
@@ -362,11 +370,11 @@ export function DinoFunZoneLanding({ apiUrl, onSelectActivity }: DinoFunZoneLand
 
 const styles = StyleSheet.create({
   root: {
-    gap: 10,
+    gap: 12,
     width: '100%',
-    maxWidth: 960,
+    maxWidth: 920,
     alignSelf: 'center',
-    paddingBottom: 14,
+    paddingBottom: 16,
   },
   bannerOuter: {
     width: '100%',
@@ -467,135 +475,105 @@ const styles = StyleSheet.create({
     height: 26,
     backgroundColor: '#FDE68A',
   },
-  gridWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 8,
+  cardsColumn: {
+    flexDirection: 'column',
+    gap: 12,
     width: '100%',
   },
-  gridWrapWide: {
-    gap: 14,
-  },
-  card: {
+  rectCard: {
+    width: '100%',
     borderRadius: radii.xl,
     borderWidth: 2,
-    padding: 8,
-    gap: 6,
-    justifyContent: 'space-between',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  cardTwoColMobile: {
-    width: '48.6%',
-  },
-  cardWide: {
-    width: '48.8%',
-    padding: 16,
+    padding: 12,
     gap: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.07,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
   },
-  cardFull: {
-    width: '100%',
+  rectCardWide: {
+    padding: 16,
+    gap: 12,
   },
-  cardTopRow: {
+  rectTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 12,
   },
-  cardTopRowWide: {
-    gap: 14,
+  rectTopRowWide: {
+    gap: 18,
   },
-  cardIllus: {
+  rectIllus: {
+    width: 96,
+    height: 98,
     flexShrink: 0,
   },
-  cardIllusTight: {
-    width: 60,
-    height: 68,
+  rectIllusWide: {
+    width: 124,
+    height: 126,
   },
-  cardIllusMobile: {
-    width: 72,
-    height: 80,
-  },
-  cardIllusWide: {
-    width: 132,
-    height: 136,
-  },
-  cardCopyCol: {
+  rectCopyCol: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: 5,
+    alignItems: 'flex-start',
   },
-  cardTitle: {
-    fontSize: 12.5,
+  rectTitle: {
+    fontSize: 18,
     fontWeight: '900',
-    lineHeight: 15.5,
+    lineHeight: 22,
   },
-  cardTitleTight: {
-    fontSize: 11.5,
-    lineHeight: 14.5,
+  rectTitleWide: {
+    fontSize: 22,
+    lineHeight: 26,
   },
-  cardTitleTamilCompact: {
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-  cardTitleWide: {
-    fontSize: 19,
-    lineHeight: 23,
-  },
-  cardDesc: {
-    fontSize: 10.5,
+  rectDesc: {
+    fontSize: 13,
     fontWeight: '700',
     color: '#334155',
-    lineHeight: 13.5,
+    lineHeight: 18,
   },
-  cardDescTight: {
-    fontSize: 10,
-    lineHeight: 13,
-  },
-  cardDescWide: {
-    fontSize: 14,
-    lineHeight: 19,
+  rectDescWide: {
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   progressPill: {
-    alignSelf: 'center',
+    alignSelf: 'flex-start',
     borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    maxWidth: '100%',
+    borderWidth: 1.5,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    marginTop: 2,
   },
   progressPillTxt: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: '900',
-    textAlign: 'center',
   },
-  progressPillTxtTight: {
-    fontSize: 10,
+  progressPillTxtWide: {
+    fontSize: 13,
   },
   ctaBtn: {
     borderRadius: 999,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
     width: '100%',
     shadowColor: '#0F172A',
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
+    shadowOpacity: 0.14,
+    shadowRadius: 5,
     shadowOffset: { width: 0, height: 2 },
   },
   ctaBtnWide: {
-    paddingVertical: 11,
+    paddingVertical: 12,
   },
   ctaBtnTxt: {
-    fontSize: 12.5,
+    fontSize: 15,
     fontWeight: '900',
     color: '#FFFFFF',
-    letterSpacing: 0.2,
+    letterSpacing: 0.3,
   },
-  ctaBtnTxtTight: {
-    fontSize: 11.5,
+  ctaBtnTxtWide: {
+    fontSize: 16,
   },
 });
