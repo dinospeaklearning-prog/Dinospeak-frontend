@@ -55,45 +55,78 @@ export function WoodenTitleBoard({
   title,
   subtitle,
   topBadge,
+  subBoardTitle,
   compact = false,
 }: {
   title: string;
   subtitle?: string;
   topBadge?: string;
+  subBoardTitle?: string;
   compact?: boolean;
 }) {
   return (
-    <View style={[styles.woodWrap, compact && styles.woodWrapCompact]}>
+    <View style={styles.woodOuterCol}>
       {topBadge ? (
         <View style={styles.woodTopBadgePill}>
           <Text style={styles.woodTopBadgeTxt}>{topBadge}</Text>
         </View>
       ) : null}
-      <Image
-        source={{ uri: WOOD_BOARD_URI }}
-        style={styles.woodBgImg}
-        resizeMode="stretch"
-      />
-      <View style={styles.woodTextCenter}>
-        <Text
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.75}
-          style={[
-            styles.woodTitleTxt,
-            compact && styles.woodTitleTxtCompact,
-            compact && title.length > 14 && { fontSize: 15.5 },
-          ]}
-        >
-          {title}
-        </Text>
-        {subtitle ? (
-          <View style={styles.woodSubRibbon}>
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.woodSubTxt}>
-              {subtitle}
-            </Text>
-          </View>
-        ) : null}
+      <View style={[styles.woodWrap, compact && styles.woodWrapCompact]}>
+        <Image
+          source={{ uri: WOOD_BOARD_URI }}
+          style={styles.woodBgImg}
+          resizeMode="stretch"
+        />
+        <View style={styles.woodTextCenter}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            style={[
+              styles.woodTitleTxt,
+              compact && styles.woodTitleTxtCompact,
+              compact && title.length > 14 && { fontSize: 15.5 },
+            ]}
+          >
+            {title}
+          </Text>
+          {subtitle ? (
+            <View style={styles.woodSubRibbon}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.woodSubTxt}>
+                {subtitle}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+      {subBoardTitle ? (
+        <View style={[styles.woodSubBoardWrap, compact && styles.woodSubBoardWrapCompact]}>
+          <Image
+            source={{ uri: WOOD_BOARD_URI }}
+            style={styles.woodBgImg}
+            resizeMode="stretch"
+          />
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+            style={[styles.woodSubBoardTxt, compact && styles.woodSubBoardTxtCompact]}
+          >
+            {subBoardTitle}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function HangingWoodCountSign({ label, compact = false }: { label: string; compact?: boolean }) {
+  return (
+    <View style={styles.hangWrap}>
+      <View style={styles.hangRope} />
+      <View style={[styles.hangPlank, compact && styles.hangPlankCompact]}>
+        <Image source={{ uri: WOOD_BOARD_URI }} style={styles.woodBgImg} resizeMode="stretch" />
+        <Text style={[styles.hangTxt, compact && styles.hangTxtCompact]}>⭐ {label}</Text>
       </View>
     </View>
   );
@@ -190,6 +223,12 @@ export function FunZoneMascot({
 }
 
 const styles = StyleSheet.create({
+  woodOuterCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%',
+    gap: 5,
+  },
   woodWrap: {
     position: 'relative',
     minHeight: 74,
@@ -208,15 +247,82 @@ const styles = StyleSheet.create({
     minWidth: 0,
     width: '100%',
   },
+  woodSubBoardWrap: {
+    position: 'relative',
+    minHeight: 40,
+    paddingHorizontal: 24,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    minWidth: 210,
+    maxWidth: '94%',
+  },
+  woodSubBoardWrapCompact: {
+    minHeight: 34,
+    paddingHorizontal: 18,
+    paddingVertical: 4,
+    minWidth: 168,
+  },
+  woodSubBoardTxt: {
+    zIndex: 2,
+    fontSize: 17,
+    fontWeight: '900',
+    color: '#FEF3C7',
+    textShadowColor: '#451A03',
+    textShadowOffset: { width: 0, height: 1.5 },
+    textShadowRadius: 2,
+    textAlign: 'center',
+  },
+  woodSubBoardTxtCompact: {
+    fontSize: 14.5,
+  },
+  hangWrap: {
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+  hangRope: {
+    width: 3,
+    height: 18,
+    backgroundColor: '#92400E',
+    borderRadius: 2,
+  },
+  hangPlank: {
+    position: 'relative',
+    minWidth: 84,
+    minHeight: 36,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hangPlankCompact: {
+    minWidth: 72,
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  hangTxt: {
+    zIndex: 2,
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#FEF3C7',
+    textShadowColor: '#451A03',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  hangTxtCompact: {
+    fontSize: 12.5,
+  },
   woodTopBadgePill: {
     zIndex: 4,
-    marginBottom: -8,
     backgroundColor: '#9A5924',
     borderWidth: 2,
     borderColor: '#582C0B',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 2,
+    paddingHorizontal: 16,
+    paddingVertical: 3,
+    elevation: 2,
   },
   woodTopBadgeTxt: {
     fontSize: 12,

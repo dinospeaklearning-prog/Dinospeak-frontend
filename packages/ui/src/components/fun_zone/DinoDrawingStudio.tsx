@@ -21,7 +21,6 @@ import {
   resolveDrawingTemplateKey,
 } from './FunZoneArtAssets';
 import {
-  DinoBeretMascot,
   DrawingEaselArtwork,
   FunZoneMascot,
   WoodenTitleBoard,
@@ -840,21 +839,14 @@ export function DinoDrawingStudio({
           </Text>
         </View>
 
-        {/* Jungle Artwork Banner (Left Painting Dino + Wooden Easel Rainbow Board + Right Beret Dino) */}
+        {/* Jungle Artwork Banner (Central Wooden Easel Rainbow Board) */}
         <View style={styles.bannerWrapper}>
           <View style={styles.forestBannerCard}>
             <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
-            <View style={[styles.bannerMascotsRow, isTightPhone && { gap: 2 }]}>
-              <FunZoneMascot
-                activity="painting"
-                size={isCompact ? (isTightPhone ? 72 : 84) : 108}
-              />
+            <View style={styles.bannerMascotsRow}>
               <DrawingEaselArtwork
-                width={isCompact ? (isTightPhone ? 124 : 146) : 186}
-                height={isCompact ? (isTightPhone ? 68 : 80) : 104}
-              />
-              <DinoBeretMascot
-                size={isCompact ? (isTightPhone ? 66 : 76) : 98}
+                width={isCompact ? (isTightPhone ? 204 : 230) : 276}
+                height={isCompact ? (isTightPhone ? 108 : 122) : 146}
               />
             </View>
           </View>
@@ -1018,7 +1010,7 @@ export function DinoDrawingStudio({
             compact={isCompact}
           />
           <View style={styles.lookInstructionPill}>
-            <Text style={styles.lookInstructionTxt} numberOfLines={1}>
+            <Text style={styles.lookInstructionTxt}>
               🖌️{' '}
               {isTamil
                 ? 'படத்தைப் பார்த்து அதேபோல் வண்ணம் தீட்டுங்கள்!'

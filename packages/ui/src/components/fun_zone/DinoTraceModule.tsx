@@ -9,18 +9,29 @@ import {
   Text,
   View,
 } from 'react-native';
+import forestBannerBg from '../../assets/funzone-forest-banner.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
 import { speakText } from '../../utils/speechSupport';
-import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
+import { invalidateFunZoneOverviewCache } from './DinoFunZoneLanding';
+import {
+  getTraceCategoryArtUri,
+  getTraceItemDottedThumbUri,
+} from './FunZoneArtAssets';
+import {
+  FunZoneMascot,
+  HangingWoodCountSign,
+  WoodenTitleBoard,
+} from './FunZoneShared';
 
 export interface DinoTraceModuleProps {
   apiUrl: string;
   onCoinsChanged?: () => void;
   onInteractionLockChange?: (locked: boolean) => void;
+  onBackToFunZone?: () => void;
 }
 
 interface StrokeSpec {
@@ -46,14 +57,145 @@ interface TracingItem {
   attempts_count: number;
 }
 
-const TRACE_CATEGORIES: { key: string; icon: string; en: string; ta: string }[] = [
-  { key: 'uppercase', icon: 'A-Z', en: 'Uppercase A–Z', ta: 'ஆங்கிலம் A–Z' },
-  { key: 'lowercase', icon: 'a-z', en: 'Lowercase a–z', ta: 'சிறிய எழுத்துகள்' },
-  { key: 'numbers', icon: '0-9', en: 'Numbers 0–100', ta: 'எண்கள் 0–100' },
-  { key: 'shapes', icon: '🔺', en: 'Shapes', ta: 'வடிவங்கள்' },
-  { key: 'tamil', icon: 'அ', en: 'Tamil Letters', ta: 'தமிழ் எழுத்துக்கள்' },
-  { key: 'patterns', icon: '〰️', en: 'Patterns', ta: 'வடிவக் கோடுகள்' },
-  { key: 'words', icon: '📖', en: 'Simple Words', ta: 'எளிய சொற்கள்' },
+interface CategoryMeta {
+  key: string;
+  en: string;
+  ta: string;
+  woodEn: string;
+  woodTa: string;
+  descEn: string;
+  descTa: string;
+  guideEn: string;
+  guideTa: string;
+  expectedCount: number;
+  bg: string;
+  border: string;
+  btnBg: string;
+  badgeBorder: string;
+}
+
+const CORE_TRACE_CATEGORIES: CategoryMeta[] = [
+  {
+    key: 'uppercase',
+    en: 'Uppercase A-Z',
+    ta: 'பெரிய எழுத்துகள் A–Z',
+    woodEn: 'Uppercase A – Z',
+    woodTa: 'பெரிய எழுத்துகள் A – Z',
+    descEn: 'Trace and learn capital letters from A to Z.',
+    descTa: 'A முதல் Z வரை பெரிய எழுத்துகளை எழுதிப் பழகுங்கள்.',
+    guideEn: 'Trace the uppercase letters step by step!',
+    guideTa: 'பெரிய எழுத்துகளை படிப்படியாக எழுதிப் பழகுங்கள்!',
+    expectedCount: 26,
+    bg: '#FFF1F7',
+    border: '#F472B6',
+    btnBg: '#EC4899',
+    badgeBorder: '#F9A8D4',
+  },
+  {
+    key: 'lowercase',
+    en: 'Lowercase a-z',
+    ta: 'சிறிய எழுத்துகள் a–z',
+    woodEn: 'Lowercase a – z',
+    woodTa: 'சிறிய எழுத்துகள் a – z',
+    descEn: 'Trace and learn small letters from a to z.',
+    descTa: 'a முதல் z வரை சிறிய எழுத்துகளை எழுதிப் பழகுங்கள்.',
+    guideEn: 'Trace the lowercase letters step by step!',
+    guideTa: 'சிறிய எழுத்துகளை படிப்படியாக எழுதிப் பழகுங்கள்!',
+    expectedCount: 26,
+    bg: '#EFF6FF',
+    border: '#60A5FA',
+    btnBg: '#0284C7',
+    badgeBorder: '#93C5FD',
+  },
+  {
+    key: 'numbers',
+    en: 'Numbers 0-100',
+    ta: 'எண்கள் 0–100',
+    woodEn: 'Numbers 0 – 100',
+    woodTa: 'எண்கள் 0 – 100',
+    descEn: 'Trace and write numbers from 0 to 100.',
+    descTa: '0 முதல் 100 வரை எண்களை எழுதிப் பழகுங்கள்.',
+    guideEn: 'Trace and count each number carefully!',
+    guideTa: 'ஒவ்வொரு எண்ணையும் கவனமாக எழுதிப் பழகுங்கள்!',
+    expectedCount: 101,
+    bg: '#FEFCE8',
+    border: '#FBBF24',
+    btnBg: '#F97316',
+    badgeBorder: '#FDE047',
+  },
+  {
+    key: 'shapes',
+    en: 'Shapes',
+    ta: 'வடிவங்கள்',
+    woodEn: 'Shapes',
+    woodTa: 'வடிவங்கள்',
+    descEn: 'Trace and learn basic shapes.',
+    descTa: 'அடிப்படை வடிவங்களை வரைந்து கற்றுக்கொள்ளுங்கள்.',
+    guideEn: 'Follow the dotted lines to trace each shape!',
+    guideTa: 'புள்ளிக்கோடுகளைத் தொடர்ந்து வடிவங்களை வரையுங்கள்!',
+    expectedCount: 8,
+    bg: '#F5F3FF',
+    border: '#C084FC',
+    btnBg: '#9333EA',
+    badgeBorder: '#D8B4FE',
+  },
+  {
+    key: 'patterns',
+    en: 'Patterns',
+    ta: 'வடிவக் கோடுகள்',
+    woodEn: 'Patterns',
+    woodTa: 'வடிவக் கோடுகள்',
+    descEn: 'Trace and practise different patterns.',
+    descTa: 'பல்வேறு கோடுகள் மற்றும் வளைவுகளை எழுதிப் பழகுங்கள்.',
+    guideEn: 'Practise smooth lines, curves and zig-zags!',
+    guideTa: 'நேர்கோடுகள் மற்றும் வளைவுகளை அழகாக வரையுங்கள்!',
+    expectedCount: 24,
+    bg: '#F0FDF4',
+    border: '#4ADE80',
+    btnBg: '#16A34A',
+    badgeBorder: '#86EFAC',
+  },
+  {
+    key: 'words',
+    en: 'Simple Words',
+    ta: 'எளிய சொற்கள்',
+    woodEn: 'Simple Words',
+    woodTa: 'எளிய சொற்கள்',
+    descEn: 'Trace and learn simple words.',
+    descTa: 'எளிய ஆங்கிலச் சொற்களை எழுதிப் பழகுங்கள்.',
+    guideEn: 'Trace every letter to build complete words!',
+    guideTa: 'சொற்களை முழுமையாக எழுதிப் பழகுங்கள்!',
+    expectedCount: 10,
+    bg: '#FDF2F8',
+    border: '#F472B6',
+    btnBg: '#EC4899',
+    badgeBorder: '#F9A8D4',
+  },
+];
+
+const TAMIL_CATEGORY_META: CategoryMeta = {
+  key: 'tamil',
+  en: 'Tamil Letters',
+  ta: 'தமிழ் எழுத்துகள்',
+  woodEn: 'Tamil Letters',
+  woodTa: 'தமிழ் எழுத்துகள்',
+  descEn: 'Trace and learn Tamil vowels and letters.',
+  descTa: 'உயிர் மற்றும் மெய் தமிழ் எழுத்துகளை எழுதிப் பழகுங்கள்.',
+  guideEn: 'Trace each Tamil letter carefully step by step!',
+  guideTa: 'தமிழ் எழுத்துகளை படிப்படியாக எழுதிப் பழகுங்கள்!',
+  expectedCount: 18,
+  bg: '#ECFDF5',
+  border: '#34D399',
+  btnBg: '#059669',
+  badgeBorder: '#6EE7B7',
+};
+
+const ROUND_CARD_PALETTE = [
+  { bg: '#F0FDF4', border: '#86EFAC', pillBg: '#15803D', thumbBorder: '#F9A8D4' },
+  { bg: '#FEFCE8', border: '#FDE047', pillBg: '#15803D', thumbBorder: '#D8B4FE' },
+  { bg: '#EFF6FF', border: '#93C5FD', pillBg: '#15803D', thumbBorder: '#60A5FA' },
+  { bg: '#F5F3FF', border: '#D8B4FE', pillBg: '#6B21A8', thumbBorder: '#C084FC' },
+  { bg: '#FFF1F7', border: '#F9A8D4', pillBg: '#BE185D', thumbBorder: '#F472B6' },
 ];
 
 const TRACE_COLOURS = [
@@ -68,6 +210,9 @@ const TRACE_COLOURS = [
 
 const T_W = 540;
 const T_H = 380;
+
+// Module-level cache keyed by token prefix so returning to Trace with Dino stays instant
+let traceAllCache: { tokenKey: string; items: TracingItem[]; ts: number } | null = null;
 
 function sampleCheckpoints(strokes: StrokeSpec[]): [number, number][] {
   const pts: [number, number][] = [];
@@ -86,29 +231,102 @@ function sampleCheckpoints(strokes: StrokeSpec[]): [number, number][] {
   return pts;
 }
 
+function getFriendlyRoundTitle(item: TracingItem, category: string, isTamil: boolean): string {
+  const char = item.stroke_guides_json?.display_char ?? item.label;
+  if (category === 'uppercase' || category === 'lowercase') {
+    return isTamil ? `எழுத்து ${char} எழுதவும்` : `Trace the Letter ${char}`;
+  }
+  if (category === 'numbers') {
+    return isTamil ? `எண் ${char} எழுதவும்` : `Trace the Number ${char}`;
+  }
+  if (category === 'shapes') {
+    return isTamil ? `${item.label} வடிவம் வரையவும்` : `Trace the ${item.label}`;
+  }
+  if (category === 'patterns') {
+    return isTamil ? `${item.label} கோடு வரையவும்` : `Trace ${item.label}`;
+  }
+  if (category === 'words') {
+    return isTamil ? `சொல் ${char} எழுதவும்` : `Trace the Word ${char}`;
+  }
+  return isTamil ? `தமிழ் எழுத்து ${char}` : `Trace ${char}`;
+}
+
+function getFriendlyRoundDesc(item: TracingItem, category: string, isTamil: boolean): string {
+  if (isTamil && item.tamil_hint) return item.tamil_hint;
+  const char = item.stroke_guides_json?.display_char ?? item.label;
+  if (category === 'uppercase' || category === 'lowercase') {
+    return item.word_hint
+      ? `Trace, learn and write ${char} • ${item.word_hint}`
+      : `Trace, learn and write ${char}`;
+  }
+  if (category === 'numbers') {
+    return item.word_hint
+      ? `Trace and count number ${char} • ${item.word_hint}`
+      : `Trace, learn and write ${char}`;
+  }
+  return item.word_hint || `Trace, learn and draw ${item.label}`;
+}
+
+const RoundThumbBox = React.memo(function RoundThumbBox({
+  strokes,
+  displayChar,
+  borderColor,
+}: {
+  strokes?: StrokeSpec[];
+  displayChar?: string;
+  borderColor: string;
+}) {
+  const uri = useMemo(
+    () => getTraceItemDottedThumbUri(strokes, displayChar),
+    [strokes, displayChar],
+  );
+  return (
+    <View style={[styles.roundThumbFrame, { borderColor }]}>
+      <Image source={{ uri }} style={styles.roundThumbImg} resizeMode="contain" />
+      <Text style={styles.roundLeafDecor}>🌿</Text>
+    </View>
+  );
+});
+
 export function DinoTraceModule({
   apiUrl,
   onCoinsChanged,
   onInteractionLockChange,
+  onBackToFunZone,
 }: DinoTraceModuleProps) {
   const { width } = useResponsive();
   const { isTamil, t } = useLanguage();
   const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
 
   const isCompact = width < 680;
+  const isNarrow = width < 400;
 
-  const [category, setCategory] = useState<string>(isTamil ? 'tamil' : 'uppercase');
-  const [viewMode, setViewMode] = useState<'select' | 'trace'>('select');
-  const [items, setItems] = useState<TracingItem[]>([]);
+  const [allItems, setAllItems] = useState<TracingItem[]>(() => {
+    const tk = sessionToken ? sessionToken.slice(0, 16) : '';
+    if (traceAllCache && traceAllCache.tokenKey === tk) {
+      return traceAllCache.items;
+    }
+    return [];
+  });
+  const [viewMode, setViewMode] = useState<'categories' | 'rounds' | 'trace'>('categories');
+  const [category, setCategory] = useState<string>('uppercase');
   const [activeIdx, setActiveIdx] = useState<number>(0);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
+  useRegisterBackStep(
+    viewMode === 'rounds',
+    `trace-category-${category}`,
+    () => setViewMode('categories'),
+  );
   useRegisterBackStep(
     viewMode === 'trace',
     `trace-activity-${category}-${activeIdx}`,
-    () => setViewMode('select'),
+    () => {
+      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      setViewMode('rounds');
+    },
   );
-  const [completedCount, setCompletedCount] = useState(0);
-  const [loading, setLoading] = useState(false);
 
   const [pencilColor, setPencilColor] = useState('#16A34A');
   const [pencilSize, setPencilSize] = useState(11);
@@ -132,26 +350,31 @@ export function DinoTraceModule({
   const completionFiredForItemRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (isTamil) {
-      setCategory((prev) => (prev === 'uppercase' ? 'tamil' : prev));
-    } else {
-      setCategory((prev) => (prev === 'tamil' ? 'uppercase' : prev));
-    }
-  }, [isTamil]);
-
-  useEffect(() => {
     return () => {
       if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
       onInteractionLockChange?.(false);
     };
   }, [onInteractionLockChange]);
 
-  const loadCategory = useCallback(
-    async (cat: string) => {
+  const loadAllTracingItems = useCallback(
+    async (forceRefresh = false) => {
       if (!sessionToken) return;
-      setLoading(true);
+      const tk = sessionToken.slice(0, 16);
+      if (
+        !forceRefresh &&
+        traceAllCache &&
+        traceAllCache.tokenKey === tk &&
+        Date.now() - traceAllCache.ts < 60_000 &&
+        traceAllCache.items.length > 0
+      ) {
+        setAllItems(traceAllCache.items);
+        return;
+      }
+
+      if (allItems.length === 0) setLoading(true);
+      setLoadError(null);
       try {
-        const res = await fetch(`${apiUrl}/student/fun-zone/tracing/catalog?category=${encodeURIComponent(cat)}`, {
+        const res = await fetch(`${apiUrl}/student/fun-zone/tracing/catalog?category=all`, {
           headers: { Authorization: `Bearer ${sessionToken}` },
         });
         if (res.status === 401) {
@@ -161,28 +384,69 @@ export function DinoTraceModule({
         if (res.ok) {
           const body = await res.json();
           const list: TracingItem[] = body.items || [];
-          setItems(list);
-          setCompletedCount(body.completed_count || 0);
-          const resumeIdx = body.last_item_code
-            ? Math.max(0, list.findIndex((it) => it.code === body.last_item_code))
-            : 0;
-          setActiveIdx(resumeIdx >= 0 ? resumeIdx : 0);
+          traceAllCache = { tokenKey: tk, items: list, ts: Date.now() };
+          setAllItems(list);
+        } else {
+          setLoadError(t('Could not load tracing rounds right now.', 'எழுத்துப் பயிற்சி சுற்றுகளை இப்போது ஏற்ற முடியவில்லை.'));
         }
+      } catch {
+        setLoadError(t('Network issue while loading tracing rounds.', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.'));
       } finally {
         setLoading(false);
       }
     },
-    [apiUrl, sessionToken, handleUnauthorized]
+    [apiUrl, sessionToken, handleUnauthorized, allItems.length, t],
   );
 
   useEffect(() => {
-    void loadCategory(category);
-  }, [category, loadCategory]);
+    void loadAllTracingItems(false);
+  }, [loadAllTracingItems]);
+
+  // Group items by category seamlessly
+  const itemsByCategory = useMemo(() => {
+    const map: Record<string, TracingItem[]> = {};
+    for (const it of allItems) {
+      if (!map[it.category]) map[it.category] = [];
+      map[it.category].push(it);
+    }
+    return map;
+  }, [allItems]);
+
+  // Overall progress specifically across the 6 core categories (26 + 26 + 101 + 8 + 24 + 10 = 195)
+  const coreProgress = useMemo(() => {
+    let done = 0;
+    let total = 0;
+    for (const meta of CORE_TRACE_CATEGORIES) {
+      const catList = itemsByCategory[meta.key] || [];
+      total += catList.length > 0 ? catList.length : meta.expectedCount;
+      done += catList.filter((it) => it.completed).length;
+    }
+    return { done, total };
+  }, [itemsByCategory]);
+
+  const visibleCategories = useMemo(() => {
+    const tamilList = itemsByCategory['tamil'] || [];
+    return isTamil && tamilList.length > 0
+      ? [...CORE_TRACE_CATEGORIES, TAMIL_CATEGORY_META]
+      : CORE_TRACE_CATEGORIES;
+  }, [isTamil, itemsByCategory]);
+
+  const activeCategoryMeta = useMemo(
+    () =>
+      [...CORE_TRACE_CATEGORIES, TAMIL_CATEGORY_META].find((c) => c.key === category) ||
+      CORE_TRACE_CATEGORIES[0],
+    [category],
+  );
+
+  const items = useMemo(() => itemsByCategory[category] || [], [itemsByCategory, category]);
+  const completedCount = useMemo(() => items.filter((it) => it.completed).length, [items]);
+  const catTotalCount = items.length > 0 ? items.length : activeCategoryMeta.expectedCount;
+  const catPct = catTotalCount > 0 ? Math.round((completedCount / catTotalCount) * 100) : 0;
 
   const activeItem = items[activeIdx] || null;
   const activeStrokes = useMemo(
     () => activeItem?.stroke_guides_json?.strokes || [],
-    [activeItem]
+    [activeItem],
   );
   const checkpoints = useMemo(() => sampleCheckpoints(activeStrokes), [activeStrokes]);
 
@@ -215,8 +479,7 @@ export function DinoTraceModule({
     const displayChar = activeItem.stroke_guides_json?.display_char ?? activeItem.label;
     glyphCheckpointsRef.current = [];
 
-    // Render EITHER single dotted glyph mask (when vector strokes unavailable, e.g. Tamil)
-    // OR clean vector stroke polylines (never overlapping mismatched outlines!)
+    // Dotted glyph mask (for Tamil glyphs without stroke arrays)
     if (activeStrokes.length === 0 && displayChar) {
       ctx.save();
       ctx.font = `900 ${displayChar.length > 2 ? 128 : 220}px system-ui, "Noto Sans Tamil", sans-serif`;
@@ -230,7 +493,6 @@ export function DinoTraceModule({
       ctx.strokeText(displayChar, T_W / 2, T_H / 2 + 6);
       ctx.restore();
 
-      // Sample glyph outline pixels into normalized 0..100 validation checkpoints
       const img = ctx.getImageData(0, 0, T_W, T_H).data;
       const sampled: [number, number][] = [];
       for (let py = 36; py < T_H - 36; py += 12) {
@@ -261,7 +523,7 @@ export function DinoTraceModule({
       return;
     }
 
-    // Single accurate dotted stroke guide + aligned numbered green start dots + direction arrows
+    // Crisp dotted vector stroke guide + start dot + directional arrow
     for (const st of activeStrokes) {
       const pts = st.points || [];
       if (pts.length < 2) continue;
@@ -323,7 +585,7 @@ export function DinoTraceModule({
   const syncTraceHistoryFlags = useCallback(() => {
     setCanUndo(traceHistoryIdxRef.current > 0);
     setCanRedo(
-      traceHistoryIdxRef.current >= 0 && traceHistoryIdxRef.current < traceHistoryRef.current.length - 1
+      traceHistoryIdxRef.current >= 0 && traceHistoryIdxRef.current < traceHistoryRef.current.length - 1,
     );
   }, []);
 
@@ -440,8 +702,6 @@ export function DinoTraceModule({
     return { coveragePct: cov, accuracyPct: acc, offPathRatio: offRatio };
   }, [checkpoints]);
 
-  const computeCoverage = useCallback(() => evaluateTraceMetrics().coveragePct, [evaluateTraceMetrics]);
-
   const pointerToNorm = (ev: any): { cx: number; cy: number; nx: number; ny: number } => {
     const cvs = canvasRef.current;
     if (!cvs) return { cx: 0, cy: 0, nx: 0, ny: 0 };
@@ -490,36 +750,12 @@ export function DinoTraceModule({
     if (tool === 'pencil') {
       drawnPointsRef.current.push([nx, ny]);
     } else {
-      // Remove erased stroke samples within normalized eraser radius
       const radSq = 6.5 * 6.5;
       drawnPointsRef.current = drawnPointsRef.current.filter(
-        ([px, py]) => (px - nx) * (px - nx) + (py - ny) * (py - ny) > radSq
+        ([px, py]) => (px - nx) * (px - nx) + (py - ny) * (py - ny) > radSq,
       );
     }
     lastPtRef.current = { x: cx, y: cy };
-  };
-
-  const handleUp = (ev: any) => {
-    onInteractionLockChange?.(false);
-    if (!isDrawingRef.current) return;
-    ev.preventDefault?.();
-    isDrawingRef.current = false;
-    lastPtRef.current = null;
-    pushTraceSnapshot();
-    const m = evaluateTraceMetrics();
-    setCoveragePct(m.coveragePct);
-    if (m.coveragePct >= 58 && drawnPointsRef.current.length >= 12) {
-      if (m.offPathRatio > 0.45 || m.accuracyPct < 55) {
-        setWarningMsg(
-          t(
-            'Stay closely on the dotted guide lines! Random scribbling does not count.',
-            'புள்ளி வழிகாட்டியின் மேல் மட்டும் கவனமாக எழுதுங்கள்!'
-          )
-        );
-      } else if (completionFiredForItemRef.current !== activeItem?.code) {
-        void submitTraceCompletion(m.coveragePct, drawnPointsRef.current.length, m.accuracyPct, m.offPathRatio, true);
-      }
-    }
   };
 
   const submitTraceCompletion = async (
@@ -527,7 +763,8 @@ export function DinoTraceModule({
     ptsCount: number,
     accPct: number,
     offRatio: number,
-    advanceAfter: boolean
+    advanceAfter: boolean,
+    delayMs = 1350,
   ) => {
     if (!sessionToken || !activeItem || submitting) return;
     completionFiredForItemRef.current = activeItem.code;
@@ -548,21 +785,27 @@ export function DinoTraceModule({
           off_path_ratio: offRatio,
         }),
       });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (res.ok) {
         const body = await res.json();
         if (body.accepted) {
           setCelebrateMsg(
             t('Great! You Traced it!', 'அருமை! நன்றாக எழுதினீர்கள்!') +
-              (body.reward?.xp_earned ? ` (+${body.reward.xp_earned} XP, +${body.reward.coins_earned} Coins)` : '')
+              (body.reward?.xp_earned ? ` (+${body.reward.xp_earned} XP, +${body.reward.coins_earned} Coins)` : ''),
           );
-          setItems((prev) =>
-            prev.map((it, idx) =>
-              idx === activeIdx
+          setAllItems((prev) => {
+            const next = prev.map((it) =>
+              it.code === activeItem.code
                 ? { ...it, completed: true, best_coverage: Math.max(it.best_coverage, cov) }
-                : it
-            )
-          );
-          if (!activeItem.completed) setCompletedCount((c) => c + 1);
+                : it,
+            );
+            if (traceAllCache) traceAllCache = { ...traceAllCache, items: next, ts: Date.now() };
+            return next;
+          });
+          invalidateFunZoneOverviewCache();
           await refreshProfile(apiUrl);
           onCoinsChanged?.();
           if (advanceAfter && activeIdx < items.length - 1) {
@@ -570,7 +813,7 @@ export function DinoTraceModule({
             autoAdvanceTimerRef.current = setTimeout(() => {
               setCelebrateMsg(null);
               setActiveIdx((i) => Math.min(items.length - 1, i + 1));
-            }, 1500);
+            }, delayMs);
           }
         } else {
           completionFiredForItemRef.current = null;
@@ -578,8 +821,8 @@ export function DinoTraceModule({
             body.reward?.message ||
               t(
                 'Follow the dotted guide lines carefully before completing!',
-                'புள்ளி வழிகாட்டுதலின் மேல் சரியாக எழுதி முடித்துப் பாருங்கள்!'
-              )
+                'புள்ளி வழிகாட்டுதலின் மேல் சரியாக எழுதி முடித்துப் பாருங்கள்!',
+              ),
           );
         }
       } else {
@@ -588,6 +831,77 @@ export function DinoTraceModule({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleUp = (ev: any) => {
+    onInteractionLockChange?.(false);
+    if (!isDrawingRef.current) return;
+    ev.preventDefault?.();
+    isDrawingRef.current = false;
+    lastPtRef.current = null;
+    pushTraceSnapshot();
+    const m = evaluateTraceMetrics();
+    setCoveragePct(m.coveragePct);
+    if (m.coveragePct >= 58 && drawnPointsRef.current.length >= 12) {
+      if (m.offPathRatio > 0.45 || m.accuracyPct < 55) {
+        setWarningMsg(
+          t(
+            'Stay closely on the dotted guide lines! Random scribbling does not count.',
+            'புள்ளி வழிகாட்டியின் மேல் மட்டும் கவனமாக எழுதுங்கள்!',
+          ),
+        );
+      } else if (completionFiredForItemRef.current !== activeItem?.code) {
+        void submitTraceCompletion(
+          m.coveragePct,
+          drawnPointsRef.current.length,
+          m.accuracyPct,
+          m.offPathRatio,
+          true,
+          1400,
+        );
+      }
+    }
+  };
+
+  const handleDoneAndNext = () => {
+    if (!activeItem || submitting) return;
+    if (completionFiredForItemRef.current === activeItem.code) {
+      if (activeIdx < items.length - 1) {
+        setCelebrateMsg(null);
+        setActiveIdx((i) => Math.min(items.length - 1, i + 1));
+      } else {
+        setViewMode('rounds');
+      }
+      return;
+    }
+    const m = evaluateTraceMetrics();
+    setCoveragePct(m.coveragePct);
+    if (drawnPointsRef.current.length < 10 || m.coveragePct < 52) {
+      setWarningMsg(
+        t(
+          'Trace along the dotted guidelines first before finishing!',
+          'முதலில் புள்ளிக்கோடுகளின் மேல் எழுதிப் பாருங்கள்!',
+        ),
+      );
+      return;
+    }
+    if (m.offPathRatio > 0.45 || m.accuracyPct < 55) {
+      setWarningMsg(
+        t(
+          'Stay closely on the dotted guide lines! Try tracing cleanly.',
+          'புள்ளி வழிகாட்டியின் மேல் மட்டும் கவனமாக எழுதுங்கள்!',
+        ),
+      );
+      return;
+    }
+    void submitTraceCompletion(
+      m.coveragePct,
+      drawnPointsRef.current.length,
+      m.accuracyPct,
+      m.offPathRatio,
+      true,
+      650,
+    );
   };
 
   const handleSpeakItem = () => {
@@ -599,576 +913,1282 @@ export function DinoTraceModule({
     });
   };
 
-  return (
-    <View style={styles.root}>
-      {/* COMPACT HEADER WITH MASCOT + WOODEN/PILL TITLE + STARS COUNTER MATCHING REF 1 */}
-      <View style={styles.topHeaderRow}>
-        <FunZoneMascot activity="tracing" size={isCompact ? 48 : 64} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <WoodenTitleBoard title={`✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`} compact />
-        </View>
-        <View style={styles.starPill}>
-          <Text style={styles.starPillTxt}>
-            ⭐ {completedCount}/{items.length}
-          </Text>
-        </View>
-      </View>
+  const overallBarPct =
+    coreProgress.total > 0
+      ? Math.min(100, Math.round((coreProgress.done / coreProgress.total) * 100))
+      : 0;
 
-      {/* CATEGORY TABS BAR (Uppercase A-Z, Lowercase a-z, Numbers 0-100, Shapes, Tamil, etc.) */}
-      <View style={styles.topCatWrap}>
-        {TRACE_CATEGORIES.filter((c) => (isTamil ? true : c.key !== 'tamil')).map((cat) => {
-          const active = category === cat.key;
-          return (
-            <Pressable
-              key={cat.key}
-              accessibilityRole="button"
-              onPress={() => {
-                setCategory(cat.key);
-                setViewMode('select');
-              }}
-              style={[styles.topCatPill, active && styles.topCatPillActive]}
-            >
-              <Text style={[styles.topCatTxt, active && styles.topCatTxtActive]}>
-                {cat.key === 'shapes' ? '🔺 ' : cat.key === 'tamil' ? 'அ ' : ''}
-                {t(cat.en, cat.ta)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+  // =========================================================================
+  // LEVEL 1: CATEGORY SELECTION PAGE (REF 1)
+  // =========================================================================
+  if (viewMode === 'categories') {
+    return (
+      <View style={styles.pageRoot}>
+        {/* Forest Jungle Banner Header (Pencil Dino + Wood "Trace with Dino" + ⭐ x/195) */}
+        <View style={styles.heroBannerCard}>
+          <Image source={forestBannerBg} style={styles.heroBannerBg} resizeMode="cover" />
+          <View style={styles.heroBannerInner}>
+            <View style={styles.heroMascotWrap}>
+              <FunZoneMascot activity="tracing" size={isCompact ? (isNarrow ? 78 : 88) : 112} />
+            </View>
+            <View style={styles.heroBoardCol}>
+              <WoodenTitleBoard
+                title={`✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`}
+                subtitle={t('Trace • Practice • Learn • Improve', 'எழுது • பழகு • கற்றுக்கொள் • மேம்படு')}
+                compact={isCompact}
+              />
+            </View>
+            <View style={styles.heroTopRightWrap}>
+              <View style={styles.overallStarBadge}>
+                <Text style={styles.overallStarBadgeTxt}>
+                  ⭐ {coreProgress.done}/{coreProgress.total}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </View>
 
-      {/* ROUND / LETTER SELECTION GRID */}
-      {viewMode === 'select' ? (
-        <View style={styles.boardCard}>
-          <View style={styles.selectHeadRow}>
-            <Text style={styles.selectTitleTxt}>
-              ✨ {t('Choose a Tracing Card', 'எழுத ஒரு அட்டையைத் தேர்ந்தெடுக்கவும்')}
+        {loading && allItems.length === 0 ? (
+          <View style={styles.loadingCard}>
+            <ActivityIndicator size="large" color="#16A34A" />
+            <Text style={styles.loadingTxt}>
+              {t('Loading Trace with Dino...', 'எழுத்துப் பயிற்சி ஏற்றப்படுகிறது...')}
             </Text>
-            {activeItem ? (
+          </View>
+        ) : loadError && allItems.length === 0 ? (
+          <View style={styles.loadingCard}>
+            <Text style={styles.errTxt}>{loadError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void loadAllTracingItems(true)}
+              style={styles.retryBtn}
+            >
+              <Text style={styles.retryBtnTxt}>{t('Try Again', 'மீண்டும் முயல்க')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.catListCol}>
+            {visibleCategories.map((cat) => {
+              const catItems = itemsByCategory[cat.key] || [];
+              const done = catItems.filter((it) => it.completed).length;
+              const total = catItems.length > 0 ? catItems.length : cat.expectedCount;
+              const artUri = getTraceCategoryArtUri(cat.key);
+              const catTitle = isTamil ? cat.ta : cat.en;
+              const catDesc = isTamil ? cat.descTa : cat.descEn;
+
+              return (
+                <Pressable
+                  key={cat.key}
+                  accessibilityRole="button"
+                  accessibilityLabel={catTitle}
+                  onPress={() => {
+                    setCategory(cat.key);
+                    setActiveIdx(0);
+                    setViewMode('rounds');
+                  }}
+                  style={[
+                    styles.catCard,
+                    { backgroundColor: cat.bg, borderColor: cat.border },
+                  ]}
+                >
+                  <View style={styles.catLeftArtWrap}>
+                    <FunZoneMascot
+                      activity="tracing"
+                      size={isCompact ? (isNarrow ? 44 : 50) : 64}
+                    />
+                    <Image
+                      source={{ uri: artUri }}
+                      style={[
+                        styles.catArtImg,
+                        isCompact && { width: isNarrow ? 58 : 66, height: isNarrow ? 42 : 48 },
+                      ]}
+                      resizeMode="contain"
+                    />
+                  </View>
+
+                  <View style={styles.catMiddleCol}>
+                    <Text style={[styles.catCardTitle, isCompact && styles.catCardTitleCompact]}>
+                      {catTitle}
+                    </Text>
+                    <Text
+                      style={[styles.catCardDesc, isCompact && styles.catCardDescCompact]}
+                      numberOfLines={2}
+                    >
+                      {catDesc}
+                    </Text>
+                  </View>
+
+                  <View style={styles.catRightCol}>
+                    <View style={[styles.catCountPill, { borderColor: cat.badgeBorder }]}>
+                      <Text style={styles.catCountCheck}>✓</Text>
+                      <Text style={styles.catCountTxt}>
+                        {done}/{total}
+                      </Text>
+                    </View>
+                    <View style={[styles.catStartBtn, { backgroundColor: cat.btnBg }]}>
+                      <Text style={styles.catStartBtnTxt}>▶ {t('Start', 'தொடங்கு')}</Text>
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            })}
+
+            {/* Bottom Overall Progress Bar (Ref 1) */}
+            <View style={styles.overallProgressCard}>
+              <View style={styles.overallTargetCircle}>
+                <Text style={{ fontSize: 18 }}>🎯</Text>
+              </View>
+              <View style={styles.overallBarCol}>
+                <Text style={styles.overallBarLabel}>
+                  {t('Overall Progress', 'மொத்த முன்னேற்றம்')}
+                </Text>
+                <View style={styles.overallTrack}>
+                  <View style={[styles.overallFill, { width: `${overallBarPct}%` as any }]} />
+                </View>
+              </View>
+              <Text style={styles.overallCounter}>
+                {coreProgress.done}/{coreProgress.total}
+              </Text>
+            </View>
+
+            {onBackToFunZone ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setViewMode('trace')}
-                style={styles.resumeTraceBtn}
+                onPress={onBackToFunZone}
+                style={styles.backFunZoneLink}
               >
-                <Text style={styles.resumeTraceTxt}>
-                  ▶ {t('Continue', 'தொடரவும்')} ({activeItem.label})
+                <Text style={styles.backFunZoneLinkTxt}>
+                  ← {t('Back to Dino Fun Zone', 'டைனோ கேளிக்கை உலகத்திற்குத் திரும்பு')}
                 </Text>
               </Pressable>
             ) : null}
           </View>
-          {loading ? (
-            <ActivityIndicator size="large" color="#16A34A" />
-          ) : (
-            <View style={styles.traceCardsGrid}>
-              {items.map((it, idx) => {
-                const isNext = !it.completed && idx === items.findIndex((x) => !x.completed);
-                return (
-                  <Pressable
-                    key={it.code}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setActiveIdx(idx);
-                      setViewMode('trace');
-                    }}
-                    style={[
-                      styles.tracePickCard,
-                      it.completed && styles.tracePickCardDone,
-                      isNext && styles.tracePickCardNext,
-                    ]}
-                  >
-                    <Text style={styles.tracePickChar} numberOfLines={1}>
-                      {it.label}
-                    </Text>
-                    <Text style={styles.tracePickMeta}>
-                      {it.completed
-                        ? `✓ ${Math.round(it.best_coverage)}%`
-                        : isNext
-                        ? t('Next', 'அடுத்து')
-                        : `#${idx + 1}`}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+        )}
+      </View>
+    );
+  }
+
+  // =========================================================================
+  // LEVEL 2: INDIVIDUAL CATEGORY ROUND SELECTION PAGE (REF 2)
+  // =========================================================================
+  if (viewMode === 'rounds') {
+    const catWoodLabel = isTamil ? activeCategoryMeta.woodTa : activeCategoryMeta.woodEn;
+    const catGuideLabel = isTamil ? activeCategoryMeta.guideTa : activeCategoryMeta.guideEn;
+
+    return (
+      <View style={styles.pageRoot}>
+        {/* Clean Top Breadcrumb Bar matching Reference 2 */}
+        <View style={styles.roundsBreadcrumbBar}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setViewMode('categories')}
+            style={styles.roundsBreadcrumbBtn}
+          >
+            <Text style={styles.roundsBreadcrumbArrow}>←</Text>
+            <Text style={styles.roundsBreadcrumbTxt}>
+              ✏️ {t('Trace with Dino', 'டைனோவுடன் எழுது')}
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Forest Jungle Header with Stacked Wooden Boards & Hanging Count Sign */}
+        <View style={styles.roundsHeroCard}>
+          <Image source={forestBannerBg} style={styles.heroBannerBg} resizeMode="cover" />
+          <View style={styles.roundsHeroTopRow}>
+            <FunZoneMascot activity="tracing" size={isCompact ? (isNarrow ? 74 : 84) : 108} />
+            <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+              <WoodenTitleBoard
+                title={t('Trace with Dino', 'டைனோவுடன் எழுது')}
+                subBoardTitle={catWoodLabel}
+                compact={isCompact}
+              />
             </View>
-          )}
+            <HangingWoodCountSign
+              label={`${completedCount}/${catTotalCount}`}
+              compact={isCompact}
+            />
+          </View>
+
+          <View style={styles.roundsInstructionPill}>
+            <Text style={styles.roundsInstructionTxt}>✨ {catGuideLabel}</Text>
+          </View>
+        </View>
+
+        {/* Progress Strip: Progress : x / N [bar] y% */}
+        <View style={styles.roundsProgressBarCard}>
+          <Text style={styles.roundsProgressLabel}>
+            {t('Progress', 'முன்னேற்றம்')} : {completedCount} / {catTotalCount}
+          </Text>
+          <View style={styles.roundsTrack}>
+            <View style={[styles.roundsFill, { width: `${catPct}%` as any }]} />
+          </View>
+          <Text style={styles.roundsPctTxt}>{catPct}%</Text>
+        </View>
+
+        {/* Vertical Stacked Round Cards — ALL ROUNDS UNLOCKED */}
+        {loading && items.length === 0 ? (
+          <View style={styles.loadingCard}>
+            <ActivityIndicator size="large" color="#16A34A" />
+          </View>
+        ) : items.length === 0 ? (
+          <View style={styles.loadingCard}>
+            <Text style={styles.errTxt}>
+              {t('No rounds found in this category yet.', 'இந்தப் பிரிவில் சுற்றுகள் இல்லை.')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setViewMode('categories')}
+              style={styles.retryBtn}
+            >
+              <Text style={styles.retryBtnTxt}>{t('Back to Categories', 'பிரிவுகளுக்குத் திரும்பு')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.roundsListCol}>
+            {items.map((item, idx) => {
+              const pal = ROUND_CARD_PALETTE[idx % ROUND_CARD_PALETTE.length];
+              const displayChar = item.stroke_guides_json?.display_char ?? item.label;
+              const roundTitle = getFriendlyRoundTitle(item, category, isTamil);
+              const roundDesc = getFriendlyRoundDesc(item, category, isTamil);
+              const scoreVal = item.completed ? Math.round(item.best_coverage || 100) : 0;
+
+              return (
+                <Pressable
+                  key={item.code}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${roundTitle} Round ${idx + 1}`}
+                  onPress={() => {
+                    setActiveIdx(idx);
+                    setViewMode('trace');
+                  }}
+                  style={[
+                    styles.roundCard,
+                    { backgroundColor: pal.bg, borderColor: pal.border },
+                  ]}
+                >
+                  <RoundThumbBox
+                    strokes={item.stroke_guides_json?.strokes}
+                    displayChar={displayChar}
+                    borderColor={pal.thumbBorder}
+                  />
+
+                  <View style={styles.roundMidCol}>
+                    <View style={[styles.roundBadgePill, { backgroundColor: pal.pillBg }]}>
+                      <Text style={styles.roundBadgeTxt}>
+                        {isTamil ? `சுற்று ${idx + 1}` : `Round ${idx + 1}`}
+                      </Text>
+                    </View>
+                    <Text style={[styles.roundCardTitle, isCompact && styles.roundCardTitleCompact]} numberOfLines={2}>
+                      {roundTitle}
+                    </Text>
+                    <Text style={styles.roundCardDesc} numberOfLines={2}>
+                      {roundDesc}
+                    </Text>
+                  </View>
+
+                  <View style={styles.roundRightCol}>
+                    {item.completed ? (
+                      <>
+                        <View style={styles.completedChip}>
+                          <Text style={styles.completedChipTxt}>✓ {t('Completed', 'முடிந்தது')}</Text>
+                        </View>
+                        <Text style={styles.scoreStarTxt}>⭐ {scoreVal}/100</Text>
+                        <View style={styles.traceAgainBtn}>
+                          <Text style={styles.traceAgainBtnTxt}>
+                            ▶ {t('Trace Again', 'மீண்டும் எழுது')}
+                          </Text>
+                        </View>
+                      </>
+                    ) : (
+                      <View style={styles.roundStartBtn}>
+                        <Text style={styles.roundStartBtnTxt}>▶ {t('Start', 'தொடங்கு')}</Text>
+                      </View>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </View>
+    );
+  }
+
+  // =========================================================================
+  // LEVEL 3: ACTIVE TRACING CANVAS WORKSPACE
+  // =========================================================================
+  const activeHint =
+    activeItem && (isTamil && activeItem.tamil_hint ? activeItem.tamil_hint : activeItem.word_hint);
+
+  return (
+    <View style={styles.pageRoot}>
+      {/* Compact Workspace Top Bar */}
+      <View style={styles.traceTopBar}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+            setViewMode('rounds');
+          }}
+          style={styles.traceBackBtn}
+        >
+          <Text style={styles.traceBackTxt}>
+            ← {isTamil ? activeCategoryMeta.woodTa : activeCategoryMeta.woodEn}
+          </Text>
+        </Pressable>
+
+        <View style={styles.traceRoundChip}>
+          <Text style={styles.traceRoundChipTxt}>
+            {isTamil ? `சுற்று ${activeIdx + 1}/${items.length}` : `Round ${activeIdx + 1} / ${items.length}`}
+          </Text>
+        </View>
+
+        <View style={styles.traceAccuracyPill}>
+          <Text style={styles.traceAccuracyTxt}>
+            ⭐{' '}
+            {Math.round(
+              Math.max(coveragePct, activeItem?.completed ? activeItem.best_coverage : 0),
+            )}
+            /100
+          </Text>
+        </View>
+      </View>
+
+      {!activeItem ? (
+        <View style={styles.loadingCard}>
+          <ActivityIndicator size="large" color="#16A34A" />
         </View>
       ) : (
-      /* CENTRAL TRACING WORKSPACE CARD */
-      <View style={styles.boardCard}>
-        {loading ? <ActivityIndicator size="large" color="#16A34A" /> : null}
-        {activeItem ? (
-          <>
-            {/* WORD HINT + REFERENCE BADGE + BACK TO CARDS */}
-            <View style={styles.canvasCaptionBar}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-                  setViewMode('select');
-                }}
-                style={styles.backToGridBtn}
-              >
-                <Text style={styles.backToGridTxt}>← {t('Cards', 'அட்டைகள்')}</Text>
-              </Pressable>
-              <View style={styles.refMiniBox}>
-                <Text style={styles.refMiniChar}>{activeItem.label}</Text>
-              </View>
-              <Text style={[styles.wordHintTxt, { flex: 1 }]} numberOfLines={1}>
-                {activeItem.completed ? '✅ ' : ''}
-                {t(activeItem.word_hint, activeItem.tamil_hint || activeItem.word_hint)}
+        <View style={styles.traceMainCard}>
+          {/* Item Title + Speak Button */}
+          <View style={styles.traceHeaderRow}>
+            <FunZoneMascot activity="tracing" size={isCompact ? 56 : 70} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.traceItemHeadline}>
+                {getFriendlyRoundTitle(activeItem, category, isTamil)}
               </Text>
-              <View style={styles.sizeBar}>
-                {[6, 11, 18].map((sz, i) => (
+              {activeHint ? <Text style={styles.traceItemSub}>{activeHint}</Text> : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Hear sound', 'ஒலியைக் கேள்')}
+              onPress={handleSpeakItem}
+              style={styles.speakCircleBtn}
+            >
+              <Text style={{ fontSize: 18 }}>🔊</Text>
+            </Pressable>
+          </View>
+
+          {/* Horizontal Pencil Colours + Size Selector */}
+          <View style={styles.controlsBand}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.coloursRow}
+            >
+              {TRACE_COLOURS.map((col) => {
+                const selected = tool === 'pencil' && pencilColor === col;
+                return (
                   <Pressable
-                    key={sz}
+                    key={col}
                     accessibilityRole="button"
-                    onPress={() => setPencilSize(sz)}
-                    style={[styles.sizeChip, pencilSize === sz && styles.sizeChipActive]}
-                  >
-                    <Text style={styles.sizeChipTxt}>{i === 0 ? 'S' : i === 1 ? 'M' : 'L'}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            {/* LARGE WHITE TRACING CANVAS WITH FLOATING SPEAKER BUTTON */}
-            <View style={styles.traceCanvasOuter}>
-              {celebrateMsg ? (
-                <View style={styles.celebrateStarBadge}>
-                  <Text style={styles.celebrateStarTxt}>⭐ {celebrateMsg}</Text>
-                </View>
-              ) : null}
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('Hear letter sound', 'ஒலியைக் கேள்')}
-                onPress={handleSpeakItem}
-                style={styles.speakerFloatBtn}
-              >
-                <Text style={styles.speakerFloatTxt}>🔊</Text>
-              </Pressable>
-
-              {Platform.OS === 'web' ? (
-                <View style={{ position: 'relative', width: '100%', backgroundColor: '#FFFFFF', borderRadius: 14, overflow: 'hidden', overscrollBehavior: 'none', touchAction: 'none' } as any}>
-                  <canvas
-                    ref={guideCanvasRef}
-                    width={T_W}
-                    height={T_H}
-                    aria-label={`Immutable dotted tracing guide for ${activeItem.label}`}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      pointerEvents: 'none',
-                      zIndex: 1,
+                    accessibilityLabel={`Pencil colour ${col}`}
+                    onPress={() => {
+                      setPencilColor(col);
+                      setTool('pencil');
                     }}
+                    style={[
+                      styles.colorDot,
+                      { backgroundColor: col },
+                      selected && styles.colorDotSelected,
+                    ]}
                   />
-                  <canvas
-                    ref={canvasRef}
-                    width={T_W}
-                    height={T_H}
-                    aria-label={`Trace canvas for ${activeItem.label}`}
-                    onPointerDown={handleDown}
-                    onPointerMove={handleMove}
-                    onPointerUp={handleUp}
-                    onPointerCancel={handleUp}
-                    onPointerLeave={handleUp}
-                    style={{
-                      position: 'relative',
-                      zIndex: 2,
-                      width: '100%',
-                      height: 'auto',
-                      aspectRatio: '540 / 380',
-                      borderRadius: 14,
-                      touchAction: 'none',
-                      cursor: tool === 'eraser' ? 'cell' : 'crosshair',
-                      display: 'block',
-                      backgroundColor: 'transparent',
-                    }}
-                  />
-                </View>
-              ) : null}
+                );
+              })}
+            </ScrollView>
 
-              {warningMsg ? <Text style={styles.warnHintTxt}>⚠️ {warningMsg}</Text> : null}
+            <View style={styles.sizeBar}>
+              {[6, 11, 18].map((sz, i) => (
+                <Pressable
+                  key={sz}
+                  accessibilityRole="button"
+                  onPress={() => setPencilSize(sz)}
+                  style={[styles.sizeChip, pencilSize === sz && styles.sizeChipActive]}
+                >
+                  <Text style={styles.sizeChipTxt}>{i === 0 ? 'S' : i === 1 ? 'M' : 'L'}</Text>
+                </Pressable>
+              ))}
             </View>
+          </View>
 
-            {/* 5 TOOL BUTTONS ROW: Pencil | Eraser | Clear | Undo | Redo (MATCHING REF 1) */}
-            <View style={styles.toolsRowFive}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setTool('pencil')}
-                style={[styles.toolCardBtn, tool === 'pencil' && styles.toolCardBtnActive]}
-              >
-                <Text style={styles.toolCardIcon}>✏️</Text>
-                <Text style={[styles.toolCardTxt, tool === 'pencil' && styles.toolCardTxtActive]}>
-                  {t('Pencil', 'பென்சில்')}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setTool('eraser')}
-                style={[styles.toolCardBtn, tool === 'eraser' && styles.toolCardBtnActive]}
-              >
-                <Text style={styles.toolCardIcon}>🧼</Text>
-                <Text style={[styles.toolCardTxt, tool === 'eraser' && styles.toolCardTxtActive]}>
-                  {t('Eraser', 'அழி')}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={resetTraceCanvas}
-                style={styles.toolCardBtn}
-              >
-                <Text style={styles.toolCardIcon}>🗑️</Text>
-                <Text style={[styles.toolCardTxt, { color: '#DC2626' }]}>{t('Clear', 'துடை')}</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={!canUndo}
-                onPress={handleTraceUndo}
-                style={[styles.toolCardBtn, !canUndo && { opacity: 0.45 }]}
-              >
-                <Text style={styles.toolCardIcon}>↩️</Text>
-                <Text style={[styles.toolCardTxt, { color: '#2563EB' }]}>{t('Undo', 'பின்')}</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={!canRedo}
-                onPress={handleTraceRedo}
-                style={[styles.toolCardBtn, !canRedo && { opacity: 0.45 }]}
-              >
-                <Text style={styles.toolCardIcon}>↪️</Text>
-                <Text style={[styles.toolCardTxt, { color: '#0EA5E9' }]}>{t('Redo', 'முன்')}</Text>
-              </Pressable>
-            </View>
-
-            {/* COLOUR DOTS + CHECK TRACE */}
-            <View style={styles.coloursAndCheckRow}>
-              <View style={styles.coloursStrip}>
-                {TRACE_COLOURS.map((hex) => {
-                  const selected = pencilColor === hex && tool === 'pencil';
-                  return (
-                    <Pressable
-                      key={hex}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setPencilColor(hex);
-                        setTool('pencil');
-                      }}
-                      style={[
-                        styles.colourDot,
-                        { backgroundColor: hex },
-                        selected && styles.colourDotSelected,
-                      ]}
-                    >
-                      {selected ? (
-                        <Text style={[styles.dotCheckTxt, { color: hex === '#FACC15' ? '#0F172A' : '#FFFFFF' }]}>
-                          ✓
-                        </Text>
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
+          {/* Interactive White Dotted Tracing Canvas */}
+          <View style={styles.traceCanvasOuter}>
+            {celebrateMsg ? (
+              <View style={styles.celebrateStarBadge}>
+                <Text style={styles.celebrateStarTxt}>⭐ {celebrateMsg}</Text>
               </View>
+            ) : null}
 
-              <Pressable
-                accessibilityRole="button"
-                disabled={submitting}
-                onPress={() => {
-                  const m = evaluateTraceMetrics();
-                  void submitTraceCompletion(
-                    Math.max(coveragePct, m.coveragePct),
-                    drawnPointsRef.current.length,
-                    m.accuracyPct,
-                    m.offPathRatio,
-                    true
-                  );
-                }}
-                style={styles.checkTraceBtn}
+            {Platform.OS === 'web' ? (
+              <View
+                style={
+                  {
+                    position: 'relative',
+                    width: '100%',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: 16,
+                    overflow: 'hidden',
+                    overscrollBehavior: 'none',
+                    touchAction: 'none',
+                  } as any
+                }
               >
-                <Text style={styles.checkTraceTxt}>
-                  ✓ {submitting ? t('Checking...', 'சரிபார்க்கிறது...') : t('Check Trace', 'சரிபார்')}
-                </Text>
-              </Pressable>
-            </View>
+                <canvas
+                  ref={guideCanvasRef}
+                  width={T_W}
+                  height={T_H}
+                  aria-label={`Immutable dotted tracing guide for ${activeItem.label}`}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: '100%',
+                    height: '100%',
+                    pointerEvents: 'none',
+                    zIndex: 1,
+                  }}
+                />
+                <canvas
+                  ref={canvasRef}
+                  width={T_W}
+                  height={T_H}
+                  aria-label={`Trace canvas for ${activeItem.label}`}
+                  onPointerDown={handleDown}
+                  onPointerMove={handleMove}
+                  onPointerUp={handleUp}
+                  onPointerCancel={handleUp}
+                  onPointerLeave={handleUp}
+                  style={{
+                    position: 'relative',
+                    zIndex: 2,
+                    width: '100%',
+                    height: 'auto',
+                    aspectRatio: '540 / 380',
+                    borderRadius: 16,
+                    touchAction: 'none',
+                    cursor: tool === 'eraser' ? 'cell' : 'crosshair',
+                    display: 'block',
+                    backgroundColor: 'transparent',
+                  }}
+                />
+              </View>
+            ) : null}
 
-            {/* BOTTOM NAVIGATION STRIP: < Prev | A / 26 | Next > (MATCHING REF 1) */}
-            <View style={styles.bottomBar}>
+            {warningMsg ? <Text style={styles.warnHintTxt}>⚠️ {warningMsg}</Text> : null}
+          </View>
+
+          {/* 5 Tool Buttons: Pencil | Eraser | Clear | Undo | Redo */}
+          <View style={styles.toolsRowFive}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setTool('pencil')}
+              style={[styles.toolCardBtn, tool === 'pencil' && styles.toolCardBtnActive]}
+            >
+              <Text style={styles.toolCardIcon}>✏️</Text>
+              <Text style={[styles.toolCardTxt, tool === 'pencil' && styles.toolCardTxtActive]}>
+                {t('Pencil', 'பென்சில்')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setTool('eraser')}
+              style={[styles.toolCardBtn, tool === 'eraser' && styles.toolCardBtnActive]}
+            >
+              <Text style={styles.toolCardIcon}>🧼</Text>
+              <Text style={[styles.toolCardTxt, tool === 'eraser' && styles.toolCardTxtActive]}>
+                {t('Eraser', 'அழிப்பான்')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={resetTraceCanvas}
+              style={styles.toolCardBtn}
+            >
+              <Text style={styles.toolCardIcon}>🗑️</Text>
+              <Text style={styles.toolCardTxt}>{t('Clear', 'அழி')}</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleTraceUndo}
+              disabled={!canUndo}
+              style={[styles.toolCardBtn, !canUndo && { opacity: 0.45 }]}
+            >
+              <Text style={styles.toolCardIcon}>↩️</Text>
+              <Text style={styles.toolCardTxt}>{t('Undo', 'பின்செல்')}</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleTraceRedo}
+              disabled={!canRedo}
+              style={[styles.toolCardBtn, !canRedo && { opacity: 0.45 }]}
+            >
+              <Text style={styles.toolCardIcon}>↪️</Text>
+              <Text style={styles.toolCardTxt}>{t('Redo', 'முன்செல்')}</Text>
+            </Pressable>
+          </View>
+
+          {/* Primary Done & Next + Prev/Next Round Navigation */}
+          <View style={styles.doneNextWrap}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleDoneAndNext}
+              disabled={submitting}
+              style={[styles.doneNextBtn, submitting && { opacity: 0.6 }]}
+            >
+              <Text style={styles.doneNextTxt}>
+                {submitting
+                  ? t('Saving...', 'சேமிக்கிறது...')
+                  : activeIdx < items.length - 1
+                    ? `✓ ${t('Done & Next', 'முடிந்தது & அடுத்து')}`
+                    : `✓ ${t('Finish Category', 'பிரிவை முடிக்கவும்')}`}
+              </Text>
+            </Pressable>
+
+            <View style={styles.prevNextRow}>
               <Pressable
                 accessibilityRole="button"
                 disabled={activeIdx <= 0}
-                onPress={() => setActiveIdx((i) => Math.max(0, i - 1))}
-                style={[styles.navPrevBtn, activeIdx <= 0 && { opacity: 0.45 }]}
+                onPress={() => {
+                  setCelebrateMsg(null);
+                  setActiveIdx((i) => Math.max(0, i - 1));
+                }}
+                style={[styles.stepNavBtn, activeIdx <= 0 && { opacity: 0.45 }]}
               >
-                <Text style={styles.navPrevTxt}>‹ {t('Prev', 'முந்தைய')}</Text>
+                <Text style={styles.stepNavTxt}>← {t('Previous', 'முந்தைய')}</Text>
               </Pressable>
-
-              <View style={styles.centerFractionPill}>
-                <Text style={styles.itemFractionTxt}>
-                  {activeItem.label} / {items.length}
-                </Text>
-              </View>
 
               <Pressable
                 accessibilityRole="button"
                 disabled={activeIdx >= items.length - 1}
-                onPress={() => setActiveIdx((i) => Math.min(items.length - 1, i + 1))}
-                style={[styles.navNextBtn, activeIdx >= items.length - 1 && { opacity: 0.45 }]}
+                onPress={() => {
+                  setCelebrateMsg(null);
+                  setActiveIdx((i) => Math.min(items.length - 1, i + 1));
+                }}
+                style={[styles.stepNavBtn, activeIdx >= items.length - 1 && { opacity: 0.45 }]}
               >
-                <Text style={styles.navNextTxt}>{t('Next', 'அடுத்து')} ›</Text>
+                <Text style={styles.stepNavTxt}>{t('Next Round', 'அடுத்த சுற்று')} →</Text>
               </Pressable>
             </View>
-          </>
-        ) : null}
-      </View>
+          </View>
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { gap: 8, width: '100%', maxWidth: 820, alignSelf: 'center' },
-  topHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  pageRoot: {
+    width: '100%',
+    maxWidth: 880,
+    alignSelf: 'center',
+    gap: 10,
+    paddingBottom: 24,
   },
-  starPill: {
-    backgroundColor: '#14532D',
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: '#4ADE80',
+  // ---------------- LEVEL 1: CATEGORY HERO ----------------
+  heroBannerCard: {
+    position: 'relative',
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    backgroundColor: '#DCFCE7',
+    minHeight: 112,
+    justifyContent: 'center',
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 10,
   },
-  starPillTxt: { color: '#FDE047', fontWeight: '900', fontSize: 13 },
-  topCatBar: { gap: 6, paddingVertical: 2 },
-  topCatWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 2 },
-  selectHeadRow: {
+  heroBannerBg: {
+    position: 'absolute',
+    inset: 0,
+    width: '100%',
+    height: '100%',
+  },
+  heroBannerInner: {
+    zIndex: 2,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
   },
-  selectTitleTxt: { fontSize: 15, fontWeight: '900', color: '#14532D' },
-  resumeTraceBtn: {
-    backgroundColor: '#16A34A',
+  heroMascotWrap: {
+    flexShrink: 0,
+  },
+  heroBoardCol: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+  },
+  heroTopRightWrap: {
+    flexShrink: 0,
+    alignSelf: 'flex-start',
+    paddingTop: 2,
+  },
+  overallStarBadge: {
+    backgroundColor: '#15803D',
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    elevation: 2,
+  },
+  overallStarBadgeTxt: {
+    color: '#FEF08A',
+    fontWeight: '900',
+    fontSize: 12.5,
+  },
+  // ---------------- CATEGORY VERTICAL LIST (REF 1) ----------------
+  catListCol: {
+    gap: 10,
+  },
+  catCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 20,
+    borderWidth: 2.5,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  catLeftArtWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 2,
+  },
+  catArtImg: {
+    width: 78,
+    height: 54,
+  },
+  catMiddleCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  catCardTitle: {
+    fontSize: 17,
+    fontWeight: '900',
+    color: '#1E1B4B',
+  },
+  catCardTitleCompact: {
+    fontSize: 15,
+  },
+  catCardDesc: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#475569',
+    lineHeight: 16,
+  },
+  catCardDescCompact: {
+    fontSize: 11.5,
+    lineHeight: 15,
+  },
+  catRightCol: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  catCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+  },
+  catCountCheck: {
+    color: '#16A34A',
+    fontWeight: '900',
+    fontSize: 12,
+  },
+  catCountTxt: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#166534',
+  },
+  catStartBtn: {
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 7,
+    minWidth: 82,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    elevation: 2,
   },
-  resumeTraceTxt: { fontSize: 12.5, fontWeight: '900', color: '#FFFFFF' },
-  traceCardsGrid: {
+  catStartBtnTxt: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 12.5,
+  },
+  overallProgressCard: {
+    marginTop: 2,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingTop: 4,
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  tracePickCard: {
-    minWidth: 66,
-    flexGrow: 1,
-    maxWidth: 108,
-    backgroundColor: '#F8FAFC',
+  overallTargetCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FEF2F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  overallBarCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  overallBarLabel: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  overallTrack: {
+    height: 11,
+    borderRadius: 999,
+    backgroundColor: '#CBD5E1',
+    overflow: 'hidden',
+  },
+  overallFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#22C55E',
+  },
+  overallCounter: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    color: '#14532D',
+    flexShrink: 0,
+  },
+  backFunZoneLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  backFunZoneLinkTxt: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#15803D',
+  },
+  // ---------------- LEVEL 2: ROUND SELECTION (REF 2) ----------------
+  roundsBreadcrumbBar: {
+    backgroundColor: '#ECFDF5',
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingVertical: 8,
-    paddingHorizontal: 6,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
   },
-  tracePickCardDone: { backgroundColor: '#DCFCE7', borderColor: '#22C55E' },
-  tracePickCardNext: { backgroundColor: '#EFF6FF', borderColor: '#3B82F6', borderWidth: 2 },
-  tracePickChar: { fontSize: 20, fontWeight: '900', color: '#0F172A' },
-  tracePickMeta: { fontSize: 10.5, fontWeight: '800', color: '#475569' },
-  backToGridBtn: {
-    backgroundColor: '#F1F5F9',
+  roundsBreadcrumbBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  roundsBreadcrumbArrow: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  roundsBreadcrumbTxt: {
+    fontSize: 14.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  roundsHeroCard: {
+    position: 'relative',
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#86EFAC',
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  roundsHeroTopRow: {
+    zIndex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  roundsInstructionPill: {
+    zIndex: 2,
+    alignSelf: 'center',
+    backgroundColor: '#FFFBEB',
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderWidth: 1.5,
+    borderColor: '#FDE047',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    maxWidth: '100%',
+  },
+  roundsInstructionTxt: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#713F12',
+    textAlign: 'center',
+  },
+  roundsProgressBarCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  roundsProgressLabel: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#14532D',
+    flexShrink: 0,
+  },
+  roundsTrack: {
+    flex: 1,
+    height: 11,
+    borderRadius: 999,
+    backgroundColor: '#CBD5E1',
+    overflow: 'hidden',
+  },
+  roundsFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#16A34A',
+  },
+  roundsPctTxt: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: '#14532D',
+    flexShrink: 0,
+  },
+  roundsListCol: {
+    gap: 10,
+  },
+  roundCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 20,
+    borderWidth: 2.5,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  roundThumbFrame: {
+    position: 'relative',
+    width: 76,
+    height: 76,
+    borderRadius: 16,
+    borderWidth: 2.5,
+    backgroundColor: '#FFFFFF',
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    overflow: 'hidden',
+  },
+  roundThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  roundLeafDecor: {
+    position: 'absolute',
+    left: 2,
+    bottom: 1,
+    fontSize: 12,
+  },
+  roundMidCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  roundBadgePill: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 2.5,
+  },
+  roundBadgeTxt: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 11,
+  },
+  roundCardTitle: {
+    fontSize: 15.5,
+    fontWeight: '900',
+    color: '#1E1B4B',
+  },
+  roundCardTitleCompact: {
+    fontSize: 14.5,
+  },
+  roundCardDesc: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    lineHeight: 16,
+  },
+  roundRightCol: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 4,
+    flexShrink: 0,
+  },
+  completedChip: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  completedChipTxt: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 11.5,
+  },
+  scoreStarTxt: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  traceAgainBtn: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  traceAgainBtnTxt: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 11.5,
+  },
+  roundStartBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    minWidth: 86,
+    alignItems: 'center',
+    elevation: 2,
+  },
+  roundStartBtnTxt: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 13.5,
+  },
+  // ---------------- LEVEL 3: TRACING CANVAS WORKSPACE ----------------
+  traceTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: '#ECFDF5',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#A7F3D0',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  traceBackBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  traceBackTxt: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  traceRoundChip: {
+    backgroundColor: '#15803D',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  traceRoundChipTxt: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  traceAccuracyPill: {
+    backgroundColor: '#FEF9C3',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#FACC15',
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
-  backToGridTxt: { fontSize: 11.5, fontWeight: '900', color: '#1E293B' },
-  refMiniBox: {
-    minWidth: 34,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: '#FEF9C3',
-    borderWidth: 1.5,
-    borderColor: '#FACC15',
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+  traceAccuracyTxt: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#854D0E',
   },
-  refMiniChar: { fontSize: 15, fontWeight: '900', color: '#854D0E' },
-  topCatPill: {
+  traceMainCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  topCatPillActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
-  topCatTxt: { fontSize: 12.5, fontWeight: '800', color: '#1E293B' },
-  topCatTxtActive: { color: '#FFFFFF' },
-  boardCard: {
-    width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.96)',
-    borderRadius: radii.xl,
-    borderWidth: 2.5,
-    borderColor: '#4ADE80',
-    padding: 10,
-    gap: 8,
-  },
-  canvasCaptionBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  wordHintTxt: { fontSize: 13.5, fontWeight: '900', color: '#0F172A', flex: 1 },
-  traceCanvasOuter: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.lg,
+    borderRadius: 22,
     borderWidth: 2,
     borderColor: '#86EFAC',
-    padding: 4,
-    position: 'relative',
+    padding: 12,
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
   },
-  speakerFloatBtn: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    zIndex: 8,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#16A34A',
+  traceHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  traceItemHeadline: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  traceItemSub: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#475569',
+    marginTop: 2,
+  },
+  speakCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#ECFDF5',
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: '#4ADE80',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
-  speakerFloatTxt: { fontSize: 17 },
-  celebrateStarBadge: {
-    backgroundColor: '#FEF08A',
-    borderColor: '#F59E0B',
-    borderWidth: 2,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    alignSelf: 'center',
-    marginBottom: 4,
-  },
-  celebrateStarTxt: { fontSize: 13, fontWeight: '900', color: '#92400E' },
-  warnHintTxt: { fontSize: 12, fontWeight: '800', color: '#B45309', textAlign: 'center', marginTop: 4 },
-  sizeBar: { flexDirection: 'row', gap: 4 },
-  sizeChip: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    alignItems: 'center',
-  },
-  sizeChipActive: { backgroundColor: '#DCFCE7', borderColor: '#16A34A' },
-  sizeChipTxt: { fontSize: 11, fontWeight: '900', color: '#0F172A' },
-  toolsRowFive: {
+  controlsBand: {
     flexDirection: 'row',
-    gap: 6,
-    width: '100%',
-  },
-  toolCardBtn: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingVertical: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  toolCardBtnActive: {
-    backgroundColor: '#DCFCE7',
-    borderColor: '#16A34A',
-    borderWidth: 2,
-  },
-  toolCardIcon: { fontSize: 16 },
-  toolCardTxt: { fontSize: 11, fontWeight: '800', color: '#0F172A' },
-  toolCardTxtActive: { color: '#14532D', fontWeight: '900' },
-  coloursAndCheckRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
+    backgroundColor: '#F0FDF4',
+    borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: '#DCFCE7',
+    borderColor: '#BBF7D0',
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
-  coloursStrip: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap' },
-  colourDot: {
+  coloursRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  colorDot: {
     width: 28,
     height: 28,
-    borderRadius: 999,
+    borderRadius: 14,
     borderWidth: 2,
     borderColor: '#FFFFFF',
+  },
+  colorDotSelected: {
+    borderWidth: 3,
+    borderColor: '#0F172A',
+    transform: [{ scale: 1.1 }],
+  },
+  sizeBar: {
+    flexDirection: 'row',
+    gap: 5,
+    flexShrink: 0,
+  },
+  sizeChip: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  colourDotSelected: { borderColor: '#0F172A', borderWidth: 3 },
-  dotCheckTxt: { fontSize: 13, fontWeight: '900' },
-  checkTraceBtn: {
+  sizeChipActive: {
+    borderColor: '#16A34A',
+    backgroundColor: '#DCFCE7',
+  },
+  sizeChipTxt: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#1E293B',
+  },
+  traceCanvasOuter: {
+    position: 'relative',
+    borderRadius: 18,
+    borderWidth: 2.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    padding: 4,
+    gap: 6,
+  },
+  celebrateStarBadge: {
+    backgroundColor: '#ECFDF5',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#22C55E',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  celebrateStarTxt: {
+    color: '#14532D',
+    fontWeight: '900',
+    fontSize: 13.5,
+    textAlign: 'center',
+  },
+  warnHintTxt: {
+    color: '#B45309',
+    fontWeight: '800',
+    fontSize: 12.5,
+    textAlign: 'center',
+    paddingVertical: 4,
+  },
+  toolsRowFive: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  toolCardBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    paddingVertical: 8,
+    gap: 2,
+  },
+  toolCardBtnActive: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#16A34A',
+  },
+  toolCardIcon: {
+    fontSize: 16,
+  },
+  toolCardTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  toolCardTxtActive: {
+    color: '#14532D',
+  },
+  doneNextWrap: {
+    gap: 8,
+    marginTop: 2,
+  },
+  doneNextBtn: {
     backgroundColor: '#16A34A',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 12,
     alignItems: 'center',
-  },
-  checkTraceTxt: { fontSize: 12.5, fontWeight: '900', color: '#FFFFFF' },
-  bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingTop: 2,
-  },
-  navPrevBtn: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 999,
     borderWidth: 2,
-    borderColor: '#16A34A',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    borderColor: '#86EFAC',
+    elevation: 2,
   },
-  navPrevTxt: { fontSize: 13.5, fontWeight: '900', color: '#15803D' },
-  centerFractionPill: {
-    backgroundColor: '#DCFCE7',
+  doneNextTxt: {
+    color: '#FFFFFF',
+    fontSize: 15.5,
+    fontWeight: '900',
+  },
+  prevNextRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  stepNavBtn: {
+    flex: 1,
+    backgroundColor: '#F0FDF4',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  stepNavTxt: {
+    fontSize: 12.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  // ---------------- SHARED FEEDBACK / LOADING ----------------
+  loadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: '#BBF7D0',
+    padding: 28,
+    alignItems: 'center',
+    gap: 10,
+  },
+  loadingTxt: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#166534',
+  },
+  errTxt: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#B91C1C',
+    textAlign: 'center',
+  },
+  retryBtn: {
+    backgroundColor: '#16A34A',
     borderRadius: 999,
     paddingHorizontal: 18,
-    paddingVertical: 7,
-    alignItems: 'center',
+    paddingVertical: 9,
   },
-  itemFractionTxt: { fontSize: 13.5, fontWeight: '900', color: '#14532D' },
-  navNextBtn: {
-    backgroundColor: '#16A34A',
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+  retryBtnTxt: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 13.5,
   },
-  navNextTxt: { fontSize: 13.5, fontWeight: '900', color: '#FFFFFF' },
 });

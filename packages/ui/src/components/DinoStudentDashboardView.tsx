@@ -1554,12 +1554,13 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, drawing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, drawing, tracing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
           {width < 680 &&
           activeView !== 'dashboard' &&
           activeView !== 'module' &&
           activeView !== 'fun_zone' &&
           activeView !== 'fun_drawing' &&
+          activeView !== 'fun_tracing' &&
           activeView !== 'fun_storytelling' &&
           activeView !== 'fun_rhymes' &&
           !(activeView === 'academy_live' && liveRoomActive) ? (
@@ -1573,9 +1574,7 @@ export function DinoStudentDashboardView({
                       ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
                       : activeView === 'profile'
                         ? `👤 ${t('Student Profile', 'மாணவர் சுயவிவரம்')}`
-                        : activeView === 'fun_tracing'
-                              ? `✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`
-                              : activeView === 'academy'
+                        : activeView === 'academy'
                                     ? `🎓 ${t('Dino Academy', 'டைனோ அகாடமி')}`
                                     : activeView === 'academy_live'
                                       ? `📡 ${t('Live Classes', 'நேரலை வகுப்புகள்')}`
@@ -2643,6 +2642,7 @@ export function DinoStudentDashboardView({
                   apiUrl={apiUrl}
                   onCoinsChanged={() => void refreshProfile(apiUrl)}
                   onInteractionLockChange={setCanvasScrollLock}
+                  onBackToFunZone={() => setActiveView('fun_zone')}
                 />
               ) : null}
 

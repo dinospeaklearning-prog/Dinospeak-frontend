@@ -453,3 +453,143 @@ export function getRhymeStageUri(illKey: string): string {
     </svg>
   `);
 }
+
+export function getTraceCategoryArtUri(categoryKey: string): string {
+  switch (categoryKey) {
+    case 'uppercase':
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <path d="M22 18 L25 12 L28 18 L34 21 L28 24 L25 30 L22 24 L16 21 Z" fill="#FACC15"/>
+          <path d="M122 14 L124 10 L126 14 L130 16 L126 18 L124 22 L122 18 L118 16 Z" fill="#FACC15"/>
+          <text x="8" y="76" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="60" font-weight="900" fill="#EF4444" stroke="#B91C1C" stroke-width="3">A</text>
+          <text x="51" y="64" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="56" font-weight="900" fill="#FACC15" stroke="#B45309" stroke-width="3">B</text>
+          <text x="95" y="78" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="58" font-weight="900" fill="#3B82F6" stroke="#1D4ED8" stroke-width="3">C</text>
+          <circle cx="88" cy="24" r="3" fill="#EC4899"/>
+          <circle cx="48" cy="80" r="3" fill="#F59E0B"/>
+        </svg>
+      `);
+    case 'lowercase':
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <circle cx="24" cy="22" r="3" fill="#A855F7"/>
+          <path d="M124 16 L126 11 L128 16 L133 18 L128 20 L126 25 L124 20 L119 18 Z" fill="#FACC15"/>
+          <text x="10" y="74" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="58" font-weight="900" fill="#EC4899" stroke="#9D174D" stroke-width="3">a</text>
+          <text x="52" y="68" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="60" font-weight="900" fill="#8B5CF6" stroke="#5B21B6" stroke-width="3">b</text>
+          <text x="98" y="76" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="58" font-weight="900" fill="#F97316" stroke="#9A3412" stroke-width="3">c</text>
+        </svg>
+      `);
+    case 'numbers':
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <path d="M84 14 L86 9 L88 14 L93 16 L88 18 L86 23 L84 18 L79 16 Z" fill="#FACC15"/>
+          <text x="12" y="76" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="60" font-weight="900" fill="#3B82F6" stroke="#1D4ED8" stroke-width="3">1</text>
+          <text x="52" y="74" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="62" font-weight="900" fill="#EC4899" stroke="#9D174D" stroke-width="3">2</text>
+          <text x="96" y="78" font-family="Arial Rounded MT Bold, Comic Sans MS, sans-serif" font-size="60" font-weight="900" fill="#22C55E" stroke="#15803D" stroke-width="3">3</text>
+        </svg>
+      `);
+    case 'shapes':
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <circle cx="38" cy="28" r="20" fill="#EF4444" stroke="#991B1B" stroke-width="2.5"/>
+          <polygon points="104,8 128,46 80,46" fill="#FACC15" stroke="#B45309" stroke-width="2.5" stroke-linejoin="round"/>
+          <rect x="20" y="54" width="36" height="34" rx="7" fill="#3B82F6" stroke="#1D4ED8" stroke-width="2.5"/>
+          <polygon points="104,52 111,66 126,68 115,78 118,92 104,85 90,92 93,78 82,68 97,66" fill="#A855F7" stroke="#6B21A8" stroke-width="2.5" stroke-linejoin="round"/>
+          <circle cx="99" cy="72" r="2" fill="#1E293B"/>
+          <circle cx="109" cy="72" r="2" fill="#1E293B"/>
+          <path d="M100 78 Q104 82 108 78" fill="none" stroke="#1E293B" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      `);
+    case 'patterns':
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <rect x="4" y="8" width="142" height="80" rx="14" fill="#FFFFFF" stroke="#DCFCE7" stroke-width="3"/>
+          <path d="M16 32 Q30 14 44 32 T72 32 T100 32 T128 32" fill="none" stroke="#EC4899" stroke-width="4" stroke-dasharray="4 4" stroke-linecap="round"/>
+          <circle cx="16" cy="32" r="4" fill="#EC4899"/>
+          <line x1="16" y1="52" x2="132" y2="52" stroke="#94A3B8" stroke-width="3" stroke-dasharray="6 5" stroke-linecap="round"/>
+          <circle cx="16" cy="52" r="4" fill="#64748B"/>
+          <path d="M16 74 L36 62 L56 76 L76 62 L96 76 L116 62 L132 74" fill="none" stroke="#3B82F6" stroke-width="4" stroke-dasharray="4 4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="16" cy="74" r="4" fill="#EF4444"/>
+        </svg>
+      `);
+    case 'words':
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <rect x="4" y="10" width="142" height="76" rx="14" fill="#FFFFFF" stroke="#E2B07E" stroke-width="4"/>
+          <text x="12" y="59" font-family="Arial Rounded MT Bold, sans-serif" font-size="34" font-weight="900" fill="none" stroke="#334155" stroke-width="2.2" stroke-dasharray="4 3">CAT</text>
+          <polygon points="103,42 108,26 116,38" fill="#F97316"/>
+          <polygon points="135,42 130,26 122,38" fill="#F97316"/>
+          <circle cx="119" cy="54" r="18" fill="#FDBA74" stroke="#C2410C" stroke-width="2.5"/>
+          <circle cx="113" cy="52" r="2.6" fill="#1E293B"/>
+          <circle cx="125" cy="52" r="2.6" fill="#1E293B"/>
+          <path d="M115 60 Q119 64 123 60" fill="none" stroke="#1E293B" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      `);
+    default:
+      return svgToDataUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" width="150" height="96" viewBox="0 0 150 96">
+          <text x="14" y="72" font-size="52" font-weight="900" fill="#16A34A" stroke="#14532D" stroke-width="2">அ ஆ</text>
+        </svg>
+      `);
+  }
+}
+
+export function getTraceItemDottedThumbUri(
+  strokes?: Array<{ label: string; points: [number, number][] }>,
+  displayChar?: string,
+  accentStroke = '#334155',
+): string {
+  const validStrokes = (strokes || []).filter((s) => Array.isArray(s.points) && s.points.length >= 2);
+  let pathsSvg = '';
+  let dotsSvg = '';
+  let arrowsSvg = '';
+
+  if (validStrokes.length > 0) {
+    validStrokes.forEach((s, idx) => {
+      const pts = s.points;
+      const d = pts
+        .map(([x, y], pi) => `${pi === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`)
+        .join(' ');
+      pathsSvg += `<path d="${d}" fill="none" stroke="${accentStroke}" stroke-width="5.2" stroke-dasharray="4.2 4.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const [sx, sy] = pts[0];
+      if (idx === 0) {
+        dotsSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#FFFFFF"/><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="4.8" fill="#EF4444"/>`;
+      } else {
+        dotsSvg += `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="3.4" fill="#EF4444"/>`;
+      }
+      if (pts.length >= 2) {
+        const [p1x, p1y] = pts[pts.length - 2];
+        const [p2x, p2y] = pts[pts.length - 1];
+        const dx = p2x - p1x;
+        const dy = p2y - p1y;
+        const len = Math.hypot(dx, dy);
+        if (len > 0.5) {
+          const ux = dx / len;
+          const uy = dy / len;
+          const px = -uy;
+          const py = ux;
+          const tipX = p2x + ux * 2.5;
+          const tipY = p2y + uy * 2.5;
+          const b1X = p2x - ux * 5 + px * 3.8;
+          const b1Y = p2y - uy * 5 + py * 3.8;
+          const b2X = p2x - ux * 5 - px * 3.8;
+          const b2Y = p2y - uy * 5 - py * 3.8;
+          arrowsSvg += `<polygon points="${tipX.toFixed(1)},${tipY.toFixed(1)} ${b1X.toFixed(1)},${b1Y.toFixed(1)} ${b2X.toFixed(1)},${b2Y.toFixed(1)}" fill="#334155"/>`;
+        }
+      }
+    });
+  } else {
+    const label = (displayChar || '?').replace(/&/g, '&amp;').replace(/</g, '&lt;').slice(0, 6);
+    const fontSize = label.length >= 3 ? 28 : label.length === 2 ? 40 : 56;
+    pathsSvg = `<text x="50" y="${50 + Math.round(fontSize * 0.34)}" text-anchor="middle" font-family="Arial Rounded MT Bold, sans-serif" font-size="${fontSize}" font-weight="900" fill="none" stroke="${accentStroke}" stroke-width="2.4" stroke-dasharray="3.8 2.8">${label}</text>`;
+    dotsSvg = `<circle cx="32" cy="24" r="4.5" fill="#EF4444"/>`;
+  }
+
+  return svgToDataUri(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="110" height="110" viewBox="0 0 100 100">
+      <rect width="100" height="100" rx="16" fill="#FFFFFF"/>
+      ${pathsSvg}
+      ${arrowsSvg}
+      ${dotsSvg}
+    </svg>
+  `);
+}
