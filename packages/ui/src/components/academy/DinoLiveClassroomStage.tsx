@@ -21,6 +21,13 @@ import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { radii } from '../../theme/tokens';
 import { LiveQuizStateOut } from './AcademyTypes';
 import { DinoLiveCompletionScreen, DinoLiveQuizPanel } from './DinoLiveQuizAndCompletion';
+import {
+  CLASS_HEADER_BOOKS_URI,
+  STAGE_BOOKS_BL_URI,
+  STAGE_LEAVES_BR_URI,
+  STAGE_LEAVES_TL_URI,
+  STAGE_PENCIL_CUP_BR_URI,
+} from './LiveClassroomArtwork';
 
 export interface LiveParticipantEntry {
   peer_id: string;
@@ -207,7 +214,9 @@ export function DinoLiveClassroomStage({
   const [participants, setParticipants] = useState<LiveParticipantEntry[]>([]);
   const [messages, setMessages] = useState<LiveChatEntry[]>([]);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [rightTab, setRightTab] = useState<'chat' | 'participants' | 'quiz' | 'info'>('chat');
+  const [rightTab, setRightTab] = useState<'chat' | 'participants' | 'quiz' | 'notes' | 'info'>('chat');
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [waveformBars, setWaveformBars] = useState<number[]>([0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22]);
   const [liveQuiz, setLiveQuiz] = useState<LiveQuizStateOut | null>(null);
   const [batchRoster, setBatchRoster] = useState<{
     course_name?: string;
@@ -460,6 +469,77 @@ export function DinoLiveClassroomStage({
       stopAllMediaAndPeers();
     };
   }, [stopAllMediaAndPeers]);
+
+  // Track Fullscreen API state so button toggles accurately between Fullscreen / Exit Fullscreen
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Real-time incoming teacher audio waveform analyser (driven solely by WebRTC audio energy)
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      role !== 'student' ||
+      phase !== 'live' ||
+      !hasRemoteAudioTrack ||
+      !remoteAudioStreamRef.current
+    ) {
+      setWaveformBars([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]);
+      return undefined;
+    }
+
+    const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return undefined;
+
+    let ctx: AudioContext | null = null;
+    let source: MediaStreamAudioSourceNode | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    try {
+      const activeCtx: AudioContext = new AudioCtx();
+      ctx = activeCtx;
+      const analyser = activeCtx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.72;
+      source = activeCtx.createMediaStreamSource(remoteAudioStreamRef.current);
+      source.connect(analyser);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      timer = setInterval(() => {
+        if (ctx?.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
+        analyser.getByteFrequencyData(bins);
+        // Pick 9 speech-range frequency bands (1..18) normalized 0.18..1.0
+        const indices = [1, 2, 3, 4, 6, 8, 10, 12, 15];
+        setWaveformBars(
+          indices.map((idx) => {
+            const val = (bins[idx] || 0) / 255;
+            return Number(Math.max(0.18, Math.min(1, val * 1.45)).toFixed(2));
+          })
+        );
+      }, 95);
+    } catch {
+      setWaveformBars([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]);
+    }
+
+    return () => {
+      if (timer) clearInterval(timer);
+      try {
+        source?.disconnect();
+      } catch {
+        // ignore
+      }
+      try {
+        void ctx?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [hasRemoteAudioTrack, phase, role]);
 
   // Warn teacher on accidental page close while live
   useEffect(() => {
@@ -1800,7 +1880,7 @@ export function DinoLiveClassroomStage({
   }
 
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, role === 'student' && styles.studentJungleShell]}>
       {/* COMPACT DEDICATED HEADER */}
       {role === 'teacher' ? (
         <View style={styles.teacherCompactHeader}>
@@ -1837,16 +1917,33 @@ export function DinoLiveClassroomStage({
         </View>
       ) : (
         <View style={styles.studentCompactHeader}>
-          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-            <Text style={styles.studentBarTitle} numberOfLines={1}>
+          <Image
+            source={{ uri: CLASS_HEADER_BOOKS_URI }}
+            style={[styles.headerBooksImg, isCompact && { width: 38, height: 32 }]}
+            resizeMode="contain"
+          />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text style={[styles.studentBarTitle, isCompact && { fontSize: 14.5 }]} numberOfLines={2}>
               {displayBatchOrClass}
             </Text>
-            <Text style={styles.studentBarSub} numberOfLines={1}>
-              👩‍🏫 {sessionInfo?.teacher_name || teacherName} • {displayTopic}
-            </Text>
+            <View style={styles.studentMetaBadgeRow}>
+              <Text style={styles.studentTeacherTxt} numberOfLines={1}>
+                👩‍🏫 {sessionInfo?.teacher_name || teacherName}
+              </Text>
+              <View style={styles.topicCreamPill}>
+                <Text style={styles.topicCreamTxt} numberOfLines={1}>
+                  🎯 {t('Topic', 'தலைப்பு')}: {displayTopic}
+                </Text>
+              </View>
+            </View>
           </View>
-          <View style={styles.liveTimerBadge}>
-            <Text style={styles.liveRedTxt}>● LIVE {formatClock(elapsedSec)}</Text>
+          <View style={styles.headerRightCol}>
+            <View style={styles.liveTimerBadge}>
+              <Text style={styles.liveRedTxt}>● LIVE {formatClock(elapsedSec)}</Text>
+            </View>
+            <View style={styles.headerCountPill}>
+              <Text style={styles.headerCountTxt}>👥 {participants.length}</Text>
+            </View>
           </View>
         </View>
       )}
@@ -1970,29 +2067,84 @@ export function DinoLiveClassroomStage({
                   </View>
                 ) : null}
               </>
-            ) : (
-              /* Teacher Camera Off / Standby Avatar View (Never a blank unexplained black rectangle!) */
-              <View style={styles.standbyOverlay}>
-                {role === 'student' && teacherPhotoUri ? (
-                  <Image source={{ uri: teacherPhotoUri }} style={styles.teacherAvatarBig} resizeMode="cover" />
-                ) : (
-                  <Image source={dinoBuddy} style={[styles.standbyMascot, isCompact && { width: 84, height: 84 }]} resizeMode="contain" />
-                )}
-                <Text style={styles.standbyTitle}>
-                  {role === 'teacher'
-                    ? phase === 'live'
-                      ? micOn
-                        ? t('Teacher Audio Active • Camera Off', 'ஆடியோ இயக்கம் • கேமரா OFF')
-                        : t('Live Classroom Active • Enable Cam or Share Screen', 'நேரலை இயக்கம் • கேமரா அல்லது திரைப் பகிர்வு')
-                      : t('Ready for Live Class', 'நேரலை வகுப்பிற்குத் தயார்')
-                    : sessionInfo?.teacher_online === false
+            ) : role === 'student' ? (
+              /* Student Camera-Off Dark Navy Stage Matching Reference Image (Zero duplicate title/topic inside!) */
+              <View style={styles.studentNavyStage}>
+                {/* Corner Jungle & Stationery Decor (Shown ONLY when Camera/Screen Off so video is never obstructed) */}
+                <Image
+                  source={{ uri: STAGE_LEAVES_TL_URI }}
+                  style={styles.stageDecorTL}
+                  resizeMode="contain"
+                />
+                <Image
+                  source={{ uri: STAGE_BOOKS_BL_URI }}
+                  style={styles.stageDecorBL}
+                  resizeMode="contain"
+                />
+                <Image
+                  source={{ uri: STAGE_LEAVES_BR_URI }}
+                  style={styles.stageDecorLeavesBR}
+                  resizeMode="contain"
+                />
+                <Image
+                  source={{ uri: STAGE_PENCIL_CUP_BR_URI }}
+                  style={styles.stageDecorCupBR}
+                  resizeMode="contain"
+                />
+
+                <View style={styles.standbyOverlay}>
+                  <Image
+                    source={dinoBuddy}
+                    style={[styles.standbyMascot, isCompact && { width: 88, height: 88 }]}
+                    resizeMode="contain"
+                  />
+                  <Text style={[styles.standbyTitle, isCompact && { fontSize: 17 }]}>
+                    {sessionInfo?.teacher_online === false
                       ? t('Teacher Reconnecting...', 'ஆசிரியர் மீண்டும் இணைகிறார்...')
-                      : hasRemoteAudioTrack || sessionInfo?.mic_active
-                        ? t('Teacher Camera Off • Audio Active', 'ஆசிரியர் கேமரா OFF • ஆடியோ இயக்கம்')
-                        : t('Teacher Camera Off', 'ஆசிரியர் கேமரா OFF')}
+                      : t('Teacher Camera Off', 'ஆசிரியர் கேமரா OFF')}
+                  </Text>
+
+                  {(hasRemoteAudioTrack || sessionInfo?.mic_active) ? (
+                    <View style={{ alignItems: 'center', gap: 6, marginTop: 2 }}>
+                      <View style={styles.audioActiveGreenPill}>
+                        <Text style={styles.audioActiveGreenTxt}>
+                          🎙️ {t('Audio Active', 'ஆடியோ இயக்கம்')}
+                        </Text>
+                      </View>
+                      <View style={styles.waveformRow}>
+                        {waveformBars.map((lvl, bIdx) => (
+                          <View
+                            key={bIdx}
+                            style={[
+                              styles.waveformBar,
+                              { height: Math.round(6 + lvl * 18) },
+                            ]}
+                          />
+                        ))}
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={styles.audioMutedSlatePill}>
+                      <Text style={styles.audioMutedSlateTxt}>
+                        🔇 {t('Audio Off', 'ஆடியோ OFF')}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            ) : (
+              /* Teacher Standby Avatar View */
+              <View style={styles.standbyOverlay}>
+                <Image source={dinoBuddy} style={[styles.standbyMascot, isCompact && { width: 84, height: 84 }]} resizeMode="contain" />
+                <Text style={styles.standbyTitle}>
+                  {phase === 'live'
+                    ? micOn
+                      ? t('Teacher Audio Active • Camera Off', 'ஆடியோ இயக்கம் • கேமரா OFF')
+                      : t('Live Classroom Active • Enable Cam or Share Screen', 'நேரலை இயக்கம் • கேமரா அல்லது திரைப் பகிர்வு')
+                    : t('Ready for Live Class', 'நேரலை வகுப்பிற்குத் தயார்')}
                 </Text>
                 <Text style={styles.standbySub}>
-                  {role === 'teacher' && phase === 'lobby'
+                  {phase === 'lobby'
                     ? t('Test Camera & Microphone below, then tap Start Live Class.', 'கீழே கேமரா & மைக் சரிபார்த்து வகுப்பைத் தொடங்கவும்.')
                     : `${displayBatchOrClass} • ${displayTopic}`}
                 </Text>
@@ -2025,8 +2177,20 @@ export function DinoLiveClassroomStage({
               />
             ) : null}
 
-            {/* Honest Connection / Media Pill */}
-            {phase === 'live' ? (
+            {/* Fullscreen Expand Corner Button inside Student Navy/Video Viewport */}
+            {role === 'student' ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={isFullscreen ? t('Exit Fullscreen', 'முழுத்திரை மூடு') : t('Fullscreen', 'முழுத்திரை')}
+                onPress={handleFullscreen}
+                style={styles.stageCornerFsBtn}
+              >
+                <Text style={styles.stageCornerFsTxt}>{isFullscreen ? '✕' : '⛶'}</Text>
+              </Pressable>
+            ) : null}
+
+            {/* Honest Connection / Media Pill (Teacher always; Student only when streaming video or reconnecting) */}
+            {phase === 'live' && (role === 'teacher' || teacherSendingVideo || rtcState === 'reconnecting') ? (
               <View style={styles.rtcStatusBadge}>
                 <Text style={styles.rtcStatusTxt}>
                   {role === 'student'
@@ -2163,19 +2327,19 @@ export function DinoLiveClassroomStage({
                 )}
               </>
             ) : (
-              /* Student Control Toolbar: 2x2 wrap on < 520px mobile so "Leave Class" NEVER truncates */
-              <View style={[styles.studentControlsRow, width < 520 && styles.studentControlsRowWrap]}>
+              /* Strict Reference-Image 4 Equal-Width Horizontal Classroom Buttons */
+              <View style={styles.studentControlsRow}>
                 <Pressable
                   onPress={() => void handleToggleRaiseHand()}
                   style={[
                     styles.stuCtrlBtn,
-                    width < 520 && styles.stuCtrlBtnHalf,
-                    handRaised && styles.ctrlBtnWarn,
+                    styles.stuBtnYellow,
+                    handRaised && styles.stuBtnYellowRaised,
                   ]}
                 >
-                  <Text style={styles.ctrlIcon}>✋</Text>
-                  <Text style={[styles.stuCtrlLbl, handRaised && { color: '#B45309' }]}>
-                    {handRaised ? t('Lower Hand', 'கை தாழ்த்து') : t('Raise Hand', 'கை உயர்த்து')}
+                  <Text style={styles.stuBtnIcon}>✋</Text>
+                  <Text style={[styles.stuCtrlLbl, { color: '#78350F' }]}>
+                    {handRaised ? t('Lower Hand', 'தாழ்த்து') : t('Raise Hand', 'கை உயர்த்து')}
                   </Text>
                 </Pressable>
 
@@ -2184,57 +2348,57 @@ export function DinoLiveClassroomStage({
                   onPress={() => void handleStudentToggleMic()}
                   style={[
                     styles.stuCtrlBtn,
-                    width < 520 && styles.stuCtrlBtnHalf,
-                    studentMicOn && studentTxStatus === 'transmitting' && styles.ctrlBtnActive,
-                    studentMicOn && studentTxStatus === 'failed' && styles.ctrlBtnWarn,
-                    studentMicOn && studentTxStatus === 'connecting' && styles.ctrlBtnActive,
-                    !studentMicPermitted && styles.ctrlBtnDisabled,
+                    !studentMicPermitted
+                      ? styles.stuBtnMicLocked
+                      : studentMicOn
+                        ? studentTxStatus === 'failed'
+                          ? styles.stuBtnYellowRaised
+                          : styles.stuBtnMicOn
+                        : styles.stuBtnMicPermittedOff,
                   ]}
                 >
-                  <Text style={styles.ctrlIcon}>
-                    {!studentMicPermitted
-                      ? '🔇'
-                      : !studentMicOn
-                        ? '🎙️'
-                        : studentTxStatus === 'failed'
-                          ? '⚠️'
-                          : '🎙️'}
+                  <Text style={styles.stuBtnIcon}>
+                    {!studentMicPermitted ? '🔇' : studentTxStatus === 'failed' ? '⚠️' : '🎙️'}
                   </Text>
                   <Text
                     style={[
                       styles.stuCtrlLbl,
-                      studentMicOn && studentTxStatus === 'transmitting' && styles.ctrlLabelActive,
-                      studentMicOn && studentTxStatus === 'failed' && { color: '#B45309' },
+                      !studentMicPermitted
+                        ? { color: '#475569' }
+                        : studentTxStatus === 'failed'
+                          ? { color: '#B45309' }
+                          : { color: '#14532D' },
                     ]}
                   >
                     {!studentMicPermitted
                       ? t('Mic Locked', 'மைக் பூட்டு')
                       : !studentMicOn
-                        ? t('Speak', 'பேசு')
+                        ? t('Mic OFF', 'மைக் OFF')
                         : studentTxStatus === 'transmitting'
                           ? t('Mic ON', 'மைக் ON')
                           : studentTxStatus === 'failed'
                             ? t('Mic Retry', 'மீண்டும்')
-                            : t('Mic Starting', 'இணைகிறது')}
+                            : t('Starting', 'இணைகிறது')}
                   </Text>
                 </Pressable>
 
                 <Pressable
                   onPress={handleFullscreen}
-                  style={[styles.stuCtrlBtn, width < 520 && styles.stuCtrlBtnHalf]}
+                  style={[styles.stuCtrlBtn, styles.stuBtnFullscreen]}
                 >
-                  <Text style={styles.ctrlIcon}>⛶</Text>
-                  <Text style={styles.stuCtrlLbl}>
-                    {t('Fullscreen', 'முழுத்திரை')}
+                  <Text style={styles.stuBtnIcon}>⛶</Text>
+                  <Text style={[styles.stuCtrlLbl, { color: '#1E293B' }]}>
+                    {isFullscreen ? t('Exit Full', 'மூடு') : t('Fullscreen', 'முழுத்திரை')}
                   </Text>
                 </Pressable>
 
                 <Pressable
                   onPress={() => void handleStudentLeave()}
-                  style={[styles.stuLeaveBtn, width < 520 && styles.stuLeaveBtnHalf]}
+                  style={[styles.stuCtrlBtn, styles.stuLeaveBtn]}
                 >
+                  <Text style={[styles.stuBtnIcon, { color: '#FFFFFF' }]}>🚪</Text>
                   <Text style={styles.stuLeaveTxt}>
-                    🚪 {t('Leave Class', 'வெளியேறு')}
+                    {t('Leave Class', 'வெளியேறு')}
                   </Text>
                 </Pressable>
               </View>
@@ -2242,14 +2406,19 @@ export function DinoLiveClassroomStage({
           </View>
         </View>
 
-        {/* RIGHT / BOTTOM PANEL: Chat | People | Quiz | Info (Desktop 30%) */}
-        <View style={[styles.sidePanel, isDesktop && styles.sidePanelDesktop30]}>
-          <View style={styles.tabSwitchRow}>
+        {/* RIGHT / BOTTOM PANEL: Chat | Participants | Quiz | Notes | Info */}
+        <View style={[styles.sidePanel, role === 'student' && styles.studentSidePanel, isDesktop && styles.sidePanelDesktop30]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabSwitchScrollInner}
+            style={styles.tabSwitchRow}
+          >
             <Pressable
               onPress={() => setRightTab('chat')}
               style={[styles.sideTabBtn, rightTab === 'chat' && styles.sideTabBtnActive]}
             >
-              <Text style={[styles.sideTabTxt, rightTab === 'chat' && styles.sideTabTxtActive]} numberOfLines={1}>
+              <Text style={[styles.sideTabTxt, rightTab === 'chat' && styles.sideTabTxtActive]}>
                 💬 {t('Chat', 'உரையாடல்')}
               </Text>
             </Pressable>
@@ -2257,27 +2426,35 @@ export function DinoLiveClassroomStage({
               onPress={() => setRightTab('participants')}
               style={[styles.sideTabBtn, rightTab === 'participants' && styles.sideTabBtnActive]}
             >
-              <Text style={[styles.sideTabTxt, rightTab === 'participants' && styles.sideTabTxtActive]} numberOfLines={1}>
-                👥 {role === 'teacher' ? `${connectedCount}/${totalAssignedCount}` : `${participants.length}`}
+              <Text style={[styles.sideTabTxt, rightTab === 'participants' && styles.sideTabTxtActive]}>
+                👥 {role === 'teacher' ? `${t('People', 'மாணவர்')} (${connectedCount}/${totalAssignedCount})` : `${t('Participants', 'பங்கேற்பாளர்')} (${participants.length})`}
               </Text>
             </Pressable>
             <Pressable
               onPress={() => setRightTab('quiz')}
               style={[styles.sideTabBtn, rightTab === 'quiz' && styles.sideTabBtnActive]}
             >
-              <Text style={[styles.sideTabTxt, rightTab === 'quiz' && styles.sideTabTxtActive]} numberOfLines={1}>
+              <Text style={[styles.sideTabTxt, rightTab === 'quiz' && styles.sideTabTxtActive]}>
                 {liveQuiz?.status === 'active' ? '🔴 ' : ''}🏆 {t('Quiz', 'வினா')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setRightTab('notes')}
+              style={[styles.sideTabBtn, rightTab === 'notes' && styles.sideTabBtnActive]}
+            >
+              <Text style={[styles.sideTabTxt, rightTab === 'notes' && styles.sideTabTxtActive]}>
+                📝 {t('Notes', 'குறிப்புகள்')}
               </Text>
             </Pressable>
             <Pressable
               onPress={() => setRightTab('info')}
               style={[styles.sideTabBtn, rightTab === 'info' && styles.sideTabBtnActive]}
             >
-              <Text style={[styles.sideTabTxt, rightTab === 'info' && styles.sideTabTxtActive]} numberOfLines={1}>
+              <Text style={[styles.sideTabTxt, rightTab === 'info' && styles.sideTabTxtActive]}>
                 ℹ️ {t('Info', 'விவரம்')}
               </Text>
             </Pressable>
-          </View>
+          </ScrollView>
 
           {rightTab === 'chat' ? (
             <View style={styles.chatPanelBody}>
@@ -2467,6 +2644,47 @@ export function DinoLiveClassroomStage({
               onQuizUpdated={(q) => setLiveQuiz(q)}
               onSessionExpired={onSessionExpired}
             />
+          ) : rightTab === 'notes' ? (
+            <ScrollView style={styles.chatListScroll} contentContainerStyle={{ gap: 8, padding: 12 }} nestedScrollEnabled>
+              <Text style={styles.infoHeading}>📝 {t('Lesson Notes & Materials', 'பாடக் குறிப்புகள்')}</Text>
+              {materialsJson.length > 0 ? (
+                <View style={{ gap: 7 }}>
+                  {materialsJson.map((m, idx) => (
+                    <Pressable
+                      key={idx}
+                      onPress={() => {
+                        const url = m.file_url.startsWith('http')
+                          ? m.file_url
+                          : `${apiUrl.replace(/\/api\/v1$/, '')}${m.file_url.startsWith('/') ? '' : '/'}${m.file_url}`;
+                        void Linking.openURL(url);
+                      }}
+                      style={styles.matCompactRow}
+                    >
+                      <Text style={styles.matCompactTxt} numberOfLines={2}>
+                        📄 {m.title}
+                        {m.size_label ? ` (${m.size_label})` : ''}
+                      </Text>
+                      <Text style={{ color: '#16A34A', fontWeight: '900', fontSize: 13 }}>
+                        ⬇ {t('Open', 'திற')}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptyChatBox}>
+                  <Text style={{ fontSize: 28 }}>📝</Text>
+                  <Text style={styles.emptyChatTitle}>
+                    {t('No lesson notes attached yet', 'பாடக் குறிப்புகள் இன்னும் இணைக்கப்படவில்லை')}
+                  </Text>
+                  <Text style={styles.emptyChatSub}>
+                    {t(
+                      'When your teacher or admin attaches study PDFs or materials to this session, they will appear right here.',
+                      'இந்த வகுப்பிற்கான பாடக் கோப்புகள் இணைக்கப்படும்போது இங்கே காணலாம்.'
+                    )}
+                  </Text>
+                </View>
+              )}
+            </ScrollView>
           ) : (
             /* Compact Info + Class Overview + Materials Tab */
             <ScrollView style={styles.chatListScroll} contentContainerStyle={{ gap: 8, padding: 12 }} nestedScrollEnabled>
@@ -2574,6 +2792,14 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     paddingBottom: Platform.OS === 'web' ? ('max(28px, env(safe-area-inset-bottom, 28px))' as any) : 28,
   },
+  studentJungleShell: {
+    backgroundColor: '#D9F99D',
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: '#4ADE80',
+    padding: 8,
+    gap: 8,
+  },
   teacherCompactHeader: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -2608,19 +2834,45 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
+    backgroundColor: '#F0F9FF',
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: '#60A5FA',
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
     gap: 8,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  studentBarTitle: { fontSize: 13.5, fontWeight: '900', color: '#064E3B' },
-  studentBarSub: { fontSize: 11, fontWeight: '700', color: '#475569' },
-  liveTimerBadge: { backgroundColor: '#DC2626', borderRadius: radii.pill, paddingHorizontal: 9, paddingVertical: 4, flexShrink: 0 },
+  headerBooksImg: { width: 44, height: 38, flexShrink: 0 },
+  studentBarTitle: { fontSize: 15.5, fontWeight: '900', color: '#0F172A' },
+  studentMetaBadgeRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  studentTeacherTxt: { fontSize: 12, fontWeight: '800', color: '#334155' },
+  topicCreamPill: {
+    backgroundColor: '#FEF9C3',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#FDE047',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    maxWidth: '100%',
+  },
+  topicCreamTxt: { fontSize: 11.5, fontWeight: '800', color: '#713F12' },
+  headerRightCol: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+  liveTimerBadge: { backgroundColor: '#EF4444', borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 5, flexShrink: 0 },
+  headerCountPill: {
+    backgroundColor: '#DBEAFE',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#93C5FD',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  headerCountTxt: { fontSize: 12, fontWeight: '900', color: '#1E3A8A' },
   liveRedPill: { backgroundColor: '#DC2626', borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 3 },
-  liveRedTxt: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  liveRedTxt: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '900' },
   errBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2656,20 +2908,76 @@ const styles = StyleSheet.create({
   videoColDesktop70: { flex: 7, minWidth: 0 },
   videoViewport: {
     height: 430,
-    backgroundColor: '#0F172A',
-    borderRadius: 18,
-    borderWidth: 2,
+    backgroundColor: '#0A1E42',
+    borderRadius: 20,
+    borderWidth: 2.5,
     borderColor: '#22C55E',
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  videoViewportCompact: { height: 210 },
-  standbyOverlay: { alignItems: 'center', justifyContent: 'center', padding: 14, gap: 8 },
+  videoViewportCompact: { height: 220 },
+  studentNavyStage: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#0A1E42',
+  },
+  stageDecorTL: { position: 'absolute', top: 0, left: 0, width: 78, height: 72, opacity: 0.92 },
+  stageDecorBL: { position: 'absolute', bottom: 4, left: 6, width: 76, height: 58, opacity: 0.95 },
+  stageDecorLeavesBR: { position: 'absolute', bottom: 0, right: 0, width: 82, height: 82, opacity: 0.9 },
+  stageDecorCupBR: { position: 'absolute', bottom: 6, right: 12, width: 52, height: 58, opacity: 0.96 },
+  stageCornerFsBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    zIndex: 6,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.36)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stageCornerFsTxt: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
+  audioActiveGreenPill: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#4ADE80',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  audioActiveGreenTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  audioMutedSlatePill: {
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  audioMutedSlateTxt: { color: '#CBD5E1', fontSize: 11.5, fontWeight: '800' },
+  waveformRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 26,
+  },
+  waveformBar: {
+    width: 5,
+    borderRadius: 3,
+    backgroundColor: '#4ADE80',
+  },
+  standbyOverlay: { alignItems: 'center', justifyContent: 'center', padding: 12, gap: 6, zIndex: 3 },
   standbyMascot: { width: 108, height: 108 },
   teacherAvatarBig: { width: 84, height: 84, borderRadius: 42, borderWidth: 3, borderColor: '#4ADE80' },
-  standbyTitle: { fontSize: 15.5, fontWeight: '900', color: '#FFFFFF', textAlign: 'center' },
+  standbyTitle: { fontSize: 18, fontWeight: '900', color: '#FFFFFF', textAlign: 'center' },
   standbySub: { fontSize: 12, fontWeight: '600', color: '#CBD5E1', textAlign: 'center', maxWidth: 420 },
   screenSharingStageCard: {
     flex: 1,
@@ -2762,7 +3070,7 @@ const styles = StyleSheet.create({
     padding: 8,
     gap: 8,
   },
-  controlBarCompact: { padding: 6, gap: 6 },
+  controlBarCompact: { backgroundColor: 'transparent', borderWidth: 0, padding: 0, gap: 0 },
   controlGroup: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
   ctrlBtn: {
     alignItems: 'center',
@@ -2783,52 +3091,40 @@ const styles = StyleSheet.create({
   ctrlLabelActive: { color: '#15803D' },
   studentControlsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     justifyContent: 'space-between',
     gap: 6,
     width: '100%',
   },
-  studentControlsRowWrap: {
-    flexWrap: 'wrap',
-    gap: 8,
-  },
   stuCtrlBtn: {
     flex: 1,
     minWidth: 0,
+    height: 60,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingHorizontal: 6,
-    paddingVertical: 7,
+    borderRadius: 15,
+    borderWidth: 2,
+    paddingHorizontal: 3,
+    paddingVertical: 6,
+    gap: 2,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  stuCtrlBtnHalf: {
-    flex: undefined,
-    width: '48.5%',
-    flexDirection: 'row',
-    gap: 6,
-    paddingVertical: 9,
-    paddingHorizontal: 8,
-  },
-  stuCtrlLbl: { fontSize: 11.5, fontWeight: '800', color: '#334155', textAlign: 'center' },
+  stuBtnYellow: { backgroundColor: '#FEF9C3', borderColor: '#FACC15' },
+  stuBtnYellowRaised: { backgroundColor: '#FDE68A', borderColor: '#F59E0B' },
+  stuBtnMicOn: { backgroundColor: '#DCFCE7', borderColor: '#22C55E' },
+  stuBtnMicPermittedOff: { backgroundColor: '#ECFDF5', borderColor: '#86EFAC' },
+  stuBtnMicLocked: { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1', opacity: 0.72 },
+  stuBtnFullscreen: { backgroundColor: '#EFF6FF', borderColor: '#93C5FD' },
+  stuBtnIcon: { fontSize: 19, lineHeight: 21 },
+  stuCtrlLbl: { fontSize: 11, fontWeight: '900', color: '#1E293B', textAlign: 'center' },
   stuLeaveBtn: {
-    flex: 1.15,
-    minWidth: 0,
-    backgroundColor: '#DC2626',
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#EF4444',
+    borderColor: '#DC2626',
   },
-  stuLeaveBtnHalf: {
-    flex: undefined,
-    width: '48.5%',
-    paddingVertical: 10,
-  },
-  stuLeaveTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900', textAlign: 'center' },
+  stuLeaveTxt: { color: '#FFFFFF', fontSize: 11, fontWeight: '900', textAlign: 'center' },
   startLiveBtn: {
     backgroundColor: '#16A34A',
     borderRadius: radii.pill,
@@ -2845,40 +3141,60 @@ const styles = StyleSheet.create({
   endLiveTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
   sidePanel: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderRadius: 18,
+    borderWidth: 2,
     borderColor: '#E2E8F0',
-    height: 350,
-    maxHeight: 400,
+    height: 310,
+    maxHeight: 370,
     overflow: 'hidden',
     width: '100%',
   },
-  sidePanelDesktop30: { flex: 3, height: undefined, minWidth: 290, maxWidth: 400, maxHeight: 540, minHeight: 460 },
-  tabSwitchRow: {
-    flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
-    padding: 4,
-    gap: 4,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+  studentSidePanel: {
+    borderColor: '#86EFAC',
+    borderRadius: 20,
+    height: 295,
+    maxHeight: 340,
   },
-  sideTabBtn: { flex: 1, alignItems: 'center', borderRadius: 10, paddingVertical: 7, minWidth: 0, paddingHorizontal: 4 },
-  sideTabBtnActive: { backgroundColor: '#16A34A' },
-  sideTabTxt: { fontSize: 11.5, fontWeight: '800', color: '#334155' },
+  sidePanelDesktop30: { flex: 3, height: undefined, minWidth: 300, maxWidth: 420, maxHeight: 540, minHeight: 460 },
+  tabSwitchRow: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#E2E8F0',
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  tabSwitchScrollInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  sideTabBtn: {
+    alignItems: 'center',
+    borderRadius: 999,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  sideTabBtnActive: { backgroundColor: '#16A34A', borderColor: '#15803D' },
+  sideTabTxt: { fontSize: 12, fontWeight: '800', color: '#334155' },
   sideTabTxtActive: { color: '#FFFFFF' },
   chatPanelBody: { flex: 1, minHeight: 0 },
   chatListScroll: { flex: 1, minHeight: 0 },
-  emptyChatBox: { paddingVertical: 22, alignItems: 'center', gap: 6 },
+  emptyChatBox: { paddingVertical: 18, alignItems: 'center', gap: 5 },
   emptyChatTitle: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
   emptyChatSub: { fontSize: 12, fontWeight: '600', color: '#64748B', textAlign: 'center', paddingHorizontal: 12 },
-  chatBubble: { borderRadius: 12, padding: 8, gap: 3, borderWidth: 1, borderColor: '#E2E8F0' },
+  chatBubble: { borderRadius: 14, paddingHorizontal: 11, paddingVertical: 8, gap: 2, borderWidth: 1.5 },
   chatBubbleTeacher: { backgroundColor: '#ECFDF5', borderColor: '#86EFAC' },
-  chatBubbleStudent: { backgroundColor: '#F8FAFC' },
+  chatBubbleStudent: { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' },
   chatBubblePinned: { borderColor: '#F59E0B', borderWidth: 1.5, backgroundColor: '#FFFBEB' },
-  chatHeadRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
-  chatSender: { fontSize: 11.5, fontWeight: '900', color: '#0F172A' },
-  chatTime: { fontSize: 10.5, fontWeight: '600', color: '#64748B' },
-  chatBodyTxt: { fontSize: 12.5, fontWeight: '600', color: '#1E293B' },
+  chatHeadRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
+  chatSender: { fontSize: 12.5, fontWeight: '900', color: '#0F172A' },
+  chatTime: { fontSize: 11, fontWeight: '700', color: '#64748B' },
+  chatBodyTxt: { fontSize: 13, fontWeight: '600', color: '#1E293B' },
   chatModRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
   modLink: { fontSize: 11, fontWeight: '800', color: '#2563EB' },
   chatComposer: {
