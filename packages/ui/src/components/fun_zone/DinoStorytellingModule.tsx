@@ -13,6 +13,7 @@ import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
+import forestBannerBg from '../../assets/funzone-forest-banner.webp';
 import { getStorySceneUri } from './FunZoneArtAssets';
 import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
@@ -59,21 +60,23 @@ interface StoryQuizQuestion {
 }
 
 const STORY_CATEGORIES: { key: string; icon: string; en: string; ta: string }[] = [
-  { key: 'all', icon: '📚', en: 'All Stories', ta: 'அனைத்து கதைகள்' },
+  { key: 'all', icon: '📖', en: 'All Stories', ta: 'அனைத்து கதைகள்' },
   { key: 'moral', icon: '⭐', en: 'Moral Stories', ta: 'நீதிக் கதைகள்' },
-  { key: 'animal', icon: '🦁', en: 'Animal Stories', ta: 'விலங்குக் கதைகள்' },
+  { key: 'animal', icon: '🐾', en: 'Animal Stories', ta: 'விலங்குக் கதைகள்' },
   { key: 'bedtime', icon: '🌙', en: 'Bedtime Stories', ta: 'இரவு கதைகள்' },
-  { key: 'educational', icon: '🔬', en: 'Educational Stories', ta: 'கல்விக் கதைகள்' },
-  { key: 'folk', icon: '🪷', en: 'Folk Tales', ta: 'நாட்டுப்புறக் கதைகள்' },
-  { key: 'short', icon: '⚡', en: 'Short Stories', ta: 'சிறு கதைகள்' },
+  { key: 'educational', icon: '🎓', en: 'Educational Stories', ta: 'கல்விக் கதைகள்' },
+  { key: 'folk', icon: '🌸', en: 'Folk Tales', ta: 'நாட்டுப்புறக் கதைகள்' },
 ];
 
 const CARD_PALETTES = [
-  { bg: '#F0FDF4', border: '#86EFAC' },
-  { bg: '#FEFCE8', border: '#FDE047' },
-  { bg: '#EFF6FF', border: '#93C5FD' },
-  { bg: '#FFF7ED', border: '#FDBA74' },
+  { bg: '#FEF9C3', border: '#FDE047' },
+  { bg: '#FCE7F3', border: '#F9A8D4' },
+  { bg: '#E0F2FE', border: '#7DD3FC' },
+  { bg: '#DCFCE7', border: '#86EFAC' },
+  { bg: '#F3E8FF', border: '#D8B4FE' },
 ];
+
+const storiesCache = new Map<string, StorySummary[]>();
 
 function fmtTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -127,15 +130,22 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   const { isTamil, t } = useLanguage();
   const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
 
-  const isWide = width >= 860;
+  const isWide = width >= 760;
+  const isTightPhone = width < 360;
   const activeLang: 'en' | 'ta' = isTamil ? 'ta' : 'en';
 
   const [category, setCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stories, setStories] = useState<StorySummary[]>([]);
+  const initialCacheKey = `${activeLang}:all:`;
+  const [stories, setStories] = useState<StorySummary[]>(
+    () => storiesCache.get(initialCacheKey) ?? []
+  );
   const [selectedStory, setSelectedStory] = useState<StorySummary | null>(null);
   const [quizQuestions, setQuizQuestions] = useState<StoryQuizQuestion[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
+  const [loadingList, setLoadingList] = useState<boolean>(
+    () => !storiesCache.has(initialCacheKey)
+  );
+  const [listError, setListError] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [brokenThumbs, setBrokenThumbs] = useState<Record<number, boolean>>({});
 
@@ -184,12 +194,21 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 
   const loadStories = useCallback(async () => {
     if (!sessionToken) return;
-    setLoadingList(true);
+    const trimmedQ = searchQuery.trim();
+    const cacheKey = `${activeLang}:${category}:${trimmedQ.toLowerCase()}`;
+    const cached = storiesCache.get(cacheKey);
+    if (cached) {
+      setStories(cached);
+      setLoadingList(false);
+    } else {
+      setLoadingList(true);
+    }
+    setListError(null);
     try {
       const params = new URLSearchParams();
       params.set('language', activeLang);
       if (category !== 'all') params.set('category', category);
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+      if (trimmedQ) params.set('q', trimmedQ);
       const res = await fetch(`${apiUrl}/student/fun-zone/stories?${params.toString()}`, {
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
@@ -197,14 +216,27 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         handleUnauthorized();
         return;
       }
-      if (res.ok) {
-        const list = (await res.json()) as StorySummary[];
-        setStories(list);
+      if (!res.ok) {
+        if (!cached) {
+          setListError(
+            t('Could not load stories right now. Please tap Retry.', 'கதைகளை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.')
+          );
+        }
+        return;
+      }
+      const list = (await res.json()) as StorySummary[];
+      storiesCache.set(cacheKey, list);
+      setStories(list);
+    } catch {
+      if (!cached) {
+        setListError(
+          t('Network error while loading stories. Please tap Retry.', 'இணைய பிழை. மீண்டும் முயற்சிக்கவும்.')
+        );
       }
     } finally {
       setLoadingList(false);
     }
-  }, [apiUrl, activeLang, category, searchQuery, sessionToken, handleUnauthorized]);
+  }, [apiUrl, activeLang, category, searchQuery, sessionToken, handleUnauthorized, t]);
 
   useEffect(() => {
     setSelectedStory(null);
@@ -212,15 +244,15 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
     setQuizResult(null);
     setVideoEnded(false);
     setVideoRewardMsg(null);
-    void loadStories();
   }, [activeLang]);
 
   useEffect(() => {
+    const delay = searchQuery.trim() ? 160 : 0;
     const timer = setTimeout(() => {
       void loadStories();
-    }, 180);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [category, searchQuery, loadStories]);
+  }, [category, searchQuery, activeLang, loadStories]);
 
   const clearAllTimers = useCallback(() => {
     if (quizAdvanceTimerRef.current) {
@@ -388,6 +420,14 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 
   const displayTitle = (s: StorySummary) =>
     activeLang === 'ta' ? s.title_ta || s.title_en : s.title_en;
+
+  const displayDescription = (s: StorySummary) => {
+    if (activeLang === 'ta') {
+      if (s.language_mode === 'ta' && s.description) return s.description;
+      return s.moral_ta || s.description || s.moral_en;
+    }
+    return s.description || s.moral_en;
+  };
 
   const displayMoral = (s: StorySummary) =>
     activeLang === 'ta' ? s.moral_ta || s.moral_en : s.moral_en;
@@ -794,31 +834,32 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   }
 
   // ── STORYTELLING DASHBOARD VIEW ───────────────────────────────────────────
-  const doneCount = stories.filter((s) => s.read_completed || s.quiz_completed).length;
-
   return (
     <View style={styles.root}>
-      <View style={styles.heroHeader}>
-        <FunZoneMascot activity="reading" size={68} />
-        <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
-          <WoodenTitleBoard compact title={t('Storytelling', 'கதை நேரம்')} />
-          <Text style={styles.heroSub}>
-            {t('Watch • Listen • Learn • Think', 'பார் • கேள் • கற்று சிந்தி')}
-          </Text>
-        </View>
-        <View style={styles.progressBadge}>
-          <Text style={styles.progressBadgeTxt}>
-            {doneCount}/{stories.length} ✓
-          </Text>
+      {/* Jungle Forest Banner + Book Dino + Wooden Storytelling Title Board */}
+      <View style={styles.forestStage}>
+        <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
+        <View style={[styles.heroTopRow, isTightPhone && styles.heroTopRowTight]}>
+          <View style={styles.mascotWrap}>
+            <FunZoneMascot activity="reading" size={isWide ? 106 : isTightPhone ? 72 : 86} />
+          </View>
+          <View style={styles.heroBoardCol}>
+            <WoodenTitleBoard
+              title={t('📖 Storytelling', '📖 கதை நேரம்')}
+              subtitle={t('Watch • Listen • Learn • Think', 'பார் • கேள் • கற்று சிந்தி')}
+              compact={!isWide}
+            />
+          </View>
         </View>
       </View>
 
+      {/* Search Bar */}
       <View style={styles.searchWrap}>
         <Text style={styles.searchIcon}>🔍</Text>
         <TextInput
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder={t('Search stories by title or topic...', 'கதைப் பெயரைத் தேடுங்கள்...')}
+          placeholder={t('Search stories by title or topic...', 'கதை தலைப்பு அல்லது கருப்பொருளைத் தேடுங்கள்...')}
           placeholderTextColor="#64748B"
           style={styles.searchInput}
         />
@@ -829,6 +870,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         ) : null}
       </View>
 
+      {/* Category Filter Pills */}
       <View style={styles.catWrapRow}>
         {STORY_CATEGORIES.map((c) => {
           const active = category === c.key;
@@ -847,7 +889,18 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
         })}
       </View>
 
-      {loadingList ? (
+      {listError ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>⚠️ {listError}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void loadStories()}
+            style={styles.listRetryBtn}
+          >
+            <Text style={styles.listRetryBtnTxt}>🔄 {t('Retry', 'மீண்டும் முயற்சி')}</Text>
+          </Pressable>
+        </View>
+      ) : loadingList && stories.length === 0 ? (
         <View style={styles.loaderBox}>
           <ActivityIndicator size="large" color="#16A34A" />
         </View>
@@ -862,45 +915,58 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
           </Text>
         </View>
       ) : (
-        <View style={[styles.cardsGrid, isWide && styles.cardsGridWide]}>
+        <View style={styles.cardsStack}>
           {stories.map((item, idx) => {
             const pal = CARD_PALETTES[idx % CARD_PALETTES.length];
+            const isDone = Boolean(item.read_completed || item.quiz_completed);
             return (
               <Pressable
                 key={item.id}
                 accessibilityRole="button"
                 onPress={() => void openStory(item)}
-                style={[
+                style={({ pressed }) => [
                   styles.storyCard,
-                  isWide && styles.storyCardWide,
                   { backgroundColor: pal.bg, borderColor: pal.border },
+                  pressed && styles.cardPressed,
                 ]}
               >
-                <Image
-                  source={{ uri: getThumbUrl(item) }}
-                  style={styles.cardThumb}
-                  resizeMode="cover"
-                  onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}
-                />
+                <View style={[styles.thumbFrame, isWide && styles.thumbFrameWide, isTightPhone && styles.thumbFrameTight]}>
+                  <Image
+                    source={{ uri: getThumbUrl(item) }}
+                    style={styles.cardThumb}
+                    resizeMode="cover"
+                    onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}
+                  />
+                </View>
+
                 <View style={styles.cardInfo}>
-                  <Text style={styles.cardTitle} numberOfLines={2}>
+                  <Text style={[styles.cardTitle, isWide && styles.cardTitleWide]} numberOfLines={2}>
                     {displayTitle(item)}
+                  </Text>
+                  <Text style={styles.cardDesc} numberOfLines={2}>
+                    {displayDescription(item)}
                   </Text>
                   <View style={styles.cardMetaRow}>
                     <Text style={styles.cardMetaTxt}>
-                      {t(`Class ${item.class_min}–${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
+                      📖 {t(`Class ${item.class_min}–${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
                     </Text>
-                    <Text style={styles.cardMetaTxt}>⏱ {fmtTime(item.duration_seconds)}</Text>
-                    {item.quiz_completed ? (
-                      <Text style={styles.doneTag}>🏆 {item.quiz_score_percent}%</Text>
-                    ) : item.read_completed ? (
-                      <Text style={styles.doneTag}>✓</Text>
-                    ) : null}
+                    <Text style={styles.cardMetaDivider}>|</Text>
+                    <Text style={styles.cardMetaTxt}>🕒 {fmtTime(item.duration_seconds)}</Text>
                   </View>
                 </View>
-                <View style={styles.playCircleBtn}>
-                  <Text style={styles.playCircleIcon}>▶</Text>
-                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void openStory(item)}
+                  style={[
+                    styles.ctaPillBtn,
+                    isDone ? styles.ctaReadAgain : styles.ctaStart,
+                  ]}
+                >
+                  <Text style={styles.ctaPillTxt} numberOfLines={1}>
+                    ▶ {isDone ? t('Read Again', 'மீண்டும் படி') : t('Start', 'தொடங்கு')}
+                  </Text>
+                </Pressable>
               </Pressable>
             );
           })}
@@ -911,29 +977,26 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
 }
 
 const styles = StyleSheet.create({
-  root: { width: '100%', gap: 10 },
-  heroHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#BBF7D0',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  heroTitle: { fontSize: 20, fontWeight: '900', color: '#14532D' },
-  heroSub: { fontSize: 12.5, fontWeight: '800', color: '#15803D' },
-  progressBadge: {
-    backgroundColor: '#DCFCE7',
-    borderRadius: 999,
+  root: { width: '100%', maxWidth: 920, alignSelf: 'center', gap: 11, paddingBottom: 16 },
+  forestStage: {
+    position: 'relative',
+    width: '100%',
+    borderRadius: 20,
+    overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: '#16A34A',
+    borderColor: '#86EFAC',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingTop: 10,
+    paddingBottom: 14,
+    minHeight: 110,
+    justifyContent: 'center',
+    backgroundColor: '#DCFCE7',
   },
-  progressBadgeTxt: { fontSize: 12.5, fontWeight: '900', color: '#14532D' },
+  forestBgImg: { position: 'absolute', inset: 0, width: '100%', height: '100%' },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 2 },
+  heroTopRowTight: { gap: 4 },
+  mascotWrap: { alignItems: 'center', justifyContent: 'center' },
+  heroBoardCol: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -941,15 +1004,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  searchIcon: { fontSize: 14 },
+  searchIcon: { fontSize: 15 },
   searchInput: { flex: 1, fontSize: 13.5, fontWeight: '700', color: '#0F172A', paddingVertical: 3 },
   clearSearchTxt: { fontSize: 14, fontWeight: '900', color: '#64748B', paddingHorizontal: 4 },
   catRow: { gap: 8, paddingVertical: 2 },
-  catWrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
+  catWrapRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 7, paddingVertical: 2 },
   captionBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   ccToggleBtn: {
     backgroundColor: '#FFFFFF',
@@ -983,12 +1051,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderColor: '#BBF7D0',
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   catPillActive: { backgroundColor: '#15803D', borderColor: '#14532D' },
-  catPillTxt: { fontSize: 12.5, fontWeight: '800', color: '#1E293B' },
+  catPillTxt: { fontSize: 12.5, fontWeight: '800', color: '#14532D' },
   catPillTxtActive: { color: '#FFFFFF' },
   loaderBox: { paddingVertical: 36, alignItems: 'center' },
   emptyCard: {
@@ -998,48 +1066,71 @@ const styles = StyleSheet.create({
     borderColor: '#FDE68A',
     padding: 20,
     alignItems: 'center',
-    gap: 4,
+    gap: 8,
   },
-  emptyTitle: { fontSize: 16, fontWeight: '900', color: '#92400E', textAlign: 'center' },
+  emptyTitle: { fontSize: 15.5, fontWeight: '900', color: '#92400E', textAlign: 'center' },
   emptySub: { fontSize: 13, fontWeight: '700', color: '#78350F', textAlign: 'center' },
-  cardsGrid: { width: '100%', gap: 10 },
-  cardsGridWide: { flexDirection: 'row', flexWrap: 'wrap' },
+  listRetryBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+  },
+  listRetryBtnTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  cardsStack: { width: '100%', gap: 11 },
   storyCard: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderRadius: 18,
-    borderWidth: 2,
-    padding: 8,
-  },
-  storyCardWide: { width: '49%' },
-  cardThumb: { width: 108, height: 64, borderRadius: 12, backgroundColor: '#E2E8F0' },
-  cardInfo: { flex: 1, minWidth: 0, gap: 4 },
-  cardTitle: { fontSize: 14, fontWeight: '900', color: '#0F172A', lineHeight: 18 },
-  cardMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  cardMetaTxt: { fontSize: 11.5, fontWeight: '800', color: '#475569' },
-  doneTag: {
-    backgroundColor: '#16A34A',
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '900',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  playCircleBtn: {
-    width: 40,
-    height: 40,
     borderRadius: 20,
-    backgroundColor: '#16A34A',
+    borderWidth: 2.5,
+    padding: 9,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  cardPressed: { opacity: 0.94, transform: [{ scale: 0.992 }] },
+  thumbFrame: {
+    width: 104,
+    height: 74,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    padding: 2.5,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  thumbFrameWide: { width: 148, height: 98, borderRadius: 16 },
+  thumbFrameTight: { width: 88, height: 64 },
+  cardThumb: { width: '100%', height: '100%', borderRadius: 11, backgroundColor: '#E2E8F0' },
+  cardInfo: { flex: 1, minWidth: 0, gap: 3 },
+  cardTitle: { fontSize: 14.5, fontWeight: '900', color: '#1E1B4B', lineHeight: 18 },
+  cardTitleWide: { fontSize: 17, lineHeight: 21 },
+  cardDesc: { fontSize: 12, fontWeight: '600', color: '#334155', lineHeight: 16 },
+  cardMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 2 },
+  cardMetaTxt: { fontSize: 11.5, fontWeight: '800', color: '#334155' },
+  cardMetaDivider: { fontSize: 11, fontWeight: '700', color: '#94A3B8' },
+  ctaPillBtn: {
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
+    flexShrink: 0,
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  playCircleIcon: { color: '#FFFFFF', fontSize: 15, fontWeight: '900', marginLeft: 2 },
+  ctaStart: { backgroundColor: '#16A34A', borderColor: '#22C55E' },
+  ctaReadAgain: { backgroundColor: '#9333EA', borderColor: '#A855F7' },
+  ctaPillTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
   playerTopRow: {
     flexDirection: 'row',
     alignItems: 'center',

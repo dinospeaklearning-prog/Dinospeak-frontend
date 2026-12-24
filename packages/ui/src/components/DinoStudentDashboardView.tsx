@@ -1554,11 +1554,13 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone & active live classroom whose stage renders compact bar) */}
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, storytelling, rhymes & active live classroom whose headers render title directly) */}
           {width < 680 &&
           activeView !== 'dashboard' &&
           activeView !== 'module' &&
           activeView !== 'fun_zone' &&
+          activeView !== 'fun_storytelling' &&
+          activeView !== 'fun_rhymes' &&
           !(activeView === 'academy_live' && liveRoomActive) ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
@@ -1574,11 +1576,7 @@ export function DinoStudentDashboardView({
                           ? `🖌️ ${t('Drawing & Colouring', 'வரைதல் & வண்ணம்')}`
                             : activeView === 'fun_tracing'
                               ? `✏️ ${t('Trace with Dino', 'டைனோவுடன் எழுது')}`
-                              : activeView === 'fun_storytelling'
-                                ? `📖 ${t('Storytelling', 'கதை நேரம்')}`
-                                : activeView === 'fun_rhymes'
-                                  ? `🎵 ${t('Rhymes', 'பாடல்கள்')}`
-                                  : activeView === 'academy'
+                              : activeView === 'academy'
                                     ? `🎓 ${t('Dino Academy', 'டைனோ அகாடமி')}`
                                     : activeView === 'academy_live'
                                       ? `📡 ${t('Live Classes', 'நேரலை வகுப்புகள்')}`

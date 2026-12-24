@@ -13,6 +13,7 @@ import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
+import forestBannerBg from '../../assets/funzone-forest-banner.webp';
 import { getRhymeStageUri } from './FunZoneArtAssets';
 import { FunZoneMascot, WoodenTitleBoard } from './FunZoneShared';
 import { extractYoutubeIdClient, YouTubeEmbedPlayer } from './YouTubeEmbedPlayer';
@@ -53,21 +54,24 @@ interface RhymeItem {
 }
 
 const RHYME_CATEGORIES: { key: string; icon: string; en: string; ta: string }[] = [
-  { key: 'all', icon: '🎶', en: 'All', ta: 'அனைத்தும்' },
+  { key: 'all', icon: '🎵', en: 'All Rhymes', ta: 'அனைத்து பாடல்கள்' },
   { key: 'alphabet', icon: '🔤', en: 'Alphabet Rhymes', ta: 'எழுத்துப் பாடல்கள்' },
   { key: 'numbers', icon: '🔢', en: 'Number Rhymes', ta: 'எண் பாடல்கள்' },
-  { key: 'animals', icon: '🦁', en: 'Animal Rhymes', ta: 'விலங்குப் பாடல்கள்' },
+  { key: 'animals', icon: '🐾', en: 'Animal Rhymes', ta: 'விலங்குப் பாடல்கள்' },
   { key: 'action', icon: '🕺', en: 'Action Songs', ta: 'செயல்பாட்டுப் பாடல்கள்' },
-  { key: 'educational', icon: '⭐', en: 'Educational Songs', ta: 'கல்விப் பாடல்கள்' },
+  { key: 'educational', icon: '⭐', en: 'Educational', ta: 'கல்விப் பாடல்கள்' },
   { key: 'tamil', icon: '🪷', en: 'Traditional Tamil', ta: 'பாரம்பரிய தமிழ்' },
 ];
 
 const CARD_PALETTES = [
-  { bg: '#F0FDF4', border: '#86EFAC' },
   { bg: '#FEF9C3', border: '#FDE047' },
-  { bg: '#EFF6FF', border: '#93C5FD' },
-  { bg: '#FDF4FF', border: '#E9D5FF' },
+  { bg: '#FCE7F3', border: '#F9A8D4' },
+  { bg: '#E0F2FE', border: '#7DD3FC' },
+  { bg: '#DCFCE7', border: '#86EFAC' },
+  { bg: '#F3E8FF', border: '#D8B4FE' },
 ];
+
+const rhymesCache = new Map<string, RhymeItem[]>();
 
 function fmtTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -81,12 +85,14 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const { isTamil, t } = useLanguage();
   const { sessionToken, handleUnauthorized, refreshProfile } = useStudentAuth();
 
-  const isWide = width >= 860;
+  const isWide = width >= 760;
+  const isTightPhone = width < 360;
   const activeLang: 'en' | 'ta' = isTamil ? 'ta' : 'en';
 
   const [category, setCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [rhymes, setRhymes] = useState<RhymeItem[]>([]);
+  const initialCacheKey = `${activeLang}:all:`;
+  const [rhymes, setRhymes] = useState<RhymeItem[]>(() => rhymesCache.get(initialCacheKey) ?? []);
   const [selectedRhymeId, setSelectedRhymeId] = useState<number | null>(null);
 
   useRegisterBackStep(
@@ -94,7 +100,8 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
     `rhyme-player-${selectedRhymeId ?? 'none'}`,
     () => setSelectedRhymeId(null),
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(() => !rhymesCache.has(initialCacheKey));
+  const [listError, setListError] = useState<string | null>(null);
   const [currentSec, setCurrentSec] = useState(0);
   const [durSec, setDurSec] = useState(0);
   const [rewardMsg, setRewardMsg] = useState<string | null>(null);
@@ -130,12 +137,21 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
 
   const loadRhymes = useCallback(async () => {
     if (!sessionToken) return;
-    setLoading(true);
+    const trimmedQ = searchQuery.trim();
+    const cacheKey = `${activeLang}:${category}:${trimmedQ.toLowerCase()}`;
+    const cached = rhymesCache.get(cacheKey);
+    if (cached) {
+      setRhymes(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setListError(null);
     try {
       const params = new URLSearchParams();
       params.set('language', activeLang);
       if (category !== 'all') params.set('category', category);
-      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+      if (trimmedQ) params.set('q', trimmedQ);
       const res = await fetch(`${apiUrl}/student/fun-zone/rhymes?${params.toString()}`, {
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
@@ -143,27 +159,41 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         handleUnauthorized();
         return;
       }
-      if (res.ok) {
-        const body = await res.json();
-        setRhymes(body.rhymes || []);
+      if (!res.ok) {
+        if (!cached) {
+          setListError(
+            t('Could not load rhymes right now. Please tap Retry.', 'பாடல்களை ஏற்ற முடியவில்லை. மீண்டும் முயற்சிக்கவும்.')
+          );
+        }
+        return;
+      }
+      const body = await res.json();
+      const list = (body.rhymes || []) as RhymeItem[];
+      rhymesCache.set(cacheKey, list);
+      setRhymes(list);
+    } catch {
+      if (!cached) {
+        setListError(
+          t('Network error while loading rhymes. Please tap Retry.', 'இணைய பிழை. மீண்டும் முயற்சிக்கவும்.')
+        );
       }
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, activeLang, category, searchQuery, sessionToken, handleUnauthorized]);
+  }, [apiUrl, activeLang, category, searchQuery, sessionToken, handleUnauthorized, t]);
 
   useEffect(() => {
     setSelectedRhymeId(null);
     setRewardMsg(null);
-    void loadRhymes();
   }, [activeLang]);
 
   useEffect(() => {
+    const delay = searchQuery.trim() ? 160 : 0;
     const timer = setTimeout(() => {
       void loadRhymes();
-    }, 180);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [category, searchQuery, loadRhymes]);
+  }, [category, searchQuery, activeLang, loadRhymes]);
 
   const selectedRhyme = useMemo(
     () => rhymes.find((r) => r.id === selectedRhymeId) || null,
@@ -240,6 +270,13 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
 
   const displayTitle = (r: RhymeItem) =>
     activeLang === 'ta' ? r.tamil_title || r.title : r.title;
+
+  const displayRhymeDescription = (r: RhymeItem) => {
+    if (r.description && r.description.trim()) return r.description;
+    return activeLang === 'ta'
+      ? `${r.tamil_title || r.title} — பாடி மகிழலாம்!`
+      : `Sing along and enjoy "${r.title}"!`;
+  };
 
   // ── DEDICATED RHYME VIDEO PLAYBACK PAGE ───────────────────────────────────
   if (selectedRhyme) {
@@ -462,23 +499,22 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   }
 
   // ── RHYMES DASHBOARD VIEW ──────────────────────────────────────────────────
-  const completedTotal = rhymes.filter((r) => r.listened_completed).length;
-
   return (
     <View style={styles.root}>
-      {/* Compact Header Strip matching Reference */}
-      <View style={styles.heroHeader}>
-        <FunZoneMascot activity="music" size={68} />
-        <View style={{ flex: 1, minWidth: 160, gap: 4 }}>
-          <WoodenTitleBoard compact title={t('Rhymes', 'பாடல்கள்')} />
-          <Text style={styles.heroSub}>
-            {t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
-          </Text>
-        </View>
-        <View style={styles.progressBadge}>
-          <Text style={styles.progressBadgeTxt}>
-            {completedTotal}/{rhymes.length} ✓
-          </Text>
+      {/* Jungle Forest Banner + Headphone Dino + Wooden Rhymes Title Board */}
+      <View style={styles.forestStage}>
+        <Image source={forestBannerBg} style={styles.forestBgImg} resizeMode="cover" />
+        <View style={[styles.heroTopRow, isTightPhone && styles.heroTopRowTight]}>
+          <View style={styles.mascotWrap}>
+            <FunZoneMascot activity="music" size={isWide ? 106 : isTightPhone ? 72 : 86} />
+          </View>
+          <View style={styles.heroBoardCol}>
+            <WoodenTitleBoard
+              title={t('🎵 Rhymes', '🎵 பாடல்கள்')}
+              subtitle={t('Sing • Listen • Learn • Enjoy', 'பாடு • கேள் • கற்று மகிழ்')}
+              compact={!isWide}
+            />
+          </View>
         </View>
       </View>
 
@@ -488,7 +524,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         <TextInput
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder={t('Search rhymes by title or topic...', 'பாடல் பெயரைத் தேடுங்கள்...')}
+          placeholder={t('Search rhymes by title or topic...', 'பாடல் தலைப்பு அல்லது கருப்பொருளைத் தேடுங்கள்...')}
           placeholderTextColor="#64748B"
           style={styles.searchInput}
         />
@@ -518,7 +554,18 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
         })}
       </View>
 
-      {loading ? (
+      {listError ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>⚠️ {listError}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void loadRhymes()}
+            style={styles.retryBtn}
+          >
+            <Text style={styles.retryBtnTxt}>🔄 {t('Retry', 'மீண்டும் முயற்சி')}</Text>
+          </Pressable>
+        </View>
+      ) : loading && rhymes.length === 0 ? (
         <View style={styles.loaderBox}>
           <ActivityIndicator size="large" color="#16A34A" />
         </View>
@@ -527,54 +574,70 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
           <Text style={styles.emptyTitle}>🎵 {t('No rhymes found', 'பாடல்கள் எதுவும் கிடைக்கவில்லை')}</Text>
           <Text style={styles.emptySub}>
             {t(
-              'Try clearing the search or choosing "All" categories.',
-              'தேடலை மாற்றி அல்லது "அனைத்தும்" வகையைத் தேர்ந்தெடுக்கவும்.'
+              'Try clearing the search or choosing "All Rhymes".',
+              'தேடலை மாற்றி அல்லது "அனைத்து பாடல்கள்" என்பதைத் தேர்ந்தெடுக்கவும்.'
             )}
           </Text>
         </View>
       ) : (
-        <View style={[styles.cardsGrid, isWide && styles.cardsGridWide]}>
+        <View style={styles.cardsStack}>
           {rhymes.map((item, idx) => {
             const pal = CARD_PALETTES[idx % CARD_PALETTES.length];
             const thumb = getThumbUrl(item);
+            const isDone = Boolean(item.listened_completed || item.sing_along_completed);
+            const openThisRhyme = () => {
+              setRewardMsg(null);
+              resetPlaybackTracking(item.duration_seconds || 0);
+              setSelectedRhymeId(item.id);
+            };
             return (
               <Pressable
                 key={item.id}
                 accessibilityRole="button"
-                onPress={() => {
-                  setRewardMsg(null);
-                  resetPlaybackTracking(item.duration_seconds || 0);
-                  setSelectedRhymeId(item.id);
-                }}
-                style={[
+                onPress={openThisRhyme}
+                style={({ pressed }) => [
                   styles.rhymeCard,
-                  isWide && styles.rhymeCardWide,
                   { backgroundColor: pal.bg, borderColor: pal.border },
+                  pressed && styles.cardPressed,
                 ]}
               >
-                <Image
-                  source={{ uri: thumb }}
-                  style={styles.cardThumb}
-                  resizeMode="cover"
-                  onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}
-                />
+                <View style={[styles.thumbFrame, isWide && styles.thumbFrameWide, isTightPhone && styles.thumbFrameTight]}>
+                  <Image
+                    source={{ uri: thumb }}
+                    style={styles.cardThumb}
+                    resizeMode="cover"
+                    onError={() => setBrokenThumbs((prev) => ({ ...prev, [item.id]: true }))}
+                  />
+                </View>
+
                 <View style={styles.cardInfo}>
-                  <Text style={styles.cardTitle} numberOfLines={2}>
+                  <Text style={[styles.cardTitle, isWide && styles.cardTitleWide]} numberOfLines={2}>
                     {displayTitle(item)}
+                  </Text>
+                  <Text style={styles.cardDesc} numberOfLines={2}>
+                    {displayRhymeDescription(item)}
                   </Text>
                   <View style={styles.cardMetaRow}>
                     <Text style={styles.cardMetaTxt}>
-                      {t(`Class ${item.class_min}–${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
+                      📖 {t(`Class ${item.class_min}–${item.class_max}`, `வகுப்பு ${item.class_min}–${item.class_max}`)}
                     </Text>
-                    <Text style={styles.cardMetaTxt}>⏱ {fmtTime(item.duration_seconds)}</Text>
-                    {item.listened_completed ? (
-                      <Text style={styles.doneTag}>✓</Text>
-                    ) : null}
+                    <Text style={styles.cardMetaTxt}>|</Text>
+                    <Text style={styles.cardMetaTxt}>🕒 {fmtTime(item.duration_seconds)}</Text>
                   </View>
                 </View>
-                <View style={styles.playCircleBtn}>
-                  <Text style={styles.playCircleIcon}>▶</Text>
-                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={openThisRhyme}
+                  style={[
+                    styles.ctaPillBtn,
+                    isDone ? styles.ctaReadAgain : styles.ctaStart,
+                  ]}
+                >
+                  <Text style={styles.ctaPillTxt} numberOfLines={1}>
+                    ▶ {isDone ? t('Read Again', 'மீண்டும் பாடு') : t('Start', 'தொடங்கு')}
+                  </Text>
+                </Pressable>
               </Pressable>
             );
           })}
@@ -587,42 +650,30 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
 const styles = StyleSheet.create({
   root: {
     width: '100%',
-    gap: 10,
+    maxWidth: 920,
+    alignSelf: 'center',
+    gap: 11,
+    paddingBottom: 16,
   },
-  heroHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: radii.xl,
-    borderWidth: 2,
-    borderColor: '#BBF7D0',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  heroTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: '#14532D',
-  },
-  heroSub: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#15803D',
-  },
-  progressBadge: {
-    backgroundColor: '#DCFCE7',
-    borderRadius: 999,
+  forestStage: {
+    position: 'relative',
+    width: '100%',
+    borderRadius: 20,
+    overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: '#16A34A',
+    borderColor: '#86EFAC',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingTop: 10,
+    paddingBottom: 14,
+    minHeight: 110,
+    justifyContent: 'center',
+    backgroundColor: '#DCFCE7',
   },
-  progressBadgeTxt: {
-    fontSize: 12.5,
-    fontWeight: '900',
-    color: '#14532D',
-  },
+  forestBgImg: { position: 'absolute', inset: 0, width: '100%', height: '100%' },
+  heroTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 2 },
+  heroTopRowTight: { gap: 4 },
+  mascotWrap: { alignItems: 'center', justifyContent: 'center' },
+  heroBoardCol: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center' },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -630,11 +681,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  searchIcon: { fontSize: 14 },
+  searchIcon: { fontSize: 15 },
   searchInput: {
     flex: 1,
     fontSize: 13.5,
@@ -656,7 +712,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderColor: '#BBF7D0',
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
@@ -667,7 +723,7 @@ const styles = StyleSheet.create({
   catPillTxt: {
     fontSize: 12.5,
     fontWeight: '800',
-    color: '#1E293B',
+    color: '#14532D',
   },
   catPillTxtActive: {
     color: '#FFFFFF',
@@ -680,53 +736,97 @@ const styles = StyleSheet.create({
     borderColor: '#FDE68A',
     padding: 20,
     alignItems: 'center',
-    gap: 4,
+    gap: 8,
   },
-  emptyTitle: { fontSize: 16, fontWeight: '900', color: '#92400E' },
+  emptyTitle: { fontSize: 15.5, fontWeight: '900', color: '#92400E', textAlign: 'center' },
   emptySub: { fontSize: 13, fontWeight: '700', color: '#78350F', textAlign: 'center' },
-  cardsGrid: {
-    width: '100%',
-    gap: 10,
+  retryBtn: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
   },
-  cardsGridWide: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  retryBtnTxt: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  cardsStack: {
+    width: '100%',
+    gap: 11,
   },
   rhymeCard: {
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderRadius: 18,
-    borderWidth: 2,
-    padding: 8,
+    borderRadius: 20,
+    borderWidth: 2.5,
+    padding: 9,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  rhymeCardWide: {
-    width: '49%',
-  },
-  cardThumb: {
+  cardPressed: { opacity: 0.94, transform: [{ scale: 0.992 }] },
+  thumbFrame: {
     width: 104,
-    height: 62,
-    borderRadius: 12,
+    height: 74,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    padding: 2.5,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    overflow: 'hidden',
+    flexShrink: 0,
+  },
+  thumbFrameWide: { width: 148, height: 98, borderRadius: 16 },
+  thumbFrameTight: { width: 88, height: 64 },
+  cardThumb: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 11,
     backgroundColor: '#E2E8F0',
   },
   cardInfo: {
     flex: 1,
     minWidth: 0,
-    gap: 4,
+    gap: 3,
   },
   cardTitle: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '900',
-    color: '#0F172A',
+    color: '#1E1B4B',
     lineHeight: 18,
+  },
+  cardTitleWide: { fontSize: 17, lineHeight: 21 },
+  cardDesc: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+    lineHeight: 16,
   },
   cardMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 5,
+    marginTop: 2,
   },
+  ctaPillBtn: {
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  ctaStart: { backgroundColor: '#16A34A', borderColor: '#22C55E' },
+  ctaReadAgain: { backgroundColor: '#9333EA', borderColor: '#A855F7' },
+  ctaPillTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
   cardMetaTxt: {
     fontSize: 11.5,
     fontWeight: '800',
