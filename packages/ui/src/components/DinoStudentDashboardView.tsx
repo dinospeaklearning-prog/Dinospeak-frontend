@@ -160,6 +160,7 @@ export function DinoStudentDashboardView({
   const [coursesDropdownOpen, setCoursesDropdownOpen] = useState(false);
   const [rewardsDropdownOpen, setRewardsDropdownOpen] = useState(false);
   const [selectedAcademyClassId, setSelectedAcademyClassId] = useState<number | null>(null);
+  const [homeworkInitialTab, setHomeworkInitialTab] = useState<'homework' | 'quiz'>('homework');
 
   const [badgesPayload, setBadgesPayload] = useState<{
     badges: AdventureBadgeItem[];
@@ -2659,10 +2660,9 @@ export function DinoStudentDashboardView({
                 />
               ) : null}
 
-              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV SHOWN ONLY ON SECONDARY PAGES, HIDDEN ON HOMEPAGE & ACTIVE LIVE CLASSROOM) */}
+              {/* VIEW 7: DINO ACADEMY (QUICK SUB-NAV SHOWN ONLY ON SECONDARY PAGES, HIDDEN ON HOMEPAGE, LIVE CLASSES & ACTIVE LIVE CLASSROOM) */}
               {!(activeView === 'academy_live' && liveRoomActive) &&
-              (activeView === 'academy_live' ||
-                activeView === 'academy_recorded' ||
+              (activeView === 'academy_recorded' ||
                 activeView === 'academy_schedule' ||
                 activeView === 'academy_my_classes' ||
                 activeView === 'academy_homework') ? (
@@ -2740,14 +2740,18 @@ export function DinoStudentDashboardView({
                   apiUrl={apiUrl}
                   overallProgressPercent={overallProgressPercent}
                   onNavigate={(sec: AcademySectionKey, classId?: number) => {
-                    if (classId) setSelectedAcademyClassId(classId);
+                    setSelectedAcademyClassId(classId ?? null);
                     setAcademyDropdownOpen(true);
                     setActiveView(sec);
                   }}
                   onNavigateTab={(tab) => {
                     if (tab === 'progress') {
                       setActiveView('progress');
-                    } else if (tab === 'quizzes') {
+                    } else if (tab === 'quizzes' || tab === 'quiz') {
+                      setHomeworkInitialTab('quiz');
+                      setActiveView('academy_homework');
+                    } else if (tab === 'homework') {
+                      setHomeworkInitialTab('homework');
                       setActiveView('academy_homework');
                     }
                   }}
@@ -2768,9 +2772,22 @@ export function DinoStudentDashboardView({
                     }
                   }}
                   onNavigate={(sec: AcademySectionKey, classId?: number) => {
-                    if (classId) setSelectedAcademyClassId(classId);
+                    setSelectedAcademyClassId(classId ?? null);
                     setLiveJoinedFromCourses(false);
                     setActiveView(sec);
+                  }}
+                  onNavigateTab={(tab) => {
+                    if (tab === 'notes') {
+                      onNavigateNotes?.();
+                    } else if (tab === 'homework') {
+                      setHomeworkInitialTab('homework');
+                      setActiveView('academy_homework');
+                    } else if (tab === 'quiz' || tab === 'quizzes') {
+                      setHomeworkInitialTab('quiz');
+                      setActiveView('academy_homework');
+                    } else if (tab === 'progress') {
+                      setActiveView('progress');
+                    }
                   }}
                 />
               ) : null}
@@ -2812,8 +2829,9 @@ export function DinoStudentDashboardView({
               {activeView === 'academy_homework' ? (
                 <DinoAcademyHomeworkQuizzes
                   apiUrl={apiUrl}
+                  initialTab={homeworkInitialTab}
                   onNavigate={(sec: AcademySectionKey, classId?: number) => {
-                    if (classId) setSelectedAcademyClassId(classId);
+                    setSelectedAcademyClassId(classId ?? null);
                     setActiveView(sec);
                   }}
                 />

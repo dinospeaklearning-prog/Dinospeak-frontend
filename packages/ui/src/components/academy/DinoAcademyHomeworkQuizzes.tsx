@@ -28,11 +28,13 @@ import {
 
 export interface DinoAcademyHomeworkQuizzesProps {
   apiUrl: string;
+  initialTab?: 'homework' | 'quiz';
   onNavigate: (sec: AcademySectionKey, classId?: number) => void;
 }
 
 export function DinoAcademyHomeworkQuizzes({
   apiUrl,
+  initialTab = 'homework',
   onNavigate,
 }: DinoAcademyHomeworkQuizzesProps) {
   const { width } = useResponsive();
@@ -43,7 +45,10 @@ export function DinoAcademyHomeworkQuizzes({
   const [landing, setLanding] = useState<AcademyLandingResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<'homework' | 'quiz'>('homework');
+  const [activeTab, setActiveTab] = useState<'homework' | 'quiz'>(initialTab);
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'submitted' | 'graded'>('all');
 

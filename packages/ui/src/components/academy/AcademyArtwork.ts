@@ -359,3 +359,136 @@ export const ICON_NEXT_LIVE_CAL_URI = svgToDataUri(`
   <path d="M4 11 Q4 6 9 6 H23 Q28 6 28 11 V13 H4 Z" fill="#EF4444"/>
   <text x="16" y="24" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" font-weight="bold" fill="#1E293B">17</text>
 </svg>`);
+
+/** Clean wooden board for Live Classes header */
+export const LIVE_WOOD_SIGN_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="110" viewBox="0 0 560 110">
+  <defs>
+    <linearGradient id="lwWood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#C87E36"/>
+      <stop offset="50%" stop-color="#9A5922"/>
+      <stop offset="100%" stop-color="#753E14"/>
+    </linearGradient>
+    <linearGradient id="lwLeaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#86EFAC"/>
+      <stop offset="100%" stop-color="#16A34A"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="40" cy="40" rx="30" ry="13" transform="rotate(-24 40 40)" fill="url(#lwLeaf)" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="30" cy="68" rx="24" ry="10" transform="rotate(14 30 68)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="520" cy="40" rx="30" ry="13" transform="rotate(24 520 40)" fill="url(#lwLeaf)" stroke="#14532D" stroke-width="2"/>
+  <ellipse cx="530" cy="68" rx="24" ry="10" transform="rotate(-14 530 68)" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+  <rect x="28" y="18" width="504" height="78" rx="22" fill="#431E08" opacity="0.32"/>
+  <rect x="26" y="14" width="508" height="76" rx="22" fill="url(#lwWood)" stroke="#582C0B" stroke-width="4"/>
+  <rect x="36" y="21" width="488" height="62" rx="16" fill="none" stroke="#DFA160" stroke-width="1.8" opacity="0.65"/>
+  <circle cx="46" cy="52" r="4.5" fill="#FDE047" stroke="#854D0E" stroke-width="1.8"/>
+  <circle cx="514" cy="52" r="4.5" fill="#FDE047" stroke="#854D0E" stroke-width="1.8"/>
+</svg>`);
+
+/** Quick Access 4 icons matching Live Classes reference image */
+export const QA_MATERIALS_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <rect x="6" y="11" width="36" height="27" rx="5" fill="#EC4899" stroke="#9D174D" stroke-width="2"/>
+  <path d="M9 13 Q24 17 24 17 L24 35 Q16 33 9 34 Z" fill="#FDF2F8"/>
+  <path d="M39 13 Q24 17 24 17 L24 35 Q32 33 39 34 Z" fill="#FCE7F3"/>
+  <line x1="24" y1="16" x2="24" y2="36" stroke="#BE185D" stroke-width="2"/>
+  <line x1="12" y1="20" x2="20" y2="21" stroke="#F472B6" stroke-width="2" stroke-linecap="round"/>
+  <line x1="12" y1="25" x2="20" y2="26" stroke="#F472B6" stroke-width="2" stroke-linecap="round"/>
+  <line x1="28" y1="21" x2="36" y2="20" stroke="#F472B6" stroke-width="2" stroke-linecap="round"/>
+  <line x1="28" y1="26" x2="36" y2="25" stroke="#F472B6" stroke-width="2" stroke-linecap="round"/>
+</svg>`);
+
+export const QA_NOTES_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <path d="M12 7 H30 L38 15 V40 Q38 42 35 42 H12 Q10 42 10 39 V10 Q10 7 12 7 Z" fill="#38BDF8" stroke="#0369A1" stroke-width="2"/>
+  <polygon points="30,7 30,15 38,15" fill="#BAE6FD" stroke="#0369A1" stroke-width="1.5"/>
+  <line x1="15" y1="20" x2="33" y2="20" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+  <line x1="15" y1="26" x2="33" y2="26" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+  <line x1="15" y1="32" x2="27" y2="32" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+</svg>`);
+
+export const QA_HOMEWORK_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <rect x="8" y="9" width="26" height="31" rx="5" fill="#8B5CF6" stroke="#5B21B6" stroke-width="2"/>
+  <line x1="13" y1="18" x2="27" y2="18" stroke="#EDE9FE" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="13" y1="24" x2="27" y2="24" stroke="#EDE9FE" stroke-width="2.4" stroke-linecap="round"/>
+  <line x1="13" y1="30" x2="22" y2="30" stroke="#EDE9FE" stroke-width="2.4" stroke-linecap="round"/>
+  <g transform="rotate(-38 33 27)">
+    <rect x="24" y="22" width="18" height="7" rx="2" fill="#FACC15" stroke="#92400E" stroke-width="1.8"/>
+    <polygon points="24,22 18,25.5 24,29" fill="#FEF3C7" stroke="#92400E" stroke-width="1.4"/>
+    <rect x="39" y="22" width="4" height="7" rx="1" fill="#FB7185"/>
+  </g>
+</svg>`);
+
+export const QA_QUIZ_URI = svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <path d="M12 12 H7 Q5 20 13 22" fill="none" stroke="#D97706" stroke-width="2.5"/>
+  <path d="M36 12 H41 Q43 20 35 22" fill="none" stroke="#D97706" stroke-width="2.5"/>
+  <path d="M14 9 H34 L31 24 Q24 31 17 24 Z" fill="#FACC15" stroke="#B45309" stroke-width="2"/>
+  <rect x="21" y="26" width="6" height="8" fill="#F59E0B"/>
+  <rect x="15" y="34" width="18" height="6" rx="2.5" fill="#B45309"/>
+  <polygon points="24,13 25.5,16.5 29,17 26.5,19.4 27,23 24,21.2 21,23 21.5,19.4 19,17 22.5,16.5" fill="#FEF9C3"/>
+</svg>`);
+
+/** Crisp square card thumbnail for Live Classes list cards matching reference look */
+export function getLiveClassThumbUri(subject: string, title: string, topic?: string): string {
+  const txt = `${subject} ${title} ${topic || ''}`.toLowerCase();
+  const caption = (topic || subject || title || 'Live Class').replace(/[<>&"']/g, '').slice(0, 18);
+
+  if (txt.includes('fraction') || txt.includes('shape')) {
+    return svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="128" viewBox="0 0 140 128">
+  <defs><linearGradient id="lBg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0E7490"/><stop offset="100%" stop-color="#064E3B"/></linearGradient></defs>
+  <rect width="140" height="128" rx="16" fill="url(#lBg1)"/>
+  <circle cx="70" cy="48" r="30" fill="#38BDF8" stroke="#FFFFFF" stroke-width="2.5"/>
+  <path d="M70,48 L70,18 A30,30 0 0,1 100,48 Z" fill="#FACC15"/>
+  <path d="M70,48 L100,48 A30,30 0 0,1 70,78 Z" fill="#F97316"/>
+  <text x="70" y="99" text-anchor="middle" font-family="Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#FFFFFF">${caption}</text>
+  <text x="70" y="115" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="bold" fill="#BAE6FD">Live Lesson</text>
+</svg>`);
+  }
+
+  if (txt.includes('math') || txt.includes('abacus') || txt.includes('vedic')) {
+    return svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="128" viewBox="0 0 140 128">
+  <defs><linearGradient id="lBg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0F766E"/><stop offset="100%" stop-color="#134E4A"/></linearGradient></defs>
+  <rect width="140" height="128" rx="16" fill="url(#lBg2)"/>
+  <rect x="33" y="16" width="32" height="30" rx="7" fill="#F43F5E"/><text x="49" y="39" text-anchor="middle" font-family="Arial,sans-serif" font-size="24" font-weight="bold" fill="#FFFFFF">+</text>
+  <rect x="75" y="16" width="32" height="30" rx="7" fill="#84CC16"/><text x="91" y="39" text-anchor="middle" font-family="Arial,sans-serif" font-size="24" font-weight="bold" fill="#FFFFFF">-</text>
+  <rect x="33" y="52" width="32" height="30" rx="7" fill="#F59E0B"/><text x="49" y="75" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" font-weight="bold" fill="#FFFFFF">×</text>
+  <rect x="75" y="52" width="32" height="30" rx="7" fill="#0EA5E9"/><text x="91" y="75" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" font-weight="bold" fill="#FFFFFF">=</text>
+  <text x="70" y="108" text-anchor="middle" font-family="Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#FFFFFF">${caption}</text>
+</svg>`);
+  }
+
+  if (txt.includes('chess')) {
+    return svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="128" viewBox="0 0 140 128">
+  <defs><linearGradient id="lBgCh" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#312E81"/><stop offset="100%" stop-color="#1E1B4B"/></linearGradient></defs>
+  <rect width="140" height="128" rx="16" fill="url(#lBgCh)"/>
+  <circle cx="70" cy="48" r="28" fill="#4F46E5" stroke="#C7D2FE" stroke-width="2.5"/>
+  <text x="70" y="60" text-anchor="middle" font-family="Arial,sans-serif" font-size="36" fill="#FDE047">♞</text>
+  <text x="70" y="104" text-anchor="middle" font-family="Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#FFFFFF">${caption}</text>
+</svg>`);
+  }
+
+  if (txt.includes('phonic') || txt.includes('english')) {
+    return svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="128" viewBox="0 0 140 128">
+  <defs><linearGradient id="lBgPh" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2563EB"/><stop offset="100%" stop-color="#6D28D9"/></linearGradient></defs>
+  <rect width="140" height="128" rx="16" fill="url(#lBgPh)"/>
+  <rect x="30" y="18" width="80" height="58" rx="14" fill="#FFFFFF" opacity="0.22"/>
+  <text x="70" y="59" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" font-weight="bold" fill="#FDE047">ABC</text>
+  <text x="70" y="104" text-anchor="middle" font-family="Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#FFFFFF">${caption}</text>
+</svg>`);
+  }
+
+  return svgToDataUri(`
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="128" viewBox="0 0 140 128">
+  <defs><linearGradient id="lBgDf" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0EA5E9"/><stop offset="100%" stop-color="#15803D"/></linearGradient></defs>
+  <rect width="140" height="128" rx="16" fill="url(#lBgDf)"/>
+  <circle cx="70" cy="48" r="28" fill="#FFFFFF" opacity="0.24"/>
+  <text x="70" y="58" text-anchor="middle" font-family="Arial,sans-serif" font-size="30" fill="#FFFFFF">📡</text>
+  <text x="70" y="104" text-anchor="middle" font-family="Arial,sans-serif" font-size="13.5" font-weight="bold" fill="#FFFFFF">${caption}</text>
+</svg>`);
+}
