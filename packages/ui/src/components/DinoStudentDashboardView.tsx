@@ -39,6 +39,7 @@ import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCircularProgressRing } from './DinoCircularProgressRing';
 import { DinoLanguageSwitch } from './DinoLanguageSwitch';
+import { DinoLearningJourneyPanel } from './DinoLearningJourneyPanel';
 import { DinoGrammarPracticeModule } from './DinoGrammarPracticeModule';
 import { DinoListeningPracticeModule } from './DinoListeningPracticeModule';
 import { DinoModuleRoundsRunner } from './DinoModuleRoundsRunner';
@@ -185,6 +186,7 @@ export function DinoStudentDashboardView({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const drawerWidth = Math.min(340, Math.max(250, Math.round(width * 0.8)));
   const drawerSlideAnim = useRef(new Animated.Value(-360)).current;
+  const bodyScrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   useEffect(() => {
     if (!isDesktopLayout && mobileMenuOpen) {
@@ -287,6 +289,18 @@ export function DinoStudentDashboardView({
       game_attempts_count: number;
       unlocked_badges_count: number;
       total_badges_count: number;
+      streak_days?: number;
+      lessons_completed?: number;
+      lessons_total?: number;
+      accuracy_percent?: number;
+      assessed_count?: number;
+      daily_goal_completed?: number;
+      daily_goal_target?: number;
+      weekly_activity?: {
+        date: string;
+        day_label: string;
+        count: number;
+      }[];
       activities: {
         activity_key: string;
         label: string;
@@ -317,10 +331,12 @@ export function DinoStudentDashboardView({
   } | null>(null);
   const [liveAcademyPreview, setLiveAcademyPreview] = useState<AcademyClassOut[]>([]);
   const [recordedAcademyPreview, setRecordedAcademyPreview] = useState<AcademyClassOut[]>([]);
+  const [journeyError, setJourneyError] = useState<string | null>(null);
 
   const loadModulesOverview = useCallback(async () => {
     if (!sessionToken) return;
     try {
+      setJourneyError(null);
       const [ovRes, hubRes, bdgRes, acadRes] = await Promise.all([
         fetch(`${apiUrl}/student/modules/overview`, {
           headers: { Authorization: `Bearer ${sessionToken}` },
@@ -363,8 +379,11 @@ export function DinoStudentDashboardView({
         setLiveAcademyPreview(liveList.slice(0, 4));
         setRecordedAcademyPreview(recList.slice(0, 6));
       }
+      if (!ovRes.ok && !hubRes.ok) {
+        setJourneyError('Could not load learning journey data. Tap Refresh to try again.');
+      }
     } catch {
-      // Non-blocking overview fetch
+      setJourneyError('Could not connect to server to refresh learning stats.');
     }
   }, [apiUrl, sessionToken]);
 
@@ -378,6 +397,7 @@ export function DinoStudentDashboardView({
 
   useEffect(() => {
     setCanvasScrollLock(false);
+    bodyScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [activeView]);
 
   const practiceTarget = Math.max(1, student.practiceTarget || 10);
@@ -2105,8 +2125,8 @@ export function DinoStudentDashboardView({
         {/* RIGHT MAIN JUNGLE WORKSPACE (Full available width beside sidebar) */}
         <View style={styles.mainColumn}>
           {/* Top Header Bar: Hamburger + Class (Left) | EN/Tamil + Profile (Right) */}
-          <View style={[styles.topHeader, width < 420 && styles.topHeaderCompact]}>
-            <View style={styles.topHeaderLeft}>
+          <View style={[styles.topHeader, width < 420 && styles.topHeaderCompact, width < 360 && { paddingHorizontal: 8, gap: 4 }]}>
+            <View style={[styles.topHeaderLeft, width < 360 && { gap: 5 }]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('Toggle navigation menu', 'பட்டியை மாற்று')}
@@ -2117,13 +2137,13 @@ export function DinoStudentDashboardView({
                     setMobileMenuOpen((m) => !m);
                   }
                 }}
-                style={styles.hamburgerBtn}
+                style={[styles.hamburgerBtn, width < 360 && { width: 30, height: 30 }]}
               >
-                <Text style={styles.hamburgerIcon}>☰</Text>
+                <Text style={[styles.hamburgerIcon, width < 360 && { fontSize: 16 }]}>☰</Text>
               </Pressable>
 
-              {(!isDesktopLayout && (width >= 450 || (activeView !== 'dashboard' && activeView !== 'shop'))) || activeView === 'profile' || activeView === 'shop' ? (
-                <Text style={[styles.mobileBrandTitle, width < 480 && { fontSize: 16 }]}>
+              {(!isDesktopLayout && (width >= 450 || (activeView !== 'dashboard' && activeView !== 'shop' && activeView !== 'progress'))) || activeView === 'profile' || activeView === 'shop' || activeView === 'progress' ? (
+                <Text style={[styles.mobileBrandTitle, width < 360 ? { fontSize: 13 } : width < 480 && { fontSize: 16 }]}>
                   <Text style={styles.brandDino}>Dino</Text>
                   <Text style={styles.brandSpeak}>Speak</Text>
                 </Text>
@@ -2135,7 +2155,7 @@ export function DinoStudentDashboardView({
                     {width >= 355 ? '🏠 ' : ''}{t('Dashboard', 'முகப்பு')}
                   </Text>
                 </View>
-              ) : activeView === 'profile' || activeView === 'shop' ? null : (
+              ) : activeView === 'profile' || activeView === 'shop' || activeView === 'progress' ? null : (
                 <View style={styles.subpageHeaderGroup}>
                   <Pressable
                     accessibilityRole="button"
@@ -2167,9 +2187,7 @@ export function DinoStudentDashboardView({
                       <Text numberOfLines={1} style={styles.headerPageTitleTxt}>
                         {activeView === 'badges'
                             ? t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')
-                            : activeView === 'progress'
-                              ? t('My Learning Journey', 'என் கற்றல் பயணம்')
-                              : activeView === 'fun_zone'
+                            : activeView === 'fun_zone'
                                   ? t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')
                                   : activeView === 'fun_drawing'
                                     ? t('Drawing & Colouring', 'வரைதல் & வண்ணம்')
@@ -2205,9 +2223,9 @@ export function DinoStudentDashboardView({
               )}
             </View>
 
-            <View style={styles.topHeaderRight}>
+            <View style={[styles.topHeaderRight, width < 360 && { gap: 4 }]}>
               <DinoLanguageSwitch variant={isCompactHeader ? 'header' : 'auth'} />
-              {activeView === 'profile' ? (
+              {activeView === 'profile' || activeView === 'progress' ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t('Live classes & notifications', 'நேரலை வகுப்புகள் & அறிவிப்புகள்')}
@@ -2215,9 +2233,9 @@ export function DinoStudentDashboardView({
                     setActiveView('academy_live');
                     setMobileMenuOpen(false);
                   }}
-                  style={styles.bellHeaderBtn}
+                  style={[styles.bellHeaderBtn, width < 360 && { width: 30, height: 30 }]}
                 >
-                  <Text style={{ fontSize: 16 }}>🔔</Text>
+                  <Text style={{ fontSize: width < 360 ? 14 : 16 }}>🔔</Text>
                   <View style={styles.bellHeaderDot} />
                 </Pressable>
               ) : null}
@@ -2231,6 +2249,7 @@ export function DinoStudentDashboardView({
                 style={({ pressed }) => [
                   styles.avatarPill,
                   (isCompactHeader || activeView === 'profile') && styles.avatarPillCompact,
+                  width < 360 && { width: 30, height: 30 },
                   activeView === 'profile' && styles.avatarPillProfileActive,
                   pressed && styles.navRowPressed,
                 ]}
@@ -2245,10 +2264,11 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, shop, drawing, tracing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, progress, shop, drawing, tracing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
           {width < 680 &&
           activeView !== 'dashboard' &&
           activeView !== 'profile' &&
+          activeView !== 'progress' &&
           activeView !== 'shop' &&
           activeView !== 'module' &&
           activeView !== 'fun_zone' &&
@@ -2266,9 +2286,7 @@ export function DinoStudentDashboardView({
               <Text style={styles.mobileSubpageTitleTxt}>
                 {activeView === 'badges'
                     ? `🏆 ${t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')}`
-                    : activeView === 'progress'
-                      ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
-                      : activeView === 'courses_explore'
+                    : activeView === 'courses_explore'
                                                 ? `🧭 ${t('Explore Courses', 'பாடப்பிரிவுகள்')}`
                                                 : activeView === 'courses_my'
                                                   ? `📖 ${t('My Courses', 'என் பாடப்பிரிவுகள்')}`
@@ -2372,6 +2390,7 @@ export function DinoStudentDashboardView({
             imageStyle={styles.jungleCanvasBgImg}
           >
             <ScrollView
+              ref={bodyScrollRef}
               style={styles.bodyScroll}
               scrollEnabled={!canvasScrollLock}
               contentContainerStyle={[
@@ -2757,289 +2776,67 @@ export function DinoStudentDashboardView({
                 </View>
               ) : null}
 
-              {/* VIEW 3: MY LEARNING JOURNEY VIEW (Complete XP, Levels, Accuracy, Weekly Activity, Daily Goal & Module Breakdown) */}
+              {/* VIEW 3: MY LEARNING JOURNEY VIEW (Reference-matched DinoLearningJourneyPanel) */}
               {activeView === 'progress' ? (
-                <View style={styles.viewStack}>
-                  <View style={styles.sectionTopRow}>
-                    <DinoHeading variant="h1">
-                      🧭 {t('My Learning Journey', 'என் கற்றல் பயணம்')}
-                    </DinoHeading>
-                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                      <DinoButton
-                        label={`▶ ${t('Continue Learning', 'தொடர்ந்து கற்க')}`}
-                        variant="primary"
-                        onPress={handleContinueLearning}
-                      />
-                      <DinoButton
-                        label={refreshing ? t('Refreshing...', 'புதுப்பிக்கிறது...') : t('↻ Refresh', '↻ புதுப்பி')}
-                        variant="outline"
-                        disabled={refreshing}
-                        onPress={() => void handleRefreshStats()}
-                      />
-                    </View>
-                  </View>
-
-                  {/* XP & Level Progression Banner (Real PostgreSQL values) */}
-                  {(() => {
-                    const pLevel = progressHub?.progress.level ?? student.level;
-                    const pTitle = progressHub?.progress.level_title ?? student.levelTitle;
-                    const pTotalXp = progressHub?.progress.total_xp ?? student.totalXp;
-                    const pInLvl = progressHub?.progress.xp_in_current_level ?? pTotalXp % 100;
-                    const pNextXp = Math.max(1, progressHub?.progress.next_level_xp ?? 100);
-                    const pCoins = progressHub?.progress.coins_balance ?? student.coinsBalance;
-                    const xpNeeded = Math.max(0, pNextXp - pInLvl);
-                    const xpPct = Math.min(100, Math.round((pInLvl / pNextXp) * 100));
-                    const allActivities = progressHub?.progress.activities ?? [];
-                    const attemptedActs = allActivities.filter((a) => a.attempts_count > 0);
-                    const completedActs = allActivities.filter((a) => a.status === 'completed' || a.attempts_count > 0).length;
-                    const avgAccuracy =
-                      attemptedActs.length > 0
-                        ? Math.round(
-                            attemptedActs.reduce((acc, a) => acc + a.best_score_percent, 0) /
-                              attemptedActs.length
-                          )
-                        : overallProgressPercent;
-                    const dynCompletedRounds = modulesOverview?.total_completed_rounds ?? student.practiceCompleted;
-                    const dynPublishedRounds = modulesOverview?.total_published_rounds ?? practiceTarget;
-                    const dailyGoalDone = Math.min(practiceTarget, student.practiceCompleted);
-                    const dailyGoalPct = Math.min(100, Math.round((dailyGoalDone / Math.max(1, practiceTarget)) * 100));
-
-                    return (
-                      <>
-                        <View style={styles.summaryCard}>
-                          <View style={[styles.summaryHeaderRow, { flexWrap: 'wrap', gap: 10 }]}>
-                            <View style={{ gap: 4 }}>
-                              <Text style={styles.summaryCardTitle}>
-                                🧭 {t(`Level ${pLevel}: ${pTitle}`, `நிலை ${pLevel}: ${pTitle}`)}
-                              </Text>
-                              <Text style={styles.progressCaption}>
-                                {t(
-                                  `Next Level: Level ${pLevel + 1} (${xpNeeded} XP needed to level up!)`,
-                                  `அடுத்த நிலை: நிலை ${pLevel + 1} (மேலும் ${xpNeeded} XP தேவை)`
-                                )}
-                              </Text>
-                            </View>
-                            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                              <DinoBadge label={`⭐ ${pTotalXp} ${t('Lifetime XP', 'மொத்த XP')}`} tone="amber" />
-                              <DinoBadge label={`🪙 ${pCoins} ${t('Dino Coins', 'நாணயங்கள்')}`} tone="green" />
-                              <DinoBadge label={`✅ ${completedActs}/${Math.max(1, allActivities.length)} ${t('Activities', 'செயல்பாடுகள்')}`} tone="sky" />
-                              <DinoBadge label={`🔥 ${student.streakDays} ${t('Day Streak', 'தொடர்ச்சி')}`} tone="lavender" />
-                            </View>
-                          </View>
-
-                          <View style={styles.linearBarTrack}>
-                            <View style={[styles.linearBarFill, { width: `${xpPct}%` }]} />
-                          </View>
-                          <Text style={styles.progressCaption}>
-                            {pInLvl} / {pNextXp} XP {t('toward next level', 'அடுத்த நிலை நோக்கி')} ({xpPct}%) •{' '}
-                            {t('Rounds Completed:', 'முடித்த சுற்றுகள்:')}{' '}
-                            {dynCompletedRounds}/{dynPublishedRounds}
-                          </Text>
-                        </View>
-
-                        <View style={styles.progressGrid}>
-                          <View
-                            style={[
-                              styles.summaryCard,
-                              {
-                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
-                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
-                                flexGrow: width >= 900 ? 0 : 1,
-                              },
-                            ]}
-                          >
-                            <DinoCircularProgressRing
-                              percent={lessonsPercent}
-                              color={colors.dinoGreen}
-                              trackColor={colors.dinoGreenSoft}
-                              centerLabel={`${lessonsPercent}%`}
-                              subLabel={`${student.lessonsCompleted}/${student.lessonsTotal}`}
-                            />
-                            <Text style={styles.featureTitle}>
-                              📚 {t('Lessons Completed', 'முடித்த பாடங்கள்')}
-                            </Text>
-                          </View>
-
-                          <View
-                            style={[
-                              styles.summaryCard,
-                              {
-                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
-                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
-                                flexGrow: width >= 900 ? 0 : 1,
-                              },
-                            ]}
-                          >
-                            <DinoCircularProgressRing
-                              percent={dailyGoalPct}
-                              color="#EC4899"
-                              trackColor="#FCE7F3"
-                              centerLabel={`${dailyGoalPct}%`}
-                              subLabel={`${dailyGoalDone}/${practiceTarget}`}
-                            />
-                            <Text style={styles.featureTitle}>
-                              🎯 {t('Daily Learning Goal', 'தினசரி கற்றல் இலக்கு')}
-                            </Text>
-                          </View>
-
-                          <View
-                            style={[
-                              styles.summaryCard,
-                              {
-                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
-                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
-                                flexGrow: width >= 900 ? 0 : 1,
-                              },
-                            ]}
-                          >
-                            <DinoCircularProgressRing
-                              percent={avgAccuracy}
-                              color={colors.skyBlue}
-                              trackColor={colors.skyBlueSoft}
-                              centerLabel={`${avgAccuracy}%`}
-                              subLabel={`${dynCompletedRounds}/${dynPublishedRounds}`}
-                            />
-                            <Text style={styles.featureTitle}>
-                              🧠 {t('Accuracy & Mastery', 'துல்லியமும் திறனும்')}
-                            </Text>
-                          </View>
-
-                          <View
-                            style={[
-                              styles.summaryCard,
-                              {
-                                flexBasis: width >= 900 ? '23.6%' : width >= 480 ? '48.2%' : '100%',
-                                maxWidth: width >= 900 ? '24.5%' : width >= 480 ? '49%' : '100%',
-                                flexGrow: width >= 900 ? 0 : 1,
-                              },
-                            ]}
-                          >
-                            <DinoCircularProgressRing
-                              percent={Math.min(100, student.streakDays * 14)}
-                              color={colors.sunnyAmber}
-                              trackColor={colors.sunnyAmberSoft}
-                              centerLabel={`${student.streakDays}`}
-                              subLabel={t('Days', 'நாட்கள்')}
-                            />
-                            <Text style={styles.featureTitle}>
-                              🔥 {t('Learning Streak', 'கற்றல் தொடர்ச்சி')}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {/* Weekly Learning Activity Overview */}
-                        <View style={styles.summaryCard}>
-                          <Text style={styles.summaryCardTitle}>
-                            📅 {t('Weekly Activity & Daily Practice', 'வாராந்திர செயல்பாடு')}
-                          </Text>
-                          <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
-                            <DinoBadge label={`🎮 ${progressHub?.progress.game_attempts_count ?? 0} ${t('Game Plays', 'விளையாட்டுகள்')}`} tone="green" />
-                            <DinoBadge label={`📝 ${progressHub?.progress.quiz_attempts_count ?? 0} ${t('Quizzes', 'வினாடி வினா')}`} tone="sky" />
-                            <DinoBadge label={`🎙️ ${progressHub?.progress.speaking_attempts_count ?? 0} ${t('Speaking', 'பேச்சு')}`} tone="amber" />
-                            <DinoBadge label={`⭐ ${progressHub?.progress.total_stars ?? 0} ${t('Stars Earned', 'நட்சத்திரங்கள்')}`} tone="lavender" />
-                          </View>
-                        </View>
-                      </>
-                    );
-                  })()}
-
-                  {modulesOverview ? (
-                    <View style={styles.summaryCard}>
-                      <Text style={styles.summaryCardTitle}>
-                        🚀 {t('Module-Wise Round Progress', 'பிரிவு வாரியான சுற்று முன்னேற்றம்')}
-                      </Text>
-                      <View style={styles.modulePillsGrid}>
-                        {modulesOverview.modules.map((mod) => (
-                          <Pressable
-                            key={mod.module_key}
-                            onPress={() => {
-                              if (mod.module_key === 'adventure_world') {
-                                onNavigateGames?.();
-                              } else {
-                                openStandaloneModule({
-                                  module_key: mod.module_key,
-                                  title: mod.title,
-                                  tamil_title: mod.tamil_title,
-                                  emoji: mod.emoji,
-                                });
-                              }
-                            }}
-                            style={styles.moduleProgChip}
-                          >
-                            <Text style={styles.moduleProgTitle}>
-                              {mod.emoji} {t(mod.title, mod.tamil_title)}
-                            </Text>
-                            <View style={styles.linearBarTrack}>
-                              <View
-                                style={[
-                                  styles.linearBarFill,
-                                  {
-                                    width: `${mod.progress_percent}%`,
-                                    backgroundColor: mod.color_hex || '#16A34A',
-                                  },
-                                ]}
-                              />
-                            </View>
-                            <Text style={styles.progressCaption}>
-                              {mod.completed_rounds}/{mod.published_rounds} {t('rounds', 'சுற்றுகள்')} ({mod.progress_percent}%)
-                            </Text>
-                          </Pressable>
-                        ))}
-                      </View>
-                    </View>
-                  ) : null}
-
-                  {/* Achievements & Unlocked Badges */}
-                  {progressHub && progressHub.badges.length > 0 ? (
-                    <View style={styles.summaryCard}>
-                      <Text style={styles.summaryCardTitle}>
-                        🏆 {t('Achievements & Unlocked Badges', 'சாதனைகள் & பதக்கங்கள்')} (
-                        {progressHub.progress.unlocked_badges_count}/{progressHub.progress.total_badges_count})
-                      </Text>
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                        {progressHub.badges.slice(0, 10).map((b) => (
-                          <DinoBadge
-                            key={b.id}
-                            label={`${b.unlocked ? '🏆' : '🔒'} ${b.title} (+${b.points_value} XP)`}
-                            tone={b.unlocked ? 'amber' : 'lavender'}
-                          />
-                        ))}
-                      </View>
-                    </View>
-                  ) : null}
-
-                  {/* Recent Learning Activities */}
-                  {progressHub && progressHub.recent_games.length > 0 ? (
-                    <View style={styles.summaryCard}>
-                      <Text style={styles.summaryCardTitle}>
-                        🎮 {t('Recent Learning & Game Activities', 'சமீபத்திய கற்றல் செயல்பாடுகள்')}
-                      </Text>
-                      <View style={{ gap: 8 }}>
-                        {progressHub.recent_games.slice(0, 5).map((g) => (
-                          <View
-                            key={g.id}
-                            style={{
-                              flexDirection: 'row',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              backgroundColor: '#F8FAFC',
-                              borderRadius: 12,
-                              paddingHorizontal: 12,
-                              paddingVertical: 8,
-                            }}
-                          >
-                            <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
-                              {g.challenge_title}
-                            </Text>
-                            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#15803D' }}>
-                              {g.score_percent}% • +{g.points_earned} XP
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  ) : null}
-                </View>
+                <DinoLearningJourneyPanel
+                  level={progressHub?.progress.level ?? student.level}
+                  levelTitle={progressHub?.progress.level_title ?? student.levelTitle}
+                  totalXp={progressHub?.progress.total_xp ?? student.totalXp}
+                  xpInCurrentLevel={
+                    progressHub?.progress.xp_in_current_level ?? (student.totalXp % 100)
+                  }
+                  nextLevelXp={Math.max(1, progressHub?.progress.next_level_xp ?? 100)}
+                  coinsBalance={progressHub?.progress.coins_balance ?? student.coinsBalance}
+                  lessonsCompleted={
+                    progressHub?.progress.lessons_completed ?? student.lessonsCompleted
+                  }
+                  lessonsTotal={Math.max(
+                    1,
+                    progressHub?.progress.lessons_total ?? student.lessonsTotal
+                  )}
+                  dailyGoalCompleted={progressHub?.progress.daily_goal_completed ?? 0}
+                  dailyGoalTarget={Math.max(1, progressHub?.progress.daily_goal_target ?? 5)}
+                  accuracyPercent={progressHub?.progress.accuracy_percent ?? 0}
+                  assessedCount={progressHub?.progress.assessed_count ?? 0}
+                  streakDays={progressHub?.progress.streak_days ?? student.streakDays}
+                  completedRounds={
+                    modulesOverview?.total_completed_rounds ?? student.practiceCompleted
+                  }
+                  totalRounds={Math.max(
+                    1,
+                    modulesOverview?.total_published_rounds ?? practiceTarget
+                  )}
+                  gameAttemptsCount={progressHub?.progress.game_attempts_count ?? 0}
+                  quizAttemptsCount={progressHub?.progress.quiz_attempts_count ?? 0}
+                  speakingAttemptsCount={progressHub?.progress.speaking_attempts_count ?? 0}
+                  totalStars={progressHub?.progress.total_stars ?? 0}
+                  weeklyActivity={progressHub?.progress.weekly_activity ?? []}
+                  modules={modulesOverview?.modules ?? []}
+                  badges={progressHub?.badges ?? []}
+                  unlockedBadgesCount={progressHub?.progress.unlocked_badges_count ?? 0}
+                  totalBadgesCount={
+                    progressHub?.progress.total_badges_count ??
+                    (progressHub?.badges.length ?? 0)
+                  }
+                  recentGames={progressHub?.recent_games ?? []}
+                  loading={!progressHub && !modulesOverview && !journeyError}
+                  refreshing={refreshing}
+                  errorMessage={journeyError}
+                  onContinueLearning={handleContinueLearning}
+                  onRefresh={() => void handleRefreshStats()}
+                  onSelectModule={(mod) => {
+                    if (mod.module_key === 'adventure_world') {
+                      onNavigateGames?.();
+                    } else {
+                      openStandaloneModule({
+                        module_key: mod.module_key,
+                        title: mod.title,
+                        tamil_title: mod.tamil_title,
+                        emoji: mod.emoji,
+                      });
+                    }
+                  }}
+                />
               ) : null}
 
               {/* VIEW 4: REWARDS & ACCESSORIES SHOP (Reference-matched Dino Shop & Outfit Studio) */}
