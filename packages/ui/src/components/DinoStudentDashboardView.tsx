@@ -23,7 +23,12 @@ import { StudentSessionUser, useStudentAuth } from '../theme/StudentAuthContext'
 import { cardShadow, colors, radii } from '../theme/tokens';
 import { getChevronSvgUri } from '../utils/dinoGarmentArtwork';
 import { configureSpeechApi } from '../utils/speechSupport';
-import { DINO_CARD_ART } from './DinoCardIllustrations';
+import {
+  DINO_3D_ASSETS,
+  DINO_CARD_ART,
+  DINO_PROP_BADGES,
+  getBottomNavIconUri,
+} from './DinoCardIllustrations';
 import {
   AdventureBadgeItem,
   AdventureMilestoneItem,
@@ -62,9 +67,31 @@ import {
 import {
   AcademyClassOut,
   AcademySectionKey,
-  formatLocalSchedule,
   resolveAcademyAssetUrl,
 } from './academy/AcademyTypes';
+
+function formatDashboardFullDate(
+  iso?: string | null,
+  fallbackDateStr?: string | null,
+  lang: 'en' | 'ta' = 'en',
+): string {
+  const source = iso || fallbackDateStr;
+  if (!source) return lang === 'ta' ? 'தேதி விரைவில்' : 'Date TBD';
+  try {
+    const dt = new Date(source);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+    }
+  } catch {
+    // ignore parse failure
+  }
+  return String(source);
+}
 import { DinoAcademyHomeworkQuizzes } from './academy/DinoAcademyHomeworkQuizzes';
 import { DinoAcademyLanding } from './academy/DinoAcademyLanding';
 import { DinoAcademyLiveClasses } from './academy/DinoAcademyLiveClasses';
@@ -448,17 +475,27 @@ export function DinoStudentDashboardView({
     );
   }
 
-  // 9 Core Learning & Smart Notes Cards (3x3 Grid matching Dashboard reference)
-  const dashboardCards = [
+  // 9 Core Learning & Smart Notes Cards (Genuine 3D Leo Assets + Props, zero flat 2D cartoons)
+  const dashboardCards: Array<{
+    id: string;
+    icon: string;
+    dinoImg: any;
+    propBadgeUri?: string;
+    artUri?: string;
+    title: string;
+    sub: string;
+    bg: string;
+    border: string;
+    onPress: () => void;
+  }> = [
     {
       id: 'ai_tutor',
       icon: '🎓',
-      art: DINO_CARD_ART.aiTutor,
+      dinoImg: DINO_3D_ASSETS.tutorLaptop,
       title: t('English Tutor', 'ஆங்கில ஆசிரியர்'),
       sub: t('Guided Lessons', 'வழிகாட்டு பாடங்கள்'),
       bg: '#F3E8FF',
       border: '#D8B4FE',
-      iconBg: '#EDE9FE',
       onPress: () =>
         openStandaloneModule({
           module_key: 'ai_tutor',
@@ -470,12 +507,12 @@ export function DinoStudentDashboardView({
     {
       id: 'speak_with_dino',
       icon: '💬',
-      art: DINO_CARD_ART.speakWithDino,
+      dinoImg: DINO_3D_ASSETS.standingBase,
+      propBadgeUri: DINO_PROP_BADGES.chatBubbles,
       title: t('Speak with Dino', 'டைனோவுடன் பேசு'),
       sub: t('Friendly Chat', 'நட்பு உரையாடல்'),
       bg: '#E0F2FE',
       border: '#7DD3FC',
-      iconBg: '#BAE6FD',
       onPress: () =>
         openStandaloneModule({
           module_key: 'speak_with_dino',
@@ -487,12 +524,12 @@ export function DinoStudentDashboardView({
     {
       id: 'speaking',
       icon: '🎙️',
-      art: DINO_CARD_ART.speaking,
+      dinoImg: DINO_3D_ASSETS.standingBase,
+      propBadgeUri: DINO_PROP_BADGES.microphone,
       title: t('Speaking Practice', 'பேச்சுப் பயிற்சி'),
       sub: t('Practice conversation', 'உரையாடல் பயிற்சி'),
       bg: '#FCE7F3',
       border: '#F9A8D4',
-      iconBg: '#FBCFE8',
       onPress: () =>
         openStandaloneModule({
           module_key: 'speaking',
@@ -504,12 +541,12 @@ export function DinoStudentDashboardView({
     {
       id: 'pronunciation',
       icon: '🗣️',
-      art: DINO_CARD_ART.pronunciation,
+      dinoImg: DINO_3D_ASSETS.funMusic,
+      propBadgeUri: DINO_PROP_BADGES.soundWaves,
       title: t('Pronunciation Practice', 'உச்சரிப்புப் பயிற்சி'),
       sub: t('Clear speech mastery', 'தெளிவான உச்சரிப்பு'),
       bg: '#FEF9C3',
       border: '#FCD34D',
-      iconBg: '#FEF08A',
       onPress: () =>
         openStandaloneModule({
           module_key: 'pronunciation',
@@ -521,12 +558,12 @@ export function DinoStudentDashboardView({
     {
       id: 'listening',
       icon: '🎧',
-      art: DINO_CARD_ART.listening,
+      dinoImg: DINO_3D_ASSETS.liveTablet,
+      propBadgeUri: DINO_PROP_BADGES.listenAudio,
       title: t('Listening Exercises', 'கேட்டல் பயிற்சிகள்'),
       sub: t('Listen & Answer', 'கேட்டு பதிலளிக்கவும்'),
       bg: '#E0F7FA',
       border: '#67E8F9',
-      iconBg: '#CFFAFE',
       onPress: () =>
         openStandaloneModule({
           module_key: 'listening',
@@ -538,12 +575,12 @@ export function DinoStudentDashboardView({
     {
       id: 'grammar',
       icon: '📗',
-      art: DINO_CARD_ART.grammar,
+      dinoImg: DINO_3D_ASSETS.teacherPointing,
+      propBadgeUri: DINO_PROP_BADGES.checklist,
       title: t('Grammar Practice', 'இலக்கணப் பயிற்சி'),
       sub: t('Learn & practice grammar', 'இலக்கணம் கற்கவும்'),
       bg: '#DCFCE7',
       border: '#86EFAC',
-      iconBg: '#BBF7D0',
       onPress: () =>
         openStandaloneModule({
           module_key: 'grammar',
@@ -555,12 +592,12 @@ export function DinoStudentDashboardView({
     {
       id: 'vocabulary',
       icon: '🔤',
-      art: DINO_CARD_ART.vocabulary,
+      dinoImg: DINO_3D_ASSETS.buddy,
+      propBadgeUri: DINO_PROP_BADGES.abcBlocks,
       title: t('Vocabulary Practice', 'சொல்லகராதி பயிற்சி'),
       sub: t('Build new words', 'புதிய சொற்கள் கற்கவும்'),
       bg: '#EDE9FE',
       border: '#C4B5FD',
-      iconBg: '#DDD6FE',
       onPress: () =>
         openStandaloneModule({
           module_key: 'vocabulary',
@@ -572,12 +609,11 @@ export function DinoStudentDashboardView({
     {
       id: 'reading',
       icon: '📖',
-      art: DINO_CARD_ART.reading,
+      dinoImg: DINO_3D_ASSETS.funStorytelling,
       title: t('Reading Practice', 'வாசிப்புப் பயிற்சி'),
       sub: t('Read, learn & answer', 'படித்து பதிலளிக்கவும்'),
       bg: '#ECFEFF',
       border: '#A5F3FC',
-      iconBg: '#CFFAFE',
       onPress: () =>
         openStandaloneModule({
           module_key: 'reading',
@@ -589,12 +625,12 @@ export function DinoStudentDashboardView({
     {
       id: 'smart_notes',
       icon: '📒',
-      art: DINO_CARD_ART.smartNotes,
+      dinoImg: null,
+      artUri: DINO_CARD_ART.smartNotes,
       title: t('Smart Notes', 'ஸ்மார்ட் குறிப்புகள்'),
       sub: t('Visual class notes', 'வண்ணக் குறிப்புகள்'),
       bg: '#FFF7ED',
       border: '#FDBA74',
-      iconBg: '#FFEDD5',
       onPress: () => {
         setMobileMenuOpen(false);
         onNavigateNotes?.();
@@ -659,18 +695,27 @@ export function DinoStudentDashboardView({
               pressed && styles.cardPressed,
             ]}
           >
-            <View
-              style={[
-                styles.featureIconCircle,
-                compactCard && styles.featureIconCircleCompact,
-                { backgroundColor: card.iconBg },
-              ]}
-            >
-              <Image
-                source={{ uri: card.art }}
-                style={[styles.featureArtImg, compactCard && styles.featureArtImgCompact]}
-                resizeMode="contain"
-              />
+            <View style={[styles.featureArtStage, compactCard && styles.featureArtStageCompact]}>
+              {card.dinoImg ? (
+                <Image
+                  source={card.dinoImg}
+                  style={[styles.feature3dImg, compactCard && styles.feature3dImgCompact]}
+                  resizeMode="contain"
+                />
+              ) : card.artUri ? (
+                <Image
+                  source={{ uri: card.artUri }}
+                  style={[styles.feature3dImg, compactCard && styles.feature3dImgCompact]}
+                  resizeMode="contain"
+                />
+              ) : null}
+              {card.propBadgeUri ? (
+                <Image
+                  source={{ uri: card.propBadgeUri }}
+                  style={[styles.featurePropBadgeImg, compactCard && styles.featurePropBadgeImgCompact]}
+                  resizeMode="contain"
+                />
+              ) : null}
             </View>
             <Text
               numberOfLines={2}
@@ -702,6 +747,7 @@ export function DinoStudentDashboardView({
     const isLiveNow = lc?.status === 'live';
     const isCancelled = lc?.status === 'cancelled';
     const isCompleted = lc?.status === 'completed' || lc?.status === 'ended';
+    const isWaitingEligible = lc?.status === 'scheduled' || lc?.status === 'published';
     const matchingRecording = lc
       ? recordedAcademyPreview.find(
           (r) =>
@@ -716,22 +762,21 @@ export function DinoStudentDashboardView({
       : getLiveClassThumbUri('Mathematics', 'Live Class');
 
     const scheduleDayText = lc
-      ? lc.scheduled_at
-        ? formatLocalSchedule(lc.scheduled_at, mode)
-        : lc.scheduled_date_ist || t('Scheduled', 'திட்டமிடப்பட்டது')
+      ? formatDashboardFullDate(lc.scheduled_at, lc.scheduled_date_ist, mode)
       : '';
     const scheduleTimeRange = lc
       ? lc.start_time_ist && lc.end_time_ist
         ? `${lc.start_time_ist} - ${lc.end_time_ist}`
         : lc.start_time_ist || ''
       : '';
+    const stackFooterCta = width < 500;
 
     return (
       <View style={styles.upcomingSectionCard}>
         <View style={styles.upcomingPurpleHeader}>
           <View style={styles.upcomingHeaderLeft}>
             <Text style={styles.upcomingHeaderIcon}>📅</Text>
-            <Text style={styles.upcomingHeaderTitle} numberOfLines={1}>
+            <Text style={styles.upcomingHeaderTitle}>
               {t('Upcoming Class', 'வரவிருக்கும் வகுப்பு')}
             </Text>
           </View>
@@ -749,107 +794,196 @@ export function DinoStudentDashboardView({
         </View>
 
         {lc ? (
-          <View style={styles.upcomingBodyRow}>
-            <Image
-              source={{ uri: thumbUri }}
-              style={[styles.upcomingThumbImg, width < 400 && { width: 64, height: 64 }]}
-              resizeMode="cover"
-            />
-            <View style={styles.upcomingMetaCol}>
-              <Text style={styles.upcomingClassTitle} numberOfLines={1}>
-                {mode === 'ta' && lc.tamil_title ? lc.tamil_title : lc.title}
-              </Text>
-              {lc.topic ? (
-                <Text style={styles.upcomingTopicTxt} numberOfLines={1}>
-                  {lc.topic}
+          <View style={styles.upcomingCardInner}>
+            <View style={styles.upcomingTopRow}>
+              <Image
+                source={{ uri: thumbUri }}
+                style={[styles.upcomingThumbImg, width < 400 && { width: 64, height: 64 }]}
+                resizeMode="cover"
+              />
+              <View style={styles.upcomingMetaCol}>
+                <Text style={styles.upcomingClassTitle}>
+                  {mode === 'ta' && lc.tamil_title ? lc.tamil_title : lc.title}
                 </Text>
-              ) : null}
-              <Text style={styles.upcomingScheduleLine} numberOfLines={1}>
-                📅 {scheduleDayText}
-              </Text>
-              <Text style={styles.upcomingScheduleLine} numberOfLines={1}>
-                {scheduleTimeRange ? `🕒 ${scheduleTimeRange} • ` : ''}
-                👩‍🏫 {lc.teacher_name}
-              </Text>
-            </View>
-
-            <View style={styles.upcomingCtaCol}>
-              <View
-                style={[
-                  styles.upcomingStatusPill,
-                  isLiveNow
-                    ? styles.statusPillLive
-                    : isCancelled
-                      ? styles.statusPillCancelled
-                      : isCompleted
-                        ? styles.statusPillCompleted
-                        : styles.statusPillUpcoming,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.upcomingStatusTxt,
-                    isLiveNow
-                      ? { color: '#FFFFFF' }
-                      : isCancelled
-                        ? { color: '#991B1B' }
-                        : isCompleted
-                          ? { color: '#166534' }
-                          : { color: '#1D4ED8' },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {isLiveNow
-                    ? '● LIVE'
-                    : isCancelled
-                      ? t('Cancelled', 'ரத்து')
-                      : isCompleted
-                        ? `✓ ${t('Completed', 'முடிந்தது')}`
-                        : `🕒 ${t('Upcoming', 'விரைவில்')}`}
+                {lc.topic ? (
+                  <Text style={styles.upcomingTopicTxt}>
+                    {lc.topic}
+                  </Text>
+                ) : null}
+                <Text style={styles.upcomingScheduleLine}>
+                  📅 {scheduleDayText}
+                </Text>
+                <Text style={styles.upcomingScheduleLine}>
+                  {scheduleTimeRange ? `🕒 ${scheduleTimeRange}  •  ` : ''}
+                  👩‍🏫 {lc.teacher_name}
                 </Text>
               </View>
 
-              {!isCancelled ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setAcademyDropdownOpen(true);
-                    if (isCompleted && matchingRecording) {
-                      setSelectedAcademyClassId(matchingRecording.id);
-                      setActiveView('academy_recorded');
-                    } else {
-                      setSelectedAcademyClassId(isCompleted ? null : lc.id);
-                      setActiveView('academy_live');
-                    }
-                  }}
-                  style={({ pressed }) => [
-                    styles.upcomingJoinBtn,
+              {!stackFooterCta ? (
+                <View style={styles.upcomingCtaCol}>
+                  <View
+                    style={[
+                      styles.upcomingStatusPill,
+                      isLiveNow
+                        ? styles.statusPillLive
+                        : isCancelled
+                          ? styles.statusPillCancelled
+                          : isCompleted
+                            ? styles.statusPillCompleted
+                            : styles.statusPillUpcoming,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.upcomingStatusTxt,
+                        isLiveNow
+                          ? { color: '#FFFFFF' }
+                          : isCancelled
+                            ? { color: '#991B1B' }
+                            : isCompleted
+                              ? { color: '#166534' }
+                              : { color: '#1D4ED8' },
+                      ]}
+                    >
+                      {isLiveNow
+                        ? '● LIVE'
+                        : isCancelled
+                          ? t('Cancelled', 'ரத்து')
+                          : isCompleted
+                            ? `✓ ${t('Completed', 'முடிந்தது')}`
+                            : `🕒 ${t('Upcoming', 'விரைவில்')}`}
+                    </Text>
+                  </View>
+
+                  {!isCancelled ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setAcademyDropdownOpen(true);
+                        if (isLiveNow) {
+                          setSelectedAcademyClassId(lc.id);
+                          setActiveView('academy_live');
+                        } else if (isWaitingEligible) {
+                          setSelectedAcademyClassId(lc.id);
+                          setActiveView('academy_live');
+                        } else if (isCompleted && matchingRecording) {
+                          setSelectedAcademyClassId(matchingRecording.id);
+                          setActiveView('academy_recorded');
+                        } else {
+                          setSelectedAcademyClassId(null);
+                          setActiveView('academy_live');
+                        }
+                      }}
+                      style={({ pressed }) => [
+                        styles.upcomingJoinBtn,
+                        isLiveNow
+                          ? styles.upcomingJoinBtnLive
+                          : isCompleted
+                            ? styles.upcomingJoinBtnSecondary
+                            : styles.upcomingJoinBtnWait,
+                        pressed && { opacity: 0.9 },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.upcomingJoinBtnTxt,
+                          isCompleted && !matchingRecording && { color: '#1E293B' },
+                        ]}
+                      >
+                        {isLiveNow
+                          ? `▶ ${t('Join Class', 'வகுப்பில் சேர்')}`
+                          : isCompleted
+                            ? matchingRecording
+                              ? `▶ ${t('Watch Recording', 'பதிவு பார்')}`
+                              : t('View Completed', 'முடிந்த வகுப்பு')
+                            : `🔔 ${t('Waiting Room', 'காத்திருப்பு அறை')}`}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+
+            {stackFooterCta ? (
+              <View style={styles.upcomingMobileFooterRow}>
+                <View
+                  style={[
+                    styles.upcomingStatusPill,
                     isLiveNow
-                      ? styles.upcomingJoinBtnLive
-                      : isCompleted
-                        ? styles.upcomingJoinBtnSecondary
-                        : styles.upcomingJoinBtnWait,
-                    pressed && { opacity: 0.9 },
+                      ? styles.statusPillLive
+                      : isCancelled
+                        ? styles.statusPillCancelled
+                        : isCompleted
+                          ? styles.statusPillCompleted
+                          : styles.statusPillUpcoming,
                   ]}
                 >
                   <Text
                     style={[
-                      styles.upcomingJoinBtnTxt,
-                      isCompleted && !matchingRecording && { color: '#1E293B' },
+                      styles.upcomingStatusTxt,
+                      isLiveNow
+                        ? { color: '#FFFFFF' }
+                        : isCancelled
+                          ? { color: '#991B1B' }
+                          : isCompleted
+                            ? { color: '#166534' }
+                            : { color: '#1D4ED8' },
                     ]}
-                    numberOfLines={1}
                   >
                     {isLiveNow
-                      ? `▶ ${t('Join Class', 'வகுப்பில் சேர்')}`
-                      : isCompleted
-                        ? matchingRecording
-                          ? `▶ ${t('Recording', 'பதிவு பார்')}`
-                          : t('Details', 'விவரம்')
-                        : `🔔 ${t('Waiting Room', 'காத்திருப்பு')}`}
+                      ? '● LIVE'
+                      : isCancelled
+                        ? t('Cancelled', 'ரத்து')
+                        : isCompleted
+                          ? `✓ ${t('Completed', 'முடிந்தது')}`
+                          : `🕒 ${t('Upcoming', 'விரைவில்')}`}
                   </Text>
-                </Pressable>
-              ) : null}
-            </View>
+                </View>
+
+                {!isCancelled ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setAcademyDropdownOpen(true);
+                      if (isLiveNow || isWaitingEligible) {
+                        setSelectedAcademyClassId(lc.id);
+                        setActiveView('academy_live');
+                      } else if (isCompleted && matchingRecording) {
+                        setSelectedAcademyClassId(matchingRecording.id);
+                        setActiveView('academy_recorded');
+                      } else {
+                        setSelectedAcademyClassId(null);
+                        setActiveView('academy_live');
+                      }
+                    }}
+                    style={({ pressed }) => [
+                      styles.upcomingJoinBtn,
+                      isLiveNow
+                        ? styles.upcomingJoinBtnLive
+                        : isCompleted
+                          ? styles.upcomingJoinBtnSecondary
+                          : styles.upcomingJoinBtnWait,
+                      pressed && { opacity: 0.9 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.upcomingJoinBtnTxt,
+                        isCompleted && !matchingRecording && { color: '#1E293B' },
+                      ]}
+                    >
+                      {isLiveNow
+                        ? `▶ ${t('Join Class', 'வகுப்பில் சேர்')}`
+                        : isCompleted
+                          ? matchingRecording
+                            ? `▶ ${t('Watch Recording', 'பதிவு பார்')}`
+                            : t('View Completed', 'முடிந்த வகுப்பு')
+                          : `🔔 ${t('Waiting Room', 'காத்திருப்பு அறை')}`}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         ) : (
           <View style={styles.upcomingEmptyRow}>
@@ -875,7 +1009,8 @@ export function DinoStudentDashboardView({
 
   function renderThreeExploreRow() {
     const narrowRow = width < 350;
-    const compactThree = width < 430;
+    const verticalCardStyle = width < 760 || isDesktopLayout;
+    const showDesc = width >= 820 && !isDesktopLayout;
     return (
       <View style={[styles.exploreThreeRow, narrowRow && styles.bottomSummaryCol]}>
         <Pressable
@@ -886,23 +1021,23 @@ export function DinoStudentDashboardView({
           }}
           style={({ pressed }) => [
             styles.exploreCard,
-            compactThree && styles.exploreCardCompact,
+            verticalCardStyle && styles.exploreCardVertical,
             { backgroundColor: '#FDF2F8', borderColor: '#F9A8D4' },
             pressed && styles.cardPressed,
           ]}
         >
           <Image
             source={{ uri: DINO_CARD_ART.dinoShop }}
-            style={[styles.exploreArtImg, compactThree && styles.exploreArtImgCompact]}
+            style={[styles.exploreArtImg, verticalCardStyle && styles.exploreArtImgCenter]}
             resizeMode="contain"
           />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.exploreTitle, compactThree && styles.exploreTitleCompact]} numberOfLines={2}>
+          <View style={verticalCardStyle ? styles.exploreTextCenter : { flex: 1, minWidth: 0 }}>
+            <Text style={[styles.exploreTitle, verticalCardStyle && styles.exploreTitleCenter]}>
               {t('Dino Shop', 'டைனோ கடை')}
             </Text>
-            <Text style={[styles.exploreSub, compactThree && styles.exploreSubCompact]} numberOfLines={2}>
-              {t('Dress Leo with hats & outfits', 'உடைகள் & அணிகலன்கள்')}
-            </Text>
+            {showDesc ? (
+              <Text style={styles.exploreSub}>{t('Dress Leo with hats & outfits', 'உடைகள் & அணிகலன்கள்')}</Text>
+            ) : null}
           </View>
         </Pressable>
 
@@ -914,23 +1049,23 @@ export function DinoStudentDashboardView({
           }}
           style={({ pressed }) => [
             styles.exploreCard,
-            compactThree && styles.exploreCardCompact,
+            verticalCardStyle && styles.exploreCardVertical,
             { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
             pressed && styles.cardPressed,
           ]}
         >
           <Image
             source={{ uri: DINO_CARD_ART.badges }}
-            style={[styles.exploreArtImg, compactThree && styles.exploreArtImgCompact]}
+            style={[styles.exploreArtImg, verticalCardStyle && styles.exploreArtImgCenter]}
             resizeMode="contain"
           />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.exploreTitle, compactThree && styles.exploreTitleCompact]} numberOfLines={2}>
+          <View style={verticalCardStyle ? styles.exploreTextCenter : { flex: 1, minWidth: 0 }}>
+            <Text style={[styles.exploreTitle, verticalCardStyle && styles.exploreTitleCenter]}>
               {t('My Badges', 'என் பதக்கங்கள்')}
             </Text>
-            <Text style={[styles.exploreSub, compactThree && styles.exploreSubCompact]} numberOfLines={2}>
+            <Text style={[styles.exploreBadgeSub, verticalCardStyle && styles.exploreSubCenter]}>
               {t(
-                `${isStatsHydrating ? '...' : unifiedBadgesCount} unlocked trophies`,
+                `${isStatsHydrating ? '...' : unifiedBadgesCount} trophies`,
                 `${isStatsHydrating ? '...' : unifiedBadgesCount} பதக்கங்கள்`
               )}
             </Text>
@@ -942,23 +1077,23 @@ export function DinoStudentDashboardView({
           onPress={() => onNavigateGames?.()}
           style={({ pressed }) => [
             styles.exploreCard,
-            compactThree && styles.exploreCardCompact,
+            verticalCardStyle && styles.exploreCardVertical,
             { backgroundColor: '#ECFEFF', borderColor: '#67E8F9' },
             pressed && styles.cardPressed,
           ]}
         >
           <Image
             source={{ uri: DINO_CARD_ART.adventureBanner }}
-            style={[styles.exploreArtImg, compactThree && styles.exploreArtImgCompact]}
+            style={[styles.exploreArtImg, verticalCardStyle && styles.exploreArtImgCenter]}
             resizeMode="contain"
           />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.exploreTitle, compactThree && styles.exploreTitleCompact]} numberOfLines={2}>
+          <View style={verticalCardStyle ? styles.exploreTextCenter : { flex: 1, minWidth: 0 }}>
+            <Text style={[styles.exploreTitle, verticalCardStyle && styles.exploreTitleCenter]}>
               {t('Adventure World', 'சாகச உலகம்')}
             </Text>
-            <Text style={[styles.exploreSub, compactThree && styles.exploreSubCompact]} numberOfLines={2}>
-              {t('100 rounds & treasure islands', 'சாகச சுற்றுகள் & தீவுகள்')}
-            </Text>
+            {showDesc ? (
+              <Text style={styles.exploreSub}>{t('100 rounds & treasure islands', 'சாகச சுற்றுகள்')}</Text>
+            ) : null}
           </View>
         </Pressable>
       </View>
@@ -1067,42 +1202,90 @@ export function DinoStudentDashboardView({
     );
   }
 
-  function renderQuickShortcutsSection() {
+  function renderCategoryCardsSection() {
+    const categories = [
+      {
+        id: 'cat_academy',
+        title: t('Dino Academy', 'டைனோ அகாடமி'),
+        sub: t('Live, Recorded & Quizzes', 'நேரலை & பதிவு வகுப்புகள்'),
+        img: DINO_3D_ASSETS.academyGrad,
+        bg: '#EFF6FF',
+        border: '#93C5FD',
+        onPress: () => {
+          setAcademyDropdownOpen(true);
+          setActiveView('academy');
+        },
+      },
+      {
+        id: 'cat_funzone',
+        title: t('Dino Fun Zone', 'மகிழ் உலகம்'),
+        sub: t('Draw, Trace, Stories & Rhymes', 'வரைதல், கதை & பாடல்'),
+        img: DINO_3D_ASSETS.funPainting,
+        bg: '#FFFBEB',
+        border: '#FCD34D',
+        onPress: () => {
+          setFunZoneDropdownOpen(true);
+          setActiveView('fun_zone');
+        },
+      },
+      {
+        id: 'cat_courses',
+        title: t('Courses', 'பாடப்பிரிவுகள்'),
+        sub: t('Explore & My Batches', 'வகுப்புகள் & தொகுதிகள்'),
+        img: DINO_3D_ASSETS.buddy,
+        bg: '#ECFDF5',
+        border: '#86EFAC',
+        onPress: () => {
+          setCoursesDropdownOpen(true);
+          setActiveView('courses_explore');
+        },
+      },
+      {
+        id: 'cat_games',
+        title: t('Games', 'விளையாட்டுகள்'),
+        sub: t('Word & English Challenges', 'ஆங்கில விளையாட்டுகள்'),
+        img: DINO_3D_ASSETS.adventureChest,
+        bg: '#F3E8FF',
+        border: '#D8B4FE',
+        onPress: () => {
+          setGamesDropdownOpen(true);
+          openStandaloneModule({
+            module_key: 'word_games',
+            title: 'Word Games',
+            tamil_title: 'சொல் விளையாட்டு',
+            emoji: '🎮',
+          });
+        },
+      },
+    ];
+
+    const colBasis = width < 350 ? '100%' : '48%';
     return (
-      <View style={styles.quickAccessCard}>
-        <Text style={styles.quickAccessHeading}>
-          ✨ {t('Fun Zone, Academy, Courses & Games', 'மகிழ் உலகம், அகாடமி & விளையாட்டுகள்')}
-        </Text>
-        <View style={styles.quickAccessChipsGrid}>
-          {[
-            { icon: '🎨', label: t('Dino Fun Zone', 'மகிழ் உலகம்'), bg: '#FFFBEB', border: '#FDE68A', onPress: () => { setFunZoneDropdownOpen(true); setActiveView('fun_zone'); } },
-            { icon: '🖌️', label: t('Drawing', 'வரைதல்'), bg: '#FDF2F8', border: '#FBCFE8', onPress: () => { setFunZoneDropdownOpen(true); setActiveView('fun_drawing'); } },
-            { icon: '✏️', label: t('Trace', 'எழுது'), bg: '#EFF6FF', border: '#BFDBFE', onPress: () => { setFunZoneDropdownOpen(true); setActiveView('fun_tracing'); } },
-            { icon: '📖', label: t('Storytelling', 'கதைகள்'), bg: '#FEFCE8', border: '#FEF08A', onPress: () => { setFunZoneDropdownOpen(true); setActiveView('fun_storytelling'); } },
-            { icon: '🎵', label: t('Rhymes', 'பாடல்கள்'), bg: '#F0FDF4', border: '#BBF7D0', onPress: () => { setFunZoneDropdownOpen(true); setActiveView('fun_rhymes'); } },
-            { icon: '🎓', label: t('Dino Academy', 'அகாடமி'), bg: '#EFF6FF', border: '#93C5FD', onPress: () => { setAcademyDropdownOpen(true); setActiveView('academy'); } },
-            { icon: '🎬', label: t('Recorded Classes', 'பதிவு வகுப்புகள்'), bg: '#FEF3C7', border: '#FCD34D', onPress: () => { setAcademyDropdownOpen(true); setActiveView('academy_recorded'); } },
-            { icon: '📅', label: t('Class Schedule', 'அட்டவணை'), bg: '#F3E8FF', border: '#D8B4FE', onPress: () => { setAcademyDropdownOpen(true); setActiveView('academy_schedule'); } },
-            { icon: '📚', label: t('My Classes', 'என் வகுப்பு'), bg: '#FCE7F3', border: '#F9A8D4', onPress: () => { setAcademyDropdownOpen(true); setActiveView('academy_my_classes'); } },
-            { icon: '✅', label: t('Homework & Quiz', 'வீட்டுப்பாடம்'), bg: '#DCFCE7', border: '#86EFAC', onPress: () => { setAcademyDropdownOpen(true); setActiveView('academy_homework'); } },
-            { icon: '🧭', label: t('Explore Courses', 'பாடப்பிரிவுகள்'), bg: '#ECFEFF', border: '#A5F3FC', onPress: () => { setCoursesDropdownOpen(true); setActiveView('courses_explore'); } },
-            { icon: '🧩', label: t('Word Games', 'சொல் விளையாட்டு'), bg: '#FFF7ED', border: '#FDBA74', onPress: () => openStandaloneModule({ module_key: 'word_games', title: 'Word Games', tamil_title: 'சொல் விளையாட்டு', emoji: '🧩' }) },
-            { icon: '🏆', label: t('English Games', 'ஆங்கில விளையாட்டு'), bg: '#ECFDF5', border: '#86EFAC', onPress: () => openStandaloneModule({ module_key: 'english_games', title: 'English Learning Games', tamil_title: 'ஆங்கில விளையாட்டுகள்', emoji: '🏆' }) },
-          ].map((item) => (
-            <Pressable
-              key={item.label}
-              accessibilityRole="button"
-              onPress={item.onPress}
-              style={({ pressed }) => [
-                styles.quickShortcutChip,
-                { backgroundColor: item.bg, borderColor: item.border },
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Text style={styles.quickShortcutTxt}>{item.icon} {item.label}</Text>
-            </Pressable>
-          ))}
-        </View>
+      <View style={styles.categoryGrid}>
+        {categories.map((cat) => (
+          <Pressable
+            key={cat.id}
+            accessibilityRole="button"
+            accessibilityLabel={cat.title}
+            onPress={cat.onPress}
+            style={({ pressed }) => [
+              styles.categoryTileCard,
+              {
+                backgroundColor: cat.bg,
+                borderColor: cat.border,
+                flexBasis: colBasis,
+                maxWidth: width < 350 ? '100%' : '49%',
+              },
+              pressed && styles.cardPressed,
+            ]}
+          >
+            <Image source={cat.img} style={styles.categoryTileImg} resizeMode="contain" />
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text style={styles.categoryTileTitle}>{cat.title}</Text>
+              <Text style={styles.categoryTileSub}>{cat.sub}</Text>
+            </View>
+          </Pressable>
+        ))}
       </View>
     );
   }
@@ -1756,7 +1939,7 @@ export function DinoStudentDashboardView({
                   (activeView === 'shop' || activeView === 'badges') && styles.navLabelSubActive,
                 ]}
               >
-                {t('Rewards & Accessories', 'வெகுமதி & கடை')}
+                {t('Rewards & Shop', 'வெகுமதி & கடை')}
               </Text>
               <View
                 style={[
@@ -1938,20 +2121,17 @@ export function DinoStudentDashboardView({
                 <Text style={styles.hamburgerIcon}>☰</Text>
               </Pressable>
 
-              {!isDesktopLayout && (width >= 355 || activeView !== 'dashboard') ? (
-                <Text style={[styles.mobileBrandTitle, width < 400 && { fontSize: 15 }]}>
+              {!isDesktopLayout && (width >= 450 || activeView !== 'dashboard') ? (
+                <Text style={[styles.mobileBrandTitle, width < 480 && { fontSize: 16 }]}>
                   <Text style={styles.brandDino}>Dino</Text>
                   <Text style={styles.brandSpeak}>Speak</Text>
                 </Text>
               ) : null}
 
               {activeView === 'dashboard' ? (
-                <View style={[styles.headerPageTitlePill, width < 420 && { paddingHorizontal: 7, paddingVertical: 4 }]}>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.headerPageTitleTxt, width < 420 && { fontSize: 11 }]}
-                  >
-                    {width >= 380 ? '🏠 ' : ''}{t('Dashboard', 'முகப்பு')}
+                <View style={styles.headerDashboardPill}>
+                  <Text style={styles.headerPageTitleTxt}>
+                    {width >= 355 ? '🏠 ' : ''}{t('Dashboard', 'முகப்பு')}
                   </Text>
                 </View>
               ) : (
@@ -2224,7 +2404,7 @@ export function DinoStudentDashboardView({
               {/* VIEW 1: PREMIUM REFERENCE-MATCHED STUDENT DASHBOARD */}
               {activeView === 'dashboard' ? (
                 <View style={styles.viewStack}>
-                  {/* Lush Jungle Welcome Banner + Centered Wooden Sign + Live Leo Mascot + Straddling 5-Stat Bar */}
+                  {/* Lush Jungle Welcome Banner + Large Wooden Sign + Large Original 3D Leo + 5 Individual Cream Stat Pills */}
                   <View style={styles.heroOuterWrap}>
                     <ImageBackground
                       source={forestBannerBg}
@@ -2233,25 +2413,41 @@ export function DinoStudentDashboardView({
                         width < 520 && styles.welcomeJungleBannerCompact,
                       ]}
                       imageStyle={styles.welcomeJungleBgImg}
-                      resizeMode="cover"
+                      resizeMode="stretch"
                     >
-                      {/* Centered Wooden Title Board */}
+                      {/* Centered Prominent Wooden Title Board */}
                       <View style={styles.heroWoodWrap}>
-                        <View style={styles.heroWoodBoard}>
+                        <View style={[styles.heroWoodBoard, width >= 620 && styles.heroWoodBoardWide]}>
                           <Image
                             source={{ uri: LIVE_WOOD_SIGN_URI }}
                             style={styles.heroWoodSignBg}
                             resizeMode="stretch"
                           />
-                          <View style={styles.heroWoodTitleOverlay}>
-                            <Text style={styles.heroWoodTitleTxt} numberOfLines={1}>
+                          <View
+                            style={[
+                              styles.heroWoodTitleOverlay,
+                              width < 420 && { paddingHorizontal: 14 },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.heroWoodTitleTxt,
+                                width < 360
+                                  ? { fontSize: 11 }
+                                  : mode === 'ta' && width < 460
+                                    ? { fontSize: 11.5 }
+                                    : width >= 620
+                                      ? { fontSize: 15 }
+                                      : null,
+                              ]}
+                            >
                               🪵 {t('DinoSpeak • AI Learning Buddy', 'DinoSpeak • AI கற்றல் நண்பன்')}
                             </Text>
                           </View>
                         </View>
                       </View>
 
-                      {/* Greeting + Subtext (Left) + Original Leo Mascot with Equipped Accessories (Right) */}
+                      {/* Greeting + Subtitle (Left, clean transparent air, NO rectangle box) + Large 3D Leo Mascot (Right) */}
                       <View style={styles.welcomeCornerRow}>
                         <View style={styles.welcomeTextCol}>
                           <Text
@@ -2279,93 +2475,101 @@ export function DinoStudentDashboardView({
                         </View>
 
                         <View style={styles.welcomeCornerMascot}>
-                          <TalkingDinoAvatar
-                            size={width < 420 ? 'xs' : width < 760 ? 'sm' : 'md'}
-                            apiUrl={apiUrl}
-                            accessories={student.equippedAccessories ?? []}
-                            showControls={false}
-                            showSpeechBubble={false}
-                          />
-                          {width >= 620 ? (
+                          {width >= 520 ? (
                             <Image
                               source={{ uri: ACADEMY_BOOKS_STACK_URI }}
                               style={styles.heroBooksAccent}
                               resizeMode="contain"
                             />
                           ) : null}
+                          <View
+                            style={
+                              width >= 360
+                                ? { transform: [{ scale: width < 520 ? 1.12 : 1.04 }] }
+                                : undefined
+                            }
+                          >
+                            <TalkingDinoAvatar
+                              size={width < 350 ? 'sm' : width < 760 ? 'md' : 'lg'}
+                              apiUrl={apiUrl}
+                              accessories={student.equippedAccessories ?? []}
+                              showControls={false}
+                              showSpeechBubble={false}
+                            />
+                          </View>
                         </View>
                       </View>
                     </ImageBackground>
 
-                    {/* 5-Stat Capsule Strip straddling bottom banner edge */}
-                    <View style={[styles.statsCapsuleBar, width < 430 && styles.statsCapsuleBarCompact]}>
-                      <View style={styles.statSegItem}>
-                        <Text style={styles.statSegEmoji}>🎓</Text>
-                        <View style={styles.statSegTextCol}>
-                          <Text style={[styles.statSegVal, width < 380 && { fontSize: 11 }]} numberOfLines={1}>
-                            {t('Class', 'வகுப்பு')}
-                          </Text>
-                          <Text style={[styles.statSegLbl, width < 380 && { fontSize: 10.5 }]} numberOfLines={1}>
-                            {student.classLevel}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.statSegDivider} />
-
-                      <View style={styles.statSegItem}>
-                        <Image source={{ uri: STAT_COINS_ICON_URI }} style={styles.statSegSvg} resizeMode="contain" />
-                        <View style={styles.statSegTextCol}>
-                          <Text style={[styles.statSegVal, width < 380 && { fontSize: 11.5 }]} numberOfLines={1}>
-                            {isStatsHydrating ? '...' : student.coinsBalance}
-                          </Text>
-                          <Text style={[styles.statSegLbl, width < 380 && { fontSize: 9.5 }]} numberOfLines={1}>
-                            {t('Dino Coins', 'நாணயம்')}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.statSegDivider} />
-
-                      <View style={styles.statSegItem}>
-                        <Image source={{ uri: STAT_XP_ICON_URI }} style={styles.statSegSvg} resizeMode="contain" />
-                        <View style={styles.statSegTextCol}>
-                          <Text style={[styles.statSegVal, width < 380 && { fontSize: 11.5 }]} numberOfLines={1}>
-                            {isStatsHydrating ? '...' : student.totalXp}
-                          </Text>
-                          <Text style={[styles.statSegLbl, width < 380 && { fontSize: 9.5 }]} numberOfLines={1}>
-                            XP
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.statSegDivider} />
-
-                      <View style={styles.statSegItem}>
-                        <Image source={{ uri: STAT_PROGRESS_ICON_URI }} style={styles.statSegSvg} resizeMode="contain" />
-                        <View style={styles.statSegTextCol}>
-                          <Text style={[styles.statSegVal, width < 380 && { fontSize: 11.5 }]} numberOfLines={1}>
-                            {isStatsHydrating ? '...' : `${overallProgressPercent}%`}
-                          </Text>
-                          <Text style={[styles.statSegLbl, width < 380 && { fontSize: 9.5 }]} numberOfLines={1}>
-                            {t('Progress', 'முன்னேற்றம்')}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={styles.statSegDivider} />
-
-                      <View style={styles.statSegItem}>
-                        <Text style={styles.statSegEmoji}>🔥</Text>
-                        <View style={styles.statSegTextCol}>
-                          <Text style={[styles.statSegVal, width < 380 && { fontSize: 11.5 }]} numberOfLines={1}>
-                            {isStatsHydrating ? '...' : student.streakDays}
-                          </Text>
-                          <Text style={[styles.statSegLbl, width < 380 && { fontSize: 9.5 }]} numberOfLines={1}>
-                            {t('Streak', 'தொடர்ச்சி')}
-                          </Text>
-                        </View>
-                      </View>
+                    {/* 5 Individual Cream-White Oval Stat Pills straddling bottom banner edge */}
+                    <View style={[styles.statsIndividualRow, width < 355 && styles.statsIndividualWrap]}>
+                      {[
+                        {
+                          key: 'class',
+                          emoji: '🎓',
+                          val: String(student.classLevel),
+                          lbl: t('Class', 'வகுப்பு'),
+                        },
+                        {
+                          key: 'coins',
+                          svg: STAT_COINS_ICON_URI,
+                          val: isStatsHydrating ? '...' : String(student.coinsBalance),
+                          lbl: t('Coins', 'நாணயம்'),
+                        },
+                        {
+                          key: 'xp',
+                          svg: STAT_XP_ICON_URI,
+                          val: isStatsHydrating ? '...' : String(student.totalXp),
+                          lbl: 'XP',
+                        },
+                        {
+                          key: 'prog',
+                          svg: STAT_PROGRESS_ICON_URI,
+                          val: isStatsHydrating ? '...' : `${overallProgressPercent}%`,
+                          lbl: t('Progress', 'முன்னேற்றம்'),
+                        },
+                        {
+                          key: 'streak',
+                          emoji: '🔥',
+                          val: isStatsHydrating ? '...' : String(student.streakDays),
+                          lbl: t('Streak', 'தொடர்ச்சி'),
+                        },
+                      ].map((st) => {
+                        const stackPill = width < 480;
+                        return (
+                          <View
+                            key={st.key}
+                            style={[
+                              styles.statIndividualPill,
+                              stackPill && styles.statIndividualPillStacked,
+                            ]}
+                          >
+                            <View style={styles.statTopPairRow}>
+                              {st.svg ? (
+                                <Image source={{ uri: st.svg }} style={styles.statSegSvg} resizeMode="contain" />
+                              ) : (
+                                <Text style={styles.statSegEmoji}>{st.emoji}</Text>
+                              )}
+                              <Text
+                                style={[styles.statSegVal, width < 390 && { fontSize: 11.5 }]}
+                                numberOfLines={1}
+                              >
+                                {st.val}
+                              </Text>
+                            </View>
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.statSegLbl,
+                                stackPill && { textAlign: 'center' },
+                                mode === 'ta' && width < 440 && { fontSize: 8.5 },
+                              ]}
+                            >
+                              {st.lbl}
+                            </Text>
+                          </View>
+                        );
+                      })}
                     </View>
                   </View>
 
@@ -2375,20 +2579,24 @@ export function DinoStudentDashboardView({
                     onPress={handleContinueLearning}
                     style={({ pressed }) => [
                       styles.topContinueStrip,
+                      width < 480 && styles.topContinueStripCompact,
                       pressed && { opacity: 0.92 },
                     ]}
                   >
                     <View style={styles.topContinueLeft}>
                       <Image
                         source={{ uri: TARGET_BULLSEYE_URI }}
-                        style={styles.topContinueTargetImg}
+                        style={[
+                          styles.topContinueTargetImg,
+                          width < 480 && { width: 28, height: 28 },
+                        ]}
                         resizeMode="contain"
                       />
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.topContinueLabel} numberOfLines={1}>
+                        <Text style={[styles.topContinueLabel, width < 420 && { fontSize: 12.5 }]} numberOfLines={1}>
                           {t('Recommended Next', 'அடுத்த பரிந்துரை')}
                         </Text>
-                        <Text style={styles.topContinueSub} numberOfLines={1}>
+                        <Text style={[styles.topContinueSub, width < 420 && { fontSize: 10.5 }]} numberOfLines={1}>
                           {modulesOverview
                             ? t(
                                 `Round ${modulesOverview.recommended_round_number} • ${overallProgressPercent}% complete`,
@@ -2398,9 +2606,9 @@ export function DinoStudentDashboardView({
                         </Text>
                       </View>
                     </View>
-                    <View style={styles.topContinuePill}>
-                      <Text style={styles.topContinuePillTxt}>
-                        ▶ {t('Continue Learning →', 'தொடர்ந்து கற்க →')}
+                    <View style={[styles.topContinuePill, width < 480 && styles.topContinuePillCompact]}>
+                      <Text style={[styles.topContinuePillTxt, width < 480 && { fontSize: 11.5 }]}>
+                        ▶ {width < 360 ? t('Continue', 'தொடர்') : t('Continue Learning →', 'தொடர்ந்து கற்க →')}
                       </Text>
                     </View>
                   </Pressable>
@@ -2411,7 +2619,7 @@ export function DinoStudentDashboardView({
                       <View style={styles.desktopLeftCol}>
                         {renderDashboardModuleCardsGrid()}
                         {renderThreeExploreRow()}
-                        {renderQuickShortcutsSection()}
+                        {renderCategoryCardsSection()}
                       </View>
                       <View style={styles.desktopRightCol}>
                         {renderUpcomingClassCard()}
@@ -2424,7 +2632,7 @@ export function DinoStudentDashboardView({
                       {renderUpcomingClassCard()}
                       {renderThreeExploreRow()}
                       {renderProgressAndRewards(width < 680)}
-                      {renderQuickShortcutsSection()}
+                      {renderCategoryCardsSection()}
                     </>
                   )}
                 </View>
@@ -3122,13 +3330,12 @@ export function DinoStudentDashboardView({
             </ScrollView>
           </ImageBackground>
 
-          {/* Docked Mobile/Tablet Bottom Navigation Bar (5 Tabs) */}
+          {/* Docked Mobile/Tablet Bottom Navigation Bar (5 Tabs Matching Reference Icons & Highlight) */}
           {!isDesktopLayout && !(activeView === 'academy_live' && liveRoomActive) ? (
             <View style={styles.mobileBottomNav}>
-              {[
+              {([
                 {
-                  key: 'home',
-                  icon: '🏠',
+                  key: 'home' as const,
                   label: t('Home', 'முகப்பு'),
                   active: activeView === 'dashboard',
                   onPress: () => {
@@ -3137,8 +3344,7 @@ export function DinoStudentDashboardView({
                   },
                 },
                 {
-                  key: 'academy',
-                  icon: '🎓',
+                  key: 'academy' as const,
                   label: t('Academy', 'அகாடமி'),
                   active: isAcademyActive,
                   onPress: () => {
@@ -3147,9 +3353,8 @@ export function DinoStudentDashboardView({
                   },
                 },
                 {
-                  key: 'fun_zone',
-                  icon: '🎮',
-                  label: t('Fun Zone', 'மகிழ் உலகம்'),
+                  key: 'fun_zone' as const,
+                  label: t('Fun Zone', 'மகிழ்வு'),
                   active: isFunZoneActive,
                   onPress: () => {
                     setFunZoneDropdownOpen(true);
@@ -3157,8 +3362,7 @@ export function DinoStudentDashboardView({
                   },
                 },
                 {
-                  key: 'rewards',
-                  icon: '🏆',
+                  key: 'rewards' as const,
                   label: t('Rewards', 'வெகுமதி'),
                   active: isRewardsActive,
                   onPress: () => {
@@ -3167,15 +3371,14 @@ export function DinoStudentDashboardView({
                   },
                 },
                 {
-                  key: 'profile',
-                  icon: '👤',
+                  key: 'profile' as const,
                   label: t('Profile', 'சுயவிவரம்'),
                   active: activeView === 'profile',
                   onPress: () => {
                     setActiveView('profile');
                   },
                 },
-              ].map((tab) => (
+              ]).map((tab) => (
                 <Pressable
                   key={tab.key}
                   accessibilityRole="button"
@@ -3187,11 +3390,16 @@ export function DinoStudentDashboardView({
                     pressed && { opacity: 0.85 },
                   ]}
                 >
-                  <Text style={styles.mobileBottomTabIcon}>{tab.icon}</Text>
+                  <Image
+                    source={{ uri: getBottomNavIconUri(tab.key, tab.active) }}
+                    style={styles.mobileBottomTabSvg}
+                    resizeMode="contain"
+                  />
                   <Text
                     numberOfLines={1}
                     style={[
                       styles.mobileBottomTabLbl,
+                      mode === 'ta' && width < 420 && { fontSize: 9.5 },
                       tab.active && styles.mobileBottomTabLblActive,
                     ]}
                   >
@@ -3730,8 +3938,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   welcomeCornerMascot: {
+    flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
     flexShrink: 0,
   },
   welcomeInnerCompact: {
@@ -3758,6 +3968,12 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     ...cardShadow,
   },
+  topContinueStripCompact: {
+    flexWrap: 'nowrap',
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    gap: 6,
+  },
   topContinueLabel: {
     fontSize: 13.5,
     fontWeight: '900',
@@ -3773,6 +3989,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 999,
+    flexShrink: 0,
+  },
+  topContinuePillCompact: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
   topContinuePillTxt: {
     color: '#FFFFFF',
@@ -3796,15 +4017,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#0F172A',
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
-    alignSelf: 'flex-start',
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    textShadowColor: 'rgba(255, 255, 255, 0.9)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   welcomeSubCompact: {
-    fontSize: 11.5,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 16,
   },
   statsChipsRow: {
     flexDirection: 'row',
@@ -3842,20 +4061,20 @@ const styles = StyleSheet.create({
   featureCard: {
     borderRadius: 18,
     borderWidth: 1.5,
-    paddingVertical: 12,
+    paddingVertical: 10,
     paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
     minHeight: 114,
     ...cardShadow,
   },
   featureCardCompact: {
-    paddingVertical: 9,
+    paddingVertical: 8,
     paddingHorizontal: 5,
-    minHeight: 98,
+    minHeight: 102,
     borderRadius: 15,
-    gap: 4,
+    gap: 3,
   },
   cardPressed: {
     opacity: 0.9,
@@ -4294,6 +4513,7 @@ const styles = StyleSheet.create({
     color: '#475569',
   },
   welcomeJungleBanner: {
+    backgroundColor: '#BAE6FD',
     borderRadius: 22,
     overflow: 'hidden',
     borderWidth: 1.5,
@@ -4311,11 +4531,22 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   welcomeJungleBgImg: {
-    opacity: 0.92,
+    width: '100%',
+    height: '100%',
+    opacity: 0.94,
   },
   heroOuterWrap: {
     gap: 8,
     width: '100%',
+  },
+  headerDashboardPill: {
+    flexShrink: 0,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
   },
   heroWoodWrap: {
     alignItems: 'center',
@@ -4323,11 +4554,15 @@ const styles = StyleSheet.create({
   },
   heroWoodBoard: {
     position: 'relative',
-    width: '100%',
-    maxWidth: 320,
-    height: 44,
+    width: '94%',
+    maxWidth: 380,
+    height: 48,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  heroWoodBoardWide: {
+    maxWidth: 440,
+    height: 54,
   },
   heroWoodSignBg: {
     position: 'absolute',
@@ -4339,61 +4574,73 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   heroWoodTitleOverlay: {
-    paddingHorizontal: 22,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 26,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroWoodTitleTxt: {
     color: '#FEF3C7',
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '900',
-    textShadowColor: 'rgba(69, 26, 3, 0.75)',
+    textAlign: 'center',
+    textShadowColor: 'rgba(69, 26, 3, 0.78)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
   heroBooksAccent: {
     width: 68,
     height: 44,
-    marginTop: -6,
+    marginTop: -8,
   },
-  statsCapsuleBar: {
+  statsIndividualRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'stretch',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: '#86EFAC',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 4,
-    ...cardShadow,
+    gap: 5,
+    width: '100%',
   },
-  statsCapsuleBarCompact: {
-    paddingHorizontal: 6,
-    paddingVertical: 6,
-    borderRadius: 14,
-    gap: 2,
+  statsIndividualWrap: {
+    flexWrap: 'wrap',
+    justifyContent: 'center',
   },
-  statSegItem: {
+  statIndividualPill: {
     flex: 1,
-    minWidth: 0,
+    minWidth: 56,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 5,
+    paddingVertical: 6,
     gap: 4,
+    ...cardShadow,
   },
-  statSegDivider: {
-    width: 1,
-    height: 22,
-    backgroundColor: '#E2E8F0',
+  statIndividualPillStacked: {
+    flexDirection: 'column',
+    paddingHorizontal: 3,
+    paddingVertical: 5,
+    gap: 2,
+  },
+  statTopPairRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
   },
   statSegEmoji: {
-    fontSize: 15,
+    fontSize: 13.5,
   },
   statSegSvg: {
-    width: 17,
-    height: 17,
+    width: 15,
+    height: 15,
     flexShrink: 0,
   },
   statSegTextCol: {
@@ -4407,17 +4654,17 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   statSegLbl: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
     color: '#475569',
-    lineHeight: 12,
+    lineHeight: 11,
   },
   topContinueLeft: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   topContinueTargetImg: {
     width: 34,
@@ -4440,22 +4687,43 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: 14,
   },
-  featureIconCircleCompact: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  featureArtStage: {
+    position: 'relative',
+    width: 78,
+    height: 66,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  featureArtImgCompact: {
-    width: 38,
-    height: 38,
+  featureArtStageCompact: {
+    width: 72,
+    height: 60,
+  },
+  feature3dImg: {
+    width: 72,
+    height: 66,
+  },
+  feature3dImgCompact: {
+    width: 64,
+    height: 58,
+  },
+  featurePropBadgeImg: {
+    position: 'absolute',
+    right: -2,
+    bottom: 0,
+    width: 24,
+    height: 24,
+  },
+  featurePropBadgeImgCompact: {
+    width: 21,
+    height: 21,
   },
   featureTitleCompact: {
-    fontSize: 12.5,
-    lineHeight: 15,
+    fontSize: 12,
+    lineHeight: 14.5,
   },
   featureSubCompact: {
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 10,
+    lineHeight: 12.5,
   },
   upcomingSectionCard: {
     backgroundColor: '#FFFFFF',
@@ -4493,11 +4761,23 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FDE68A',
   },
-  upcomingBodyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  upcomingCardInner: {
     padding: 12,
     gap: 10,
+  },
+  upcomingTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  upcomingMobileFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 8,
   },
   upcomingThumbImg: {
     width: 72,
@@ -4509,22 +4789,25 @@ const styles = StyleSheet.create({
   upcomingMetaCol: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
+    gap: 3,
   },
   upcomingClassTitle: {
     fontSize: 14.5,
     fontWeight: '900',
     color: '#0F172A',
+    flexWrap: 'wrap',
   },
   upcomingTopicTxt: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
     color: '#475569',
+    flexWrap: 'wrap',
   },
   upcomingScheduleLine: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '700',
     color: '#334155',
+    flexWrap: 'wrap',
   },
   upcomingCtaCol: {
     alignItems: 'flex-end',
@@ -4534,8 +4817,8 @@ const styles = StyleSheet.create({
   },
   upcomingStatusPill: {
     borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   statusPillLive: {
     backgroundColor: '#EF4444',
@@ -4550,12 +4833,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEE2E2',
   },
   upcomingStatusTxt: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '900',
   },
   upcomingJoinBtn: {
     borderRadius: 999,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 7,
   },
   upcomingJoinBtnLive: {
@@ -4569,7 +4852,7 @@ const styles = StyleSheet.create({
   },
   upcomingJoinBtnTxt: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '900',
   },
   upcomingEmptyRow: {
@@ -4596,54 +4879,74 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#5B21B6',
   },
-  exploreCardCompact: {
-    padding: 9,
-    gap: 7,
-    borderRadius: 15,
+  exploreCardVertical: {
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    gap: 6,
+    borderRadius: 16,
   },
-  exploreArtImgCompact: {
-    width: 32,
-    height: 32,
+  exploreArtImgCenter: {
+    width: 44,
+    height: 44,
   },
-  exploreTitleCompact: {
+  exploreTextCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    width: '100%',
+  },
+  exploreTitleCenter: {
     fontSize: 12.5,
+    textAlign: 'center',
   },
-  exploreSubCompact: {
+  exploreBadgeSub: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  exploreSubCenter: {
     fontSize: 10.5,
+    textAlign: 'center',
   },
   miniTileSvgIcon: {
     width: 22,
     height: 22,
   },
-  quickAccessCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: '#BBF7D0',
-    padding: 12,
-    gap: 8,
-    ...cardShadow,
-  },
-  quickAccessHeading: {
-    fontSize: 13.5,
-    fontWeight: '900',
-    color: '#14532D',
-  },
-  quickAccessChipsGrid: {
+  categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 7,
+    justifyContent: 'space-between',
+    gap: 10,
+    width: '100%',
   },
-  quickShortcutChip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+  categoryTileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    minHeight: 72,
+    ...cardShadow,
   },
-  quickShortcutTxt: {
-    fontSize: 11.5,
-    fontWeight: '800',
+  categoryTileImg: {
+    width: 46,
+    height: 46,
+    flexShrink: 0,
+  },
+  categoryTileTitle: {
+    fontSize: 13.5,
+    fontWeight: '900',
     color: '#0F172A',
+  },
+  categoryTileSub: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
   },
   mobileBottomNav: {
     flexDirection: 'row',
@@ -4667,13 +4970,14 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 5,
     paddingHorizontal: 4,
-    gap: 2,
+    gap: 3,
   },
   mobileBottomTabActive: {
     backgroundColor: '#EDE9FE',
   },
-  mobileBottomTabIcon: {
-    fontSize: 18,
+  mobileBottomTabSvg: {
+    width: 21,
+    height: 21,
   },
   mobileBottomTabLbl: {
     fontSize: 11,
