@@ -3,14 +3,22 @@ import { Platform, SafeAreaView, ScrollView, StyleSheet, View } from 'react-nati
 import { useResponsive } from '../hooks/useResponsive';
 import { colors, spacing } from '../theme/tokens';
 
+export interface DinoScreenScrollHandle {
+  scrollTo: (opts: { x?: number; y?: number; animated?: boolean }) => void;
+}
+
 export interface DinoScreenContainerProps {
   children: React.ReactNode;
   maxWidth?: number;
+  scrollRef?: React.MutableRefObject<DinoScreenScrollHandle | null>;
+  onScroll?: (event: any) => void;
 }
 
 export function DinoScreenContainer({
   children,
   maxWidth = 1120,
+  scrollRef,
+  onScroll,
 }: DinoScreenContainerProps) {
   const { width, contentPadding } = useResponsive();
   const constrainedMaxWidth =
@@ -19,6 +27,9 @@ export function DinoScreenContainer({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
+        ref={scrollRef as any}
+        onScroll={onScroll}
+        scrollEventThrottle={80}
         style={styles.scroll}
         contentContainerStyle={[
           styles.scrollContent,

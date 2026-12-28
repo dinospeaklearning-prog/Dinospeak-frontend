@@ -85,6 +85,8 @@ export interface DinoAdventureMapViewProps {
   animationsEnabled: boolean;
   onSelectRound: (node: AdventureMapNode) => void;
   onOpenBadges: () => void;
+  scrollToMapY?: (localY: number) => void;
+  parentScrollY?: number;
 }
 
 const LANE_XPCTS_DESKTOP = [24, 52, 74, 52, 24, 50, 74, 52, 26, 50];
@@ -131,6 +133,8 @@ export function DinoAdventureMapView({
   animationsEnabled,
   onSelectRound,
   onOpenBadges,
+  scrollToMapY,
+  parentScrollY = 0,
 }: DinoAdventureMapViewProps) {
   const { isMobile, width } = useResponsive();
   const { t } = useLanguage();
@@ -140,17 +144,25 @@ export function DinoAdventureMapView({
     Math.max(1, Math.ceil((mapData.current_round || 1) / 10)),
   );
   const [selectedWorld, setSelectedWorld] = useState<number>(initialWorld);
-  const [showAllWorlds, setShowAllWorlds] = useState(false);
   const [mapNotice, setMapNotice] = useState<string | null>(null);
   const [carouselScrollX, setCarouselScrollX] = useState(0);
   const [measuredCarouselW, setMeasuredCarouselW] = useState<number>(0);
   const [measuredTrailWidth, setMeasuredTrailWidth] = useState<number>(0);
+  const [hydratedWorlds, setHydratedWorlds] = useState<Record<number, boolean>>(() => ({
+    1: true,
+    2: true,
+    3: true,
+    [initialWorld]: true,
+  }));
 
+  const worldOffsetsRef = useRef<Record<number, number>>({});
+  const scrollSyncLockUntilRef = useRef<number>(0);
   const carouselRef = useRef<{
     scrollTo: (opts: { x: number; animated?: boolean }) => void;
   } | null>(null);
   const pulseAnim = useRef(new Animated.Value(0)).current;
-  const shouldAnimate = animationsEnabled && !prefersReducedMotion();
+  const heroVisible = parentScrollY < 720;
+  const shouldAnimate = animationsEnabled && heroVisible && !prefersReducedMotion();
 
   useEffect(() => {
     setSelectedWorld((prev) => {
@@ -161,6 +173,39 @@ export function DinoAdventureMapView({
       return prev >= 1 && prev <= 10 ? target : target;
     });
   }, [mapData.current_round, mapData.worlds.length]);
+
+  useEffect(() => {
+    const remaining = mapData.worlds
+      .map((w) => w.world_number)
+      .filter((num) => !hydratedWorlds[num]);
+    if (remaining.length === 0) return;
+    const timer = setTimeout(() => {
+      setHydratedWorlds((prev) => {
+        const next = { ...prev };
+        remaining.slice(0, 3).forEach((n) => {
+          next[n] = true;
+        });
+        return next;
+      });
+    }, 90);
+    return () => clearTimeout(timer);
+  }, [mapData.worlds, hydratedWorlds]);
+
+  useEffect(() => {
+    if (Date.now() < scrollSyncLockUntilRef.current) return;
+    const entries = Object.entries(worldOffsetsRef.current)
+      .map(([k, y]) => ({ num: Number(k), y }))
+      .sort((a, b) => a.num - b.num);
+    if (entries.length === 0) return;
+    const focusY = parentScrollY + 260;
+    let activeNum = entries[0].num;
+    for (const item of entries) {
+      if (focusY >= item.y) {
+        activeNum = item.num;
+      }
+    }
+    setSelectedWorld((prev) => (prev === activeNum ? prev : activeNum));
+  }, [parentScrollY]);
 
   useEffect(() => {
     if (!shouldAnimate) {
@@ -198,8 +243,8 @@ export function DinoAdventureMapView({
       const targetCols = outerContentWidth >= 900 ? 5 : 4;
       return Math.max(118, Math.min(162, Math.floor((carouselViewportW - (targetCols - 1) * 10 - 6) / targetCols)));
     }
-    if (width < 345) {
-      return Math.max(82, Math.floor((carouselViewportW - 14) / 2.45));
+    if (width < 365) {
+      return Math.max(92, Math.floor((carouselViewportW - 10) / 2));
     }
     return Math.max(82, Math.floor((carouselViewportW - 18) / 3));
   }, [isCompactPhone, outerContentWidth, carouselViewportW, width]);
@@ -227,7 +272,18 @@ export function DinoAdventureMapView({
 
   function handleSelectWorldCard(worldNum: number) {
     setMapNotice(null);
+    scrollSyncLockUntilRef.current = Date.now() + 750;
     setSelectedWorld(worldNum);
+    setHydratedWorlds((prev) => ({
+      ...prev,
+      [Math.max(1, worldNum - 1)]: true,
+      [worldNum]: true,
+      [Math.min(10, worldNum + 1)]: true,
+    }));
+    const knownY = worldOffsetsRef.current[worldNum];
+    if (typeof knownY === 'number' && scrollToMapY) {
+      scrollToMapY(knownY);
+    }
   }
 
   function handleNodeTap(node: AdventureMapNode) {
@@ -267,12 +323,6 @@ export function DinoAdventureMapView({
     (mapData.completed_rounds_count / Math.max(1, mapData.total_rounds)) * 100,
   );
 
-  const visibleWorlds = useMemo(() => {
-    if (showAllWorlds) return mapData.worlds;
-    const match = mapData.worlds.find((w) => w.world_number === selectedWorld);
-    return match ? [match] : mapData.worlds.slice(0, 1);
-  }, [showAllWorlds, mapData.worlds, selectedWorld]);
-
   const webShadowStrong =
     Platform.OS === 'web' ? ({ boxShadow: '0 8px 22px rgba(6, 40, 24, 0.28)' } as object) : {};
   const textOutlineStrong =
@@ -286,14 +336,15 @@ export function DinoAdventureMapView({
     const vis = getWorldVisual(world.world_theme);
     const worldRounds = roundsByWorld.get(world.world_number) ?? [];
     const hasUnpublishedOnly = world.published_rounds_count === 0;
+    const isWorldHydrated = Boolean(hydratedWorlds[world.world_number]);
 
-    const stepHeight = isCompactPhone ? 116 : 112;
-    const topPad = isCompactPhone ? 24 : 32;
-    const bottomPad = isCompactPhone ? 88 : 114;
+    const stepHeight = isCompactPhone ? 100 : 102;
+    const topPad = isCompactPhone ? 14 : 20;
+    const bottomPad = isCompactPhone ? 44 : 52;
     const worldCanvasH = Math.max(360, topPad + worldRounds.length * stepHeight + bottomPad);
 
     const activeLanes = isCompactPhone ? LANE_XPCTS_MOBILE : LANE_XPCTS_DESKTOP;
-    const stoneCenterYOffset = isCompactPhone ? 30 : 40;
+    const stoneCenterYOffset = isCompactPhone ? 28 : 36;
     const trailPts = worldRounds.map((_, idx) => ({
       xPct: activeLanes[idx % activeLanes.length],
       y: topPad + idx * stepHeight + stoneCenterYOffset,
@@ -306,6 +357,9 @@ export function DinoAdventureMapView({
     return (
       <View
         key={world.world_number}
+        onLayout={(e) => {
+          worldOffsetsRef.current[world.world_number] = e.nativeEvent.layout.y;
+        }}
         style={[
           styles.worldSceneFrame,
           isCompactPhone && styles.worldSceneFrameMobile,
@@ -313,7 +367,9 @@ export function DinoAdventureMapView({
           webShadowStrong,
         ]}
       >
-        <Image source={vis.image} style={styles.fullBleedImg} resizeMode="cover" />
+        {isWorldHydrated ? (
+          <Image source={vis.image} style={styles.fullBleedImg} resizeMode="cover" />
+        ) : null}
 
         <View style={[styles.worldScrimLayer, isCompactPhone && styles.worldScrimLayerMobile, { backgroundColor: vis.scrim }]}>
           {/* World Wooden/Gem Header Entrance Banner */}
@@ -731,7 +787,7 @@ export function DinoAdventureMapView({
 
                 {/* Golden Ribbon Overlapping Bottom of Wood Sign */}
                 <View style={styles.goldenRibbonPill}>
-                  <Text style={styles.goldenRibbonText}>
+                  <Text style={styles.goldenRibbonText} numberOfLines={1}>
                     {t('Learn • Practice • Play', 'கற்க • பழக • விளையாட')}
                   </Text>
                 </View>
@@ -905,54 +961,9 @@ export function DinoAdventureMapView({
         </View>
       ) : null}
 
-      {/* LOWER ADVENTURE WORLD MAP: Full Page Vertical Scroll (Zero nested ScrollView clipping or lag!) */}
+      {/* LOWER ADVENTURE WORLD MAP: Continuous 10 Worlds Vertical Journey (World 1 through World 10) */}
       <View style={styles.worldsFlowStack}>
-        {visibleWorlds.map((world) => renderWorldMapSection(world))}
-      </View>
-
-      {/* Smooth World Switcher + All-100-Rounds Toggle Footer */}
-      <View style={styles.worldFooterBar}>
-        {!showAllWorlds ? (
-          <View style={styles.worldNavRow}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={selectedWorld <= 1}
-              onPress={() => setSelectedWorld((w) => Math.max(1, w - 1))}
-              style={[styles.worldNavPill, selectedWorld <= 1 && styles.worldNavPillDisabled]}
-            >
-              <Text style={styles.worldNavPillTxt}>← {t('Prev World', 'முந்தைய உலகம்')}</Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setShowAllWorlds(true)}
-              style={styles.worldAllTogglePill}
-            >
-              <Text style={styles.worldAllToggleTxt}>
-                🗺️ {t('All 10 Worlds', 'அனைத்து 10 உலகங்கள்')}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              disabled={selectedWorld >= mapData.worlds.length}
-              onPress={() => setSelectedWorld((w) => Math.min(mapData.worlds.length, w + 1))}
-              style={[styles.worldNavPill, selectedWorld >= mapData.worlds.length && styles.worldNavPillDisabled]}
-            >
-              <Text style={styles.worldNavPillTxt}>{t('Next World', 'அடுத்த உலகம்')} →</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowAllWorlds(false)}
-            style={styles.worldAllTogglePill}
-          >
-            <Text style={styles.worldAllToggleTxt}>
-              🎯 {t(`Focus World ${selectedWorld} Only`, `உலகம் ${selectedWorld} மட்டும் காண்க`)}
-            </Text>
-          </Pressable>
-        )}
+        {mapData.worlds.map((world) => renderWorldMapSection(world))}
       </View>
     </View>
   );
@@ -1049,17 +1060,22 @@ const styles = StyleSheet.create({
   },
   woodPlaqueBoard: {
     backgroundColor: '#7C3812',
-    borderColor: '#A14D1A',
-    borderWidth: 2.5,
-    borderBottomWidth: 5,
-    borderBottomColor: '#4A2008',
-    borderRadius: 16,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    minWidth: 170,
+    borderColor: '#B45B20',
+    borderWidth: 3,
+    borderBottomWidth: 6,
+    borderBottomColor: '#431C06',
+    borderRadius: 18,
+    paddingHorizontal: 22,
+    paddingVertical: 10,
+    minWidth: 188,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 7,
+    elevation: 5,
   },
   woodBoltLeft: {
     position: 'absolute',
@@ -1098,14 +1114,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 3.5,
     borderRadius: 999,
     paddingHorizontal: 14,
-    paddingVertical: 3,
+    paddingVertical: 3.5,
     zIndex: 3,
+    alignSelf: 'center',
   },
   goldenRibbonText: {
     color: '#451A03',
-    fontSize: 11.5,
+    fontSize: 11.2,
     fontWeight: '900',
-    letterSpacing: 0.2,
+    letterSpacing: 0.15,
+    textAlign: 'center',
   },
   heroGradeLabel: {
     color: '#FFFFFF',

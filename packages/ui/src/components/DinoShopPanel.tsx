@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -130,8 +130,9 @@ export function DinoShopPanel({
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [previewItem, setPreviewItem] = useState<ShopAccessoryItem | null>(null);
-  const [confirmBuyItem, setConfirmBuyItem] = useState<ShopAccessoryItem | null>(null);
   const [celebrateKey, setCelebrateKey] = useState(0);
+  const [dinoReaction, setDinoReaction] = useState<'tryon' | 'purchase' | 'equip' | undefined>(undefined);
+  const purchaseInFlightRef = useRef(false);
 
   const [loading, setLoading] = useState(true);
   const [busyCode, setBusyCode] = useState<string | null>(null);
@@ -220,11 +221,23 @@ export function DinoShopPanel({
     });
   }, [activeTab, allItems, ownedItems, selectedCategory, searchQuery]);
 
-  async function handleConfirmBuy(item: ShopAccessoryItem) {
-    if (!sessionToken || busyCode) return;
+  async function handleDirectPurchase(item: ShopAccessoryItem) {
+    if (!sessionToken || busyCode || purchaseInFlightRef.current) return;
     setErrorMsg(null);
     setStatusMsg(null);
-    setConfirmBuyItem(null);
+    if (coins < item.price_coins) {
+      setPreviewItem(item);
+      setDinoReaction('tryon');
+      setCelebrateKey((k) => k + 1);
+      setErrorMsg(
+        t(
+          `You need ${item.price_coins} Dino Coins for ${item.title} (current balance: ${coins}). Earn coins cleanly by completing lessons & games!`,
+          `${item.title} வாங்க ${item.price_coins} நாணயங்கள் தேவை (தற்போதைய இருப்பு: ${coins}).`
+        )
+      );
+      return;
+    }
+    purchaseInFlightRef.current = true;
     setBusyCode(item.code);
     try {
       const res = await fetch(`${apiUrl}/student/games/shop/buy`, {
@@ -252,6 +265,7 @@ export function DinoShopPanel({
         return;
       }
       setPreviewItem(null);
+      setDinoReaction('purchase');
       setCelebrateKey((k) => k + 1);
       setStatusMsg(
         t(`Unlocked & equipped ${item.title}!`, `${item.title} திறக்கப்பட்டு அணிவிக்கப்பட்டது!`)
@@ -262,6 +276,7 @@ export function DinoShopPanel({
     } catch {
       setErrorMsg(t('Network error while purchasing. Please retry.', 'வாங்கும் போது இணையப் பிழை ஏற்பட்டது.'));
     } finally {
+      purchaseInFlightRef.current = false;
       setBusyCode(null);
     }
   }
@@ -270,12 +285,14 @@ export function DinoShopPanel({
     if (!sessionToken || busyCode) return;
     if (!item.owned) {
       setPreviewItem(item);
+      setDinoReaction('tryon');
       setCelebrateKey((k) => k + 1);
       return;
     }
     setErrorMsg(null);
     setStatusMsg(null);
     setPreviewItem(null);
+    setDinoReaction('equip');
     setCelebrateKey((k) => k + 1);
     setBusyCode(item.code);
     try {
@@ -328,23 +345,8 @@ export function DinoShopPanel({
     setErrorMsg(null);
     setStatusMsg(null);
     setPreviewItem((prev) => (prev?.code === item.code ? null : item));
+    setDinoReaction('tryon');
     setCelebrateKey((k) => k + 1);
-  }
-
-  function handleInitiateBuy(item: ShopAccessoryItem) {
-    setErrorMsg(null);
-    setStatusMsg(null);
-    if (coins < item.price_coins) {
-      setPreviewItem(item);
-      setErrorMsg(
-        t(
-          `You need ${item.price_coins} Dino Coins for ${item.title} (current balance: ${coins}). Earn coins cleanly by completing lessons & games!`,
-          `${item.title} வாங்க ${item.price_coins} நாணயங்கள் தேவை (தற்போதைய இருப்பு: ${coins}).`
-        )
-      );
-      return;
-    }
-    setConfirmBuyItem(item);
   }
 
   if (loading && !catalog) {
@@ -373,14 +375,16 @@ export function DinoShopPanel({
           <View style={styles.studioTopRow}>
             <View style={styles.woodSignCompact}>
               <Image source={{ uri: SPROUT_LEAF_URI }} style={styles.woodSproutTiny} resizeMode="contain" />
-              <Image source={{ uri: SHOP_STALL_ICON_URI }} style={styles.woodStallCompact} resizeMode="contain" />
-              <View style={{ minWidth: 0, flexShrink: 1 }}>
-                <Text style={styles.woodTitleCompact} numberOfLines={1}>
-                  {t('Dino Shop', 'டைனோ கடை')}
-                </Text>
-                <Text style={styles.woodSubCompact} numberOfLines={1}>
-                  {t('Dress Up Your Dino!', 'உங்கள் டைனோவை அலங்கரிக்கவும்!')}
-                </Text>
+              <View style={styles.woodBoardInnerCompact}>
+                <Image source={{ uri: SHOP_STALL_ICON_URI }} style={styles.woodStallCompact} resizeMode="contain" />
+                <View style={{ minWidth: 0, flexShrink: 1, alignItems: 'center' }}>
+                  <Text style={styles.woodTitleCompact} numberOfLines={1}>
+                    {t('Dino Shop', 'டைனோ கடை')}
+                  </Text>
+                  <Text style={styles.woodSubCompact} numberOfLines={1}>
+                    {t('Dress Up Your Dino!', 'உங்கள் டைனோவை அலங்கரிக்கவும்!')}
+                  </Text>
+                </View>
               </View>
             </View>
 
@@ -396,6 +400,7 @@ export function DinoShopPanel({
               accessories={activeStageAccessories}
               apiUrl={apiUrl}
               celebrateKey={celebrateKey}
+              reactionTrigger={dinoReaction}
               showControls={false}
               showSpeechBubble={false}
             />
@@ -412,11 +417,11 @@ export function DinoShopPanel({
                   <Pressable
                     accessibilityRole="button"
                     disabled={busyCode === previewItem.code}
-                    onPress={() => handleInitiateBuy(previewItem)}
+                    onPress={() => void handleDirectPurchase(previewItem)}
                     style={({ pressed }) => [styles.previewBuyMini, pressed && { opacity: 0.88 }]}
                   >
                     <Text style={styles.previewBuyMiniTxt}>
-                      🛒 {t('Buy', 'வாங்கு')} ({previewItem.price_coins})
+                      🛒 {busyCode === previewItem.code ? '...' : `${t('Buy', 'வாங்கு')} (${previewItem.price_coins})`}
                     </Text>
                   </Pressable>
                 ) : (
@@ -462,6 +467,7 @@ export function DinoShopPanel({
               accessories={activeStageAccessories}
               apiUrl={apiUrl}
               celebrateKey={celebrateKey}
+              reactionTrigger={dinoReaction}
               showControls={false}
               showSpeechBubble={false}
             />
@@ -471,9 +477,11 @@ export function DinoShopPanel({
             <View style={styles.woodSignWrap}>
               <Image source={{ uri: SPROUT_LEAF_URI }} style={styles.woodSproutTop} resizeMode="contain" />
               <View style={styles.woodSignPlank}>
+                <View style={styles.woodNailLeft} />
+                <View style={styles.woodNailRight} />
                 <Image source={{ uri: SHOP_STALL_ICON_URI }} style={styles.woodStallBig} resizeMode="contain" />
-                <View style={{ minWidth: 0, flex: 1 }}>
-                  <Text style={[styles.woodTitleBig, isCompactPhone && { fontSize: 16 }]}>
+                <View style={{ minWidth: 0, flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={[styles.woodTitleBig, isCompactPhone && { fontSize: 15.5 }]}>
                     {t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')}
                   </Text>
                 </View>
@@ -509,44 +517,6 @@ export function DinoShopPanel({
           ]}
         >
           {renderStudioHeroStage()}
-
-          {confirmBuyItem ? (
-            <View style={styles.confirmBanner}>
-              <View style={styles.confirmLeft}>
-                <DinoAccessoryThumbnail item={confirmBuyItem} apiUrl={apiUrl} size={42} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.confirmTitle}>
-                    {t(
-                      `Buy "${confirmBuyItem.title}" for ${confirmBuyItem.price_coins} Dino Coins?`,
-                      `"${confirmBuyItem.title}" ${confirmBuyItem.price_coins} நாணயங்களுக்கு வாங்கவா?`
-                    )}
-                  </Text>
-                  <Text style={styles.confirmSub}>
-                    {t(
-                      `Balance after purchase: ${coins - confirmBuyItem.price_coins} Dino Coins`,
-                      `வாங்கிய பின் இருப்பு: ${coins - confirmBuyItem.price_coins} நாணயங்கள்`
-                    )}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.confirmBtns}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setConfirmBuyItem(null)}
-                  style={styles.confirmCancelBtn}
-                >
-                  <Text style={styles.confirmCancelTxt}>{t('Cancel', 'ரத்து')}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void handleConfirmBuy(confirmBuyItem)}
-                  style={styles.confirmOkBtn}
-                >
-                  <Text style={styles.confirmOkTxt}>{t('Confirm Buy', 'உறுதிசெய்')}</Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
 
           {errorMsg ? (
             <View style={styles.alertAmberBanner} accessibilityRole="alert">
@@ -898,7 +868,7 @@ export function DinoShopPanel({
                               <Pressable
                                 accessibilityRole="button"
                                 disabled={busyCode === item.code}
-                                onPress={() => handleInitiateBuy(item)}
+                                onPress={() => void handleDirectPurchase(item)}
                                 style={({ pressed }) => [
                                   styles.buyPurpleBtn,
                                   { flex: 1.08 },
@@ -1022,31 +992,61 @@ const styles = StyleSheet.create({
     zIndex: 3,
   },
   woodSignPlank: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#9A5421',
-    borderWidth: 2.5,
-    borderColor: '#5B2E0D',
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 5,
-    elevation: 3,
+    backgroundColor: '#8B4A1B',
+    borderWidth: 3,
+    borderColor: '#52260A',
+    borderBottomWidth: 5,
+    borderBottomColor: '#3E1C06',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  woodNailLeft: {
+    position: 'absolute',
+    left: 7,
+    top: 7,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FCD34D',
+    borderWidth: 1,
+    borderColor: '#92400E',
+  },
+  woodNailRight: {
+    position: 'absolute',
+    right: 7,
+    top: 7,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FCD34D',
+    borderWidth: 1,
+    borderColor: '#92400E',
   },
   woodStallBig: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     flexShrink: 0,
   },
   woodTitleBig: {
-    fontSize: 17.5,
+    fontSize: 17,
     fontWeight: '900',
     color: '#FFFBEB',
     lineHeight: 21,
+    textAlign: 'center',
+    textShadowColor: 'rgba(54, 24, 6, 0.72)',
+    textShadowOffset: { width: 0, height: 1.5 },
+    textShadowRadius: 2,
   },
   coinsWalletCard: {
     flexDirection: 'row',
@@ -1111,17 +1111,27 @@ const styles = StyleSheet.create({
   },
   woodSignCompact: {
     position: 'relative',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: '#9A5421',
-    borderWidth: 2,
-    borderColor: '#5B2E0D',
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    backgroundColor: '#8B4A1B',
+    borderWidth: 2.5,
+    borderColor: '#52260A',
+    borderBottomWidth: 4,
+    borderBottomColor: '#3E1C06',
+    borderRadius: 16,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     flex: 1,
     minWidth: 0,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  woodBoardInnerCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
   },
   woodSproutTiny: {
     position: 'absolute',
@@ -1140,12 +1150,17 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: '#FFFFFF',
     lineHeight: 17,
+    textAlign: 'center',
+    textShadowColor: 'rgba(54, 24, 6, 0.72)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   woodSubCompact: {
     fontSize: 10.5,
     fontWeight: '800',
     color: '#FEF3C7',
     lineHeight: 13,
+    textAlign: 'center',
   },
   coinsPillCompact: {
     flexDirection: 'row',

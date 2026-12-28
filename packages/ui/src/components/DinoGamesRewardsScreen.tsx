@@ -1,5 +1,5 @@
 /// <reference path="../assets.d.ts" />
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLanguage } from '../theme/LanguageContext';
 import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
@@ -236,6 +236,9 @@ export function DinoGamesRewardsScreen({
   const [advError, setAdvError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [animationsEnabled, setAnimationsEnabled] = useState(true);
+  const outerScrollRef = useRef<{ scrollTo: (opts: { x?: number; y?: number; animated?: boolean }) => void } | null>(null);
+  const adventureMapTopRef = useRef(0);
+  const [adventureScrollY, setAdventureScrollY] = useState(0);
 
   useEffect(() => {
     if (initialTab) {
@@ -661,8 +664,22 @@ export function DinoGamesRewardsScreen({
 
   const isAdventureMode = activeTab === 'games' || activeTab === 'badges';
 
+  const handleAdventureScroll = useCallback((event: any) => {
+    const y = Number(event?.nativeEvent?.contentOffset?.y ?? 0);
+    setAdventureScrollY(y);
+  }, []);
+
+  const handleScrollToMapY = useCallback((localY: number) => {
+    const targetY = Math.max(0, adventureMapTopRef.current + localY - 8);
+    outerScrollRef.current?.scrollTo({ y: targetY, animated: true });
+  }, []);
+
   return (
-    <DinoScreenContainer maxWidth={isAdventureMode ? 1120 : 1060}>
+    <DinoScreenContainer
+      maxWidth={isAdventureMode ? 1120 : 1060}
+      scrollRef={outerScrollRef}
+      onScroll={isAdventureMode ? handleAdventureScroll : undefined}
+    >
       {isAdventureMode ? (
         /* SHARED GREEN-ORANGE DINOSPEAK APPLICATION HEADER matching Reference & Student Portal */
         <>
@@ -855,12 +872,19 @@ export function DinoGamesRewardsScreen({
           onNavigateRegister={onNavigateRegister}
         />
       ) : isAdventureMode ? (
-        <View style={styles.hubStack}>
+        <View
+          style={styles.hubStack}
+          onLayout={(e) => {
+            adventureMapTopRef.current = e.nativeEvent.layout.y;
+          }}
+        >
           {activeTab === 'games' ? (
             adventureMap ? (
               <DinoAdventureMapView
                 mapData={adventureMap}
                 animationsEnabled={animationsEnabled}
+                parentScrollY={Math.max(0, adventureScrollY - adventureMapTopRef.current)}
+                scrollToMapY={handleScrollToMapY}
                 onSelectRound={(node: AdventureMapNode) => {
                   void openAdventureRound(node.round_number);
                 }}

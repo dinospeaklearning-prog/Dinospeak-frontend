@@ -44,7 +44,51 @@ import wearShoesSneakers from '../assets/shop/wear-shoes-sneakers.webp';
 import wearTshirtHero from '../assets/shop/wear-tshirt-hero.webp';
 import wearTshirtStar from '../assets/shop/wear-tshirt-star.webp';
 
+// Tailored 3D bone-fitted torso & sleeve splits
+import wearTshirtStarTorso from '../assets/shop/wear-tshirt-star-torso.webp';
+import wearTshirtStarSleeveL from '../assets/shop/wear-tshirt-star-sleeve-l.webp';
+import wearTshirtStarSleeveR from '../assets/shop/wear-tshirt-star-sleeve-r.webp';
+import wearTshirtHeroTorso from '../assets/shop/wear-tshirt-hero-torso.webp';
+import wearTshirtHeroSleeveL from '../assets/shop/wear-tshirt-hero-sleeve-l.webp';
+import wearTshirtHeroSleeveR from '../assets/shop/wear-tshirt-hero-sleeve-r.webp';
+import wearJacketCampusTorso from '../assets/shop/wear-jacket-campus-torso.webp';
+import wearJacketCampusSleeveL from '../assets/shop/wear-jacket-campus-sleeve-l.webp';
+import wearJacketCampusSleeveR from '../assets/shop/wear-jacket-campus-sleeve-r.webp';
+import wearHoodieDinoTorso from '../assets/shop/wear-hoodie-dino-torso.webp';
+import wearHoodieDinoSleeveL from '../assets/shop/wear-hoodie-dino-sleeve-l.webp';
+import wearHoodieDinoSleeveR from '../assets/shop/wear-hoodie-dino-sleeve-r.webp';
+import wearCostumeFrontTorso from '../assets/shop/wear-costume-front-torso.webp';
+import wearCostumeSleeveL from '../assets/shop/wear-costume-sleeve-l.webp';
+import wearCostumeSleeveR from '../assets/shop/wear-costume-sleeve-r.webp';
+import wearShoesSneakersL from '../assets/shop/wear-shoes-sneakers-l.webp';
+import wearShoesSneakersR from '../assets/shop/wear-shoes-sneakers-r.webp';
+import wearShoesBootsL from '../assets/shop/wear-shoes-boots-l.webp';
+import wearShoesBootsR from '../assets/shop/wear-shoes-boots-r.webp';
+
+// Original 7-part articulated Leo character rig + independent iris eyes
+import leoHead from '../assets/rig/leo-head.webp';
+import leoIrisL from '../assets/rig/leo-iris-l.webp';
+import leoIrisR from '../assets/rig/leo-iris-r.webp';
+import leoTorso from '../assets/rig/leo-torso.webp';
+import leoArmL from '../assets/rig/leo-arm-l.webp';
+import leoArmR from '../assets/rig/leo-arm-r.webp';
+import leoLegL from '../assets/rig/leo-leg-l.webp';
+import leoLegR from '../assets/rig/leo-leg-r.webp';
+import leoTail from '../assets/rig/leo-tail.webp';
+
 export { parkShopBg, wardrobeStudioBg };
+
+export const LEO_RIG_ASSETS = {
+  head: leoHead,
+  irisL: leoIrisL,
+  irisR: leoIrisR,
+  torso: leoTorso,
+  armL: leoArmL,
+  armR: leoArmR,
+  legL: leoLegL,
+  legR: leoLegR,
+  tail: leoTail,
+} as const;
 
 const THUMB_BY_KEY: Record<string, number> = {
   hat_explorer: thumbHatExplorer,
@@ -153,6 +197,112 @@ export function getShopThumbSource(spec: {
   return THUMB_BY_CATEGORY[cat] ?? null;
 }
 
+export interface ArticulatedWearableParts {
+  backSource: number | null;
+  frontSource: number | null;
+  torsoSource: number | null;
+  sleeveLSource: number | null;
+  sleeveRSource: number | null;
+  shoeLSource: number | null;
+  shoeRSource: number | null;
+}
+
+const ARTICULATED_BY_KEY: Record<string, Partial<ArticulatedWearableParts>> = {
+  hat_explorer: { frontSource: wearHatExplorer },
+  hat_wizard: { frontSource: wearHatWizard },
+  crown_royal: { frontSource: wearCrownRoyal },
+  glasses_cool: { frontSource: wearGlassesCool },
+  glasses_scholar: { frontSource: wearGlassesScholar },
+  glasses_sun: { frontSource: wearGlassesSun },
+  headphones_studio: { frontSource: wearHeadphonesStudio },
+  scarf_warm: { frontSource: wearScarfWarm },
+  scarf_mint: { frontSource: wearScarfMint },
+  bowtie_coral: { frontSource: wearBowtieCoral },
+  tshirt_star: {
+    frontSource: wearTshirtStarTorso,
+    torsoSource: wearTshirtStarTorso,
+    sleeveLSource: wearTshirtStarSleeveL,
+    sleeveRSource: wearTshirtStarSleeveR,
+  },
+  tshirt_hero: {
+    frontSource: wearTshirtHeroTorso,
+    torsoSource: wearTshirtHeroTorso,
+    sleeveLSource: wearTshirtHeroSleeveL,
+    sleeveRSource: wearTshirtHeroSleeveR,
+  },
+  jacket_campus: {
+    frontSource: wearJacketCampusTorso,
+    torsoSource: wearJacketCampusTorso,
+    sleeveLSource: wearJacketCampusSleeveL,
+    sleeveRSource: wearJacketCampusSleeveR,
+  },
+  hoodie_dino: {
+    frontSource: wearHoodieDinoTorso,
+    torsoSource: wearHoodieDinoTorso,
+    sleeveLSource: wearHoodieDinoSleeveL,
+    sleeveRSource: wearHoodieDinoSleeveR,
+  },
+  costume_cape: {
+    backSource: wearCostumeBack,
+    frontSource: wearCostumeFrontTorso,
+    torsoSource: wearCostumeFrontTorso,
+    sleeveLSource: wearCostumeSleeveL,
+    sleeveRSource: wearCostumeSleeveR,
+  },
+  backpack_galaxy: {
+    backSource: wearBackpackBack,
+    frontSource: wearBackpackFront,
+    torsoSource: wearBackpackFront,
+  },
+  shoes_sneakers: {
+    frontSource: wearShoesSneakers,
+    shoeLSource: wearShoesSneakersL,
+    shoeRSource: wearShoesSneakersR,
+  },
+  shoes_boots: {
+    frontSource: wearShoesBoots,
+    shoeLSource: wearShoesBootsL,
+    shoeRSource: wearShoesBootsR,
+  },
+  acc_pencil: { frontSource: wearAccPencil },
+};
+
+const CAT_FALLBACK: Record<string, string> = {
+  hat: 'hat_explorer',
+  crown: 'crown_royal',
+  glasses: 'glasses_cool',
+  headphones: 'headphones_studio',
+  scarf: 'scarf_warm',
+  bowtie: 'bowtie_coral',
+  tshirt: 'tshirt_star',
+  shirt: 'tshirt_hero',
+  jacket: 'jacket_campus',
+  hoodie: 'hoodie_dino',
+  costume: 'costume_cape',
+  backpack: 'backpack_galaxy',
+  shoes: 'shoes_sneakers',
+  accessory: 'acc_pencil',
+};
+
+export function getArticulatedWearableParts(spec: {
+  code?: string;
+  visual_key?: string;
+  category: string;
+}): ArticulatedWearableParts {
+  const key = resolveCanonicalShopKey(spec);
+  const cat = (spec.category || '').trim().toLowerCase();
+  const entry = (key && ARTICULATED_BY_KEY[key]) || (CAT_FALLBACK[cat] && ARTICULATED_BY_KEY[CAT_FALLBACK[cat]]) || {};
+  return {
+    backSource: entry.backSource ?? null,
+    frontSource: entry.frontSource ?? null,
+    torsoSource: entry.torsoSource ?? null,
+    sleeveLSource: entry.sleeveLSource ?? null,
+    sleeveRSource: entry.sleeveRSource ?? null,
+    shoeLSource: entry.shoeLSource ?? null,
+    shoeRSource: entry.shoeRSource ?? null,
+  };
+}
+
 export function getWearableRasterSources(spec: {
   code?: string;
   visual_key?: string;
@@ -167,23 +317,7 @@ export function getWearableRasterSources(spec: {
     };
   }
   const cat = (spec.category || '').trim().toLowerCase();
-  const catFallback: Record<string, string> = {
-    hat: 'hat_explorer',
-    crown: 'crown_royal',
-    glasses: 'glasses_cool',
-    headphones: 'headphones_studio',
-    scarf: 'scarf_warm',
-    bowtie: 'bowtie_coral',
-    tshirt: 'tshirt_star',
-    shirt: 'tshirt_hero',
-    jacket: 'jacket_campus',
-    hoodie: 'hoodie_dino',
-    costume: 'costume_cape',
-    backpack: 'backpack_galaxy',
-    shoes: 'shoes_sneakers',
-    accessory: 'acc_pencil',
-  };
-  const fk = catFallback[cat];
+  const fk = CAT_FALLBACK[cat];
   if (fk && WEAR_BY_KEY[fk]) {
     return {
       backSource: WEAR_BY_KEY[fk].backSource ?? null,

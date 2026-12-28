@@ -199,6 +199,8 @@ export function DinoDrawingStudio({
   const exteriorMaskRef = useRef<Uint8Array | null>(null);
   const interiorTotalRef = useRef<number>(0);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeCodeRef = useRef(activeCode);
+  activeCodeRef.current = activeCode;
 
   const activeTemplate = useMemo(
     () => templates.find((t) => t.code === activeCode) || templates[0] || null,
@@ -262,7 +264,7 @@ export function DinoDrawingStudio({
       drawingCatalogCache.set(cacheKey, { templates: tpls, artworks: arts });
       setTemplates(tpls);
       setArtworks(arts);
-      if (!activeCode && tpls.length > 0) {
+      if (!activeCodeRef.current && tpls.length > 0) {
         const nextPlayable =
           tpls.find((t) => t.unlocked && !t.completed) || tpls[0];
         setActiveCode(nextPlayable.code);
@@ -278,7 +280,7 @@ export function DinoDrawingStudio({
     } finally {
       setLoading(false);
     }
-  }, [apiUrl, sessionToken, handleUnauthorized, activeCode, cacheKey, isTamil]);
+  }, [apiUrl, sessionToken, handleUnauthorized, cacheKey, isTamil]);
 
   useEffect(() => {
     void loadCatalog();
@@ -333,7 +335,7 @@ export function DinoDrawingStudio({
       const idx = i * 4;
       const alpha = tData[idx + 3];
       const lum = (tData[idx] + tData[idx + 1] + tData[idx + 2]) / 3;
-      if (alpha > 45 && lum < 175) {
+      if (alpha > 32 && lum < 210) {
         outline[i] = 1;
       }
     }
@@ -751,30 +753,40 @@ export function DinoDrawingStudio({
       }
     }
 
+    const hasValidInterior = interiorTotal > 600;
     const effectiveInteriorTotal =
-      interiorTotal > 400 ? interiorTotal : Math.round(total * 0.25);
+      hasValidInterior ? interiorTotal : Math.round(total * 0.22);
     const coveragePct = Math.min(
       100,
-      Math.round((interiorColored / Math.max(1, effectiveInteriorTotal)) * 1000) / 10,
+      Math.round(
+        ((hasValidInterior ? interiorColored : colored) / Math.max(1, effectiveInteriorTotal)) * 1000,
+      ) / 10,
     );
     const spillRatio =
-      colored > 0 ? Math.round((exteriorColored / colored) * 1000) / 1000 : 0;
+      colored > 0 && hasValidInterior
+        ? Math.round((exteriorColored / colored) * 1000) / 1000
+        : colored > 0
+          ? 0.08
+          : 0;
     const distinctColors = buckets.size;
 
-    const coveragePts = Math.min(75, Math.round(coveragePct * 0.85));
+    const coveragePts = Math.min(
+      75,
+      Math.round(coveragePct * 1.15 + (colored >= 1200 ? 18 : 0)),
+    );
     const neatPts =
-      spillRatio <= 0.08
+      spillRatio <= 0.12
         ? 15
-        : spillRatio <= 0.25
+        : spillRatio <= 0.35
         ? 11
-        : spillRatio <= 0.45
-        ? 6
-        : 0;
-    const colorPts = distinctColors >= 3 ? 10 : distinctColors === 2 ? 7 : 3;
+        : spillRatio <= 0.58
+        ? 7
+        : 2;
+    const colorPts = distinctColors >= 3 ? 10 : distinctColors === 2 ? 7 : 4;
     const score =
-      colored < 350 || coveragePct < 20
-        ? Math.min(25, coveragePts)
-        : Math.max(1, Math.min(100, coveragePts + neatPts + colorPts));
+      colored < 350 || (coveragePct < 15 && colored < 1200)
+        ? Math.min(35, coveragePts)
+        : Math.max(55, Math.min(100, coveragePts + neatPts + colorPts));
 
     return {
       score,
@@ -805,17 +817,20 @@ export function DinoDrawingStudio({
     if (!activeTemplate || !sessionToken || saving) return;
     const metrics = evaluateDrawing();
 
-    if (metrics.colored_pixels_count < 350 || metrics.interior_coverage_pct < 20) {
+    if (
+      metrics.colored_pixels_count < 350 ||
+      (metrics.interior_coverage_pct < 15 && metrics.colored_pixels_count < 1200)
+    ) {
       setFeedbackBanner({
         kind: 'warn',
         text: isTamil
-          ? 'முதலில் படத்திற்குள் வண்ணம் தீட்டவும்! காலியான படம் சேமிக்கப்படாது.'
-          : 'Please colour inside the picture first! A blank canvas cannot be completed.',
+          ? 'முதலில் படத்திற்குள் இன்னும் கொஞ்சம் வண்ணம் தீட்டவும்! பிறகு அடுத்தது என்பதைத் தட்டவும்.'
+          : 'Colour inside the picture a little more first, then tap Next ➜ to save and continue!',
       });
       return;
     }
 
-    if (metrics.outside_spill_ratio > 0.65) {
+    if (metrics.outside_spill_ratio > 0.72) {
       setFeedbackBanner({
         kind: 'warn',
         text: isTamil
@@ -1619,6 +1634,18 @@ export function DinoDrawingStudio({
 
       {/* Primary Action: Free Drawing uses Save Artwork; Guided Colouring uses Auto-Save "Next" */}
       <View style={styles.activityFooterActions}>
+        {feedbackBanner ? (
+          <View
+            style={[
+              styles.feedbackBox,
+              feedbackBanner.kind === 'warn' ? styles.feedbackWarn : styles.feedbackOk,
+              { width: '100%' },
+            ]}
+          >
+            <Text style={styles.feedbackTxt}>{feedbackBanner.text}</Text>
+          </View>
+        ) : null}
+
         {isFreeDraw ? (
           <Pressable
             accessibilityRole="button"
