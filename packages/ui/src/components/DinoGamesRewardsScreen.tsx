@@ -1,6 +1,6 @@
 /// <reference path="../assets.d.ts" />
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLanguage } from '../theme/LanguageContext';
 import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
@@ -11,6 +11,7 @@ import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
 import { DinoHeader } from './DinoHeader';
+import { DinoLanguageSwitch } from './DinoLanguageSwitch';
 import { DinoModuleRoundsRunner } from './DinoModuleRoundsRunner';
 import { DinoScreenContainer } from './DinoScreenContainer';
 import { DinoShopPanel } from './DinoShopPanel';
@@ -188,6 +189,9 @@ function safeTone(tone: string): AccentTone {
   return VALID_TONES.includes(tone as AccentTone) ? (tone as AccentTone) : 'amber';
 }
 
+// Fast in-memory session cache so Adventure World paints instantly on revisit without blocking network waterfall
+const ADVENTURE_MAP_CACHE = new Map<string, AdventureMapData>();
+
 export function DinoGamesRewardsScreen({
   apiUrl,
   platformLabel,
@@ -195,12 +199,15 @@ export function DinoGamesRewardsScreen({
   onNavigateHome,
   onNavigateRegister,
 }: DinoGamesRewardsScreenProps) {
-  const { isDesktop, isTablet } = useResponsive();
+  const { isDesktop, isTablet, width } = useResponsive();
   const { t } = useLanguage();
   const { sessionToken, student, hydrated, handleUnauthorized, signOut } = useStudentAuth();
 
   const [authError, setAuthError] = useState<string | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
   const [loadingHub, setLoadingHub] = useState(false);
+  const [loadingMap, setLoadingMap] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const [hub, setHub] = useState<GamesHubData | null>(null);
   const [activeTab, setActiveTab] = useState<
@@ -251,22 +258,62 @@ export function DinoGamesRewardsScreen({
   const [buyingCode, setBuyingCode] = useState<string | null>(null);
   const [shopNotice, setShopNotice] = useState<string | null>(null);
 
+  const loadAdventureMapFast = useCallback(
+    async (token: string, forceNetwork = false) => {
+      const cacheKey = `${apiUrl}::${token.slice(-16)}`;
+      const cached = ADVENTURE_MAP_CACHE.get(cacheKey);
+      if (cached && !forceNetwork) {
+        setAdventureMap(cached);
+        if (cached.badges?.length) setAdvBadges(cached.badges);
+        if (cached.milestones?.length) setAdvMilestones(cached.milestones);
+      } else if (!cached) {
+        setLoadingMap(true);
+      }
+      setMapError(null);
+      try {
+        const res = await fetch(`${apiUrl}/student/adventure/map`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const mapJson = (await res.json().catch(() => null)) as
+          | (AdventureMapData & { error?: { message?: string }; detail?: string })
+          | null;
+        if (res.status === 401 || res.status === 403) {
+          ADVENTURE_MAP_CACHE.delete(cacheKey);
+          setAdventureMap(null);
+          handleUnauthorized('Session expired. Please sign in with your mobile number.');
+          return;
+        }
+        if (!res.ok || !mapJson) {
+          setMapError(
+            mapJson?.error?.message ||
+              mapJson?.detail ||
+              t('Could not load Dino Adventure World.', 'டைனோ சாகச உலகத்தை ஏற்ற முடியவில்லை.')
+          );
+          return;
+        }
+        ADVENTURE_MAP_CACHE.set(cacheKey, mapJson);
+        setAdventureMap(mapJson);
+        if (mapJson.badges) setAdvBadges(mapJson.badges);
+        if (mapJson.milestones) setAdvMilestones(mapJson.milestones);
+      } catch {
+        if (!cached) {
+          setMapError(t(`Network error connecting to DinoSpeak backend at ${apiUrl}.`, 'சர்வருடன் இணைப்பதில் இணையப் பிழை.'));
+        }
+      } finally {
+        setLoadingMap(false);
+      }
+    },
+    [apiUrl, handleUnauthorized, t]
+  );
+
   const loadHub = useCallback(
     async (token: string) => {
       setLoadingHub(true);
       setAuthError(null);
       try {
-        const [res, mapRes, badgeRes] = await Promise.all([
-          fetch(`${apiUrl}/student/games/hub`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          fetch(`${apiUrl}/student/adventure/map`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }).catch(() => null),
-          fetch(`${apiUrl}/student/adventure/badges`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }).catch(() => null),
-        ]);
+        const res = await fetch(`${apiUrl}/student/games/hub`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
         const body = await res.json().catch(() => null);
         if (res.status === 401 || res.status === 403) {
           setHub(null);
@@ -283,18 +330,6 @@ export function DinoGamesRewardsScreen({
         setSelectedChallengeId((prev) =>
           data.challenges.some((c) => c.id === prev) ? prev : data.challenges[0]?.id ?? null
         );
-        if (mapRes && mapRes.ok) {
-          const mapJson = (await mapRes.json().catch(() => null)) as AdventureMapData | null;
-          if (mapJson) setAdventureMap(mapJson);
-        }
-        if (badgeRes && badgeRes.ok) {
-          const bJson = (await badgeRes.json().catch(() => null)) as {
-            badges?: AdventureBadgeItem[];
-            milestones?: AdventureMilestoneItem[];
-          } | null;
-          if (bJson?.badges) setAdvBadges(bJson.badges);
-          if (bJson?.milestones) setAdvMilestones(bJson.milestones);
-        }
       } catch {
         setAuthError(`Network error connecting to DinoSpeak backend at ${apiUrl}.`);
       } finally {
@@ -395,25 +430,30 @@ export function DinoGamesRewardsScreen({
           return;
         }
         setAdvSubmitResult(body as AdventureSubmitResult);
-        void loadHub(sessionToken);
+        void loadAdventureMapFast(sessionToken, true);
       } catch {
         setAdvError(t('Network error submitting round.', 'பதில்களைச் சமர்ப்பிப்பதில் பிழை.'));
       } finally {
         setSubmittingRound(false);
       }
     },
-    [apiUrl, sessionToken, activeRoundData, loadHub, t]
+    [apiUrl, sessionToken, activeRoundData, loadAdventureMapFast, t]
   );
 
   useEffect(() => {
     if (!hydrated) return;
     if (!sessionToken) {
       setHub(null);
+      setAdventureMap(null);
       setSubmitResult(null);
       return;
     }
-    void loadHub(sessionToken);
-  }, [hydrated, sessionToken, loadHub]);
+    if (activeTab === 'games' || activeTab === 'badges') {
+      void loadAdventureMapFast(sessionToken);
+    } else if (!hub) {
+      void loadHub(sessionToken);
+    }
+  }, [hydrated, sessionToken, activeTab, hub, loadAdventureMapFast, loadHub]);
 
   function handleSelectChallenge(challengeId: string) {
     setSelectedChallengeId(challengeId);
@@ -619,60 +659,268 @@ export function DinoGamesRewardsScreen({
     ? Math.min(100, Math.round((hub.progress.xp_in_current_level / hub.progress.next_level_xp) * 100))
     : 0;
 
-  return (
-    <DinoScreenContainer maxWidth={1060}>
-      <DinoHeader
-        platformLabel={platformLabel}
-        phaseLabel={t('Games & Rewards', 'விளையாட்டு & வெகுமதிகள்')}
-        coinsOverride={hub?.progress.coins_balance}
-        levelOverride={hub?.progress.level}
-        pointsBadgeLabel={
-          hub
-            ? `💰 ${hub.progress.coins_balance} ${t('Coins', 'நாணயங்கள்')}`
-            : undefined
-        }
-      />
+  const isAdventureMode = activeTab === 'games' || activeTab === 'badges';
 
-      {onNavigateHome || sessionToken ? (
-        <View style={styles.topActionRow}>
-          {onNavigateHome ? (
-            <DinoButton
-              label={t('← Back to Home', '← முகப்புக்குத் திரும்பு')}
-              variant="outline"
-              onPress={onNavigateHome}
-            />
+  return (
+    <DinoScreenContainer maxWidth={isAdventureMode ? 1120 : 1060}>
+      {isAdventureMode ? (
+        /* SHARED GREEN-ORANGE DINOSPEAK APPLICATION HEADER matching Reference & Student Portal */
+        <>
+          <View style={[styles.sharedTopHeader, width < 420 && styles.sharedTopHeaderCompact]}>
+            <View style={[styles.sharedTopLeft, width < 420 && { gap: 5 }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Open navigation menu', 'வழிசெலுத்தல் பட்டியைத் திற')}
+                onPress={() => setDrawerOpen(true)}
+                style={({ pressed }) => [
+                  styles.sharedHamburgerBtn,
+                  width < 420 && { width: 32, height: 32, borderRadius: 9 },
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
+                <Text style={[styles.sharedHamburgerIcon, width < 420 && { fontSize: 16 }]}>☰</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  if (activeTab === 'badges') {
+                    setActiveTab('games');
+                  } else {
+                    onNavigateHome?.();
+                  }
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.sharedBrandTxt,
+                    width < 420 && { fontSize: 16.5 },
+                    width < 350 && { fontSize: 14 },
+                  ]}
+                >
+                  <Text style={styles.sharedBrandDino}>Dino</Text>
+                  <Text style={styles.sharedBrandSpeak}>Speak</Text>
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={[styles.sharedTopRight, width < 420 && { gap: 4 }]}>
+              <DinoLanguageSwitch variant={width < 480 ? 'header' : 'auth'} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Notifications & live classes', 'அறிவிப்புகள் & நேரலை வகுப்புகள்')}
+                onPress={() => onNavigateHome?.()}
+                style={[
+                  styles.sharedBellBtn,
+                  width < 420 && { width: 30, height: 30, borderRadius: 15 },
+                ]}
+              >
+                <Text style={{ fontSize: width < 420 ? 14 : 16 }}>🔔</Text>
+                <View style={styles.sharedBellDot} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Open student profile', 'மாணவர் சுயவிவரம்')}
+                onPress={() => onNavigateHome?.()}
+                style={[
+                  styles.sharedProfileBtn,
+                  width < 420 && { width: 30, height: 30, borderRadius: 15 },
+                ]}
+              >
+                <Text style={{ fontSize: width < 420 ? 13 : 15 }}>👤</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <Modal
+            visible={drawerOpen}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setDrawerOpen(false)}
+          >
+            <View style={styles.drawerBackdrop}>
+              <View style={styles.drawerPanel}>
+                <View style={styles.drawerHeader}>
+                  <Text style={styles.sharedBrandTxt}>
+                    <Text style={styles.sharedBrandDino}>Dino</Text>
+                    <Text style={styles.sharedBrandSpeak}>Speak</Text>
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setDrawerOpen(false)}
+                    style={styles.drawerCloseBtn}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: '900', color: '#14532D' }}>✕</Text>
+                  </Pressable>
+                </View>
+
+                <ScrollView contentContainerStyle={styles.drawerNavList}>
+                  {(
+                    [
+                      { icon: '🏠', label: t('Dashboard', 'முகப்பு'), action: () => onNavigateHome?.() },
+                      { icon: '🗺️', label: t('Dino Adventure World', 'டைனோ சாகச உலகம்'), action: () => setActiveTab('games'), active: activeTab === 'games' },
+                      { icon: '🏆', label: t('My Badges', 'என் பதக்கங்கள்'), action: () => setActiveTab('badges'), active: activeTab === 'badges' },
+                      { icon: '🔤', label: t('Word Games', 'சொல் விளையாட்டு'), action: () => setActiveTab('word_rounds') },
+                      { icon: '🎮', label: t('English Games', 'ஆங்கில விளையாட்டு'), action: () => setActiveTab('english_rounds') },
+                      { icon: '🛒', label: t('Dino Shop', 'டைனோ கடை'), action: () => setActiveTab('shop') },
+                    ] as { icon: string; label: string; action: () => void; active?: boolean }[]
+                  ).map((nav) => (
+                    <Pressable
+                      key={nav.label}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setDrawerOpen(false);
+                        nav.action();
+                      }}
+                      style={[styles.drawerNavRow, nav.active && styles.drawerNavRowActive]}
+                    >
+                      <Text style={{ fontSize: 17 }}>{nav.icon}</Text>
+                      <Text style={[styles.drawerNavTxt, nav.active && styles.drawerNavTxtActive]}>
+                        {nav.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+
+                  {sessionToken ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setDrawerOpen(false);
+                        setHub(null);
+                        setAdventureMap(null);
+                        void signOut(apiUrl);
+                      }}
+                      style={styles.drawerLogoutBtn}
+                    >
+                      <Text style={styles.drawerLogoutTxt}>🚪 {t('Log Out', 'வெளியேறு')}</Text>
+                    </Pressable>
+                  ) : null}
+                </ScrollView>
+              </View>
+              <Pressable style={{ flex: 1 }} onPress={() => setDrawerOpen(false)} />
+            </View>
+          </Modal>
+        </>
+      ) : (
+        <>
+          <DinoHeader
+            platformLabel={platformLabel}
+            phaseLabel={t('Games & Rewards', 'விளையாட்டு & வெகுமதிகள்')}
+            coinsOverride={hub?.progress.coins_balance}
+            levelOverride={hub?.progress.level}
+            pointsBadgeLabel={
+              hub
+                ? `💰 ${hub.progress.coins_balance} ${t('Coins', 'நாணயங்கள்')}`
+                : undefined
+            }
+          />
+
+          {onNavigateHome || sessionToken ? (
+            <View style={styles.topActionRow}>
+              {onNavigateHome ? (
+                <DinoButton
+                  label={t('← Back to Home', '← முகப்புக்குத் திரும்பு')}
+                  variant="outline"
+                  onPress={onNavigateHome}
+                />
+              ) : null}
+              {sessionToken ? (
+                <DinoButton
+                  label={t('Log Out', 'வெளியேறு')}
+                  variant="outline"
+                  onPress={() => {
+                    setHub(null);
+                    setSubmitResult(null);
+                    void signOut(apiUrl);
+                  }}
+                />
+              ) : null}
+            </View>
           ) : null}
-          {sessionToken ? (
-            <DinoButton
-              label={t('Log Out', 'வெளியேறு')}
-              variant="outline"
-              onPress={() => {
-                setHub(null);
-                setSubmitResult(null);
-                void signOut(apiUrl);
-              }}
-            />
-          ) : null}
-        </View>
-      ) : null}
+        </>
+      )}
 
       {!hydrated ? (
-        <DinoCard tone="amber">
-          <DinoBody>{t('Checking student session...', 'அமர்வு சரிபார்க்கப்படுகிறது...')}</DinoBody>
-        </DinoCard>
+        <View style={styles.skeletonBannerCard}>
+          <ActivityIndicator size="large" color="#16A34A" />
+          <Text style={styles.skeletonTitleTxt}>
+            {t('Checking student session...', 'மாணவர் அமர்வு சரிபார்க்கப்படுகிறது...')}
+          </Text>
+        </View>
       ) : !sessionToken ? (
         <DinoStudentSignInCard
           apiUrl={apiUrl}
-          moduleTitle={t('Dino Arcade & Rewards', 'டைனோ விளையாட்டு அரங்கம்')}
+          moduleTitle={t('Dino Adventure World', 'டைனோ சாகச உலகம்')}
           tone="amber"
           onNavigateRegister={onNavigateRegister}
         />
+      ) : isAdventureMode ? (
+        <View style={styles.hubStack}>
+          {activeTab === 'games' ? (
+            adventureMap ? (
+              <DinoAdventureMapView
+                mapData={adventureMap}
+                animationsEnabled={animationsEnabled}
+                onSelectRound={(node: AdventureMapNode) => {
+                  void openAdventureRound(node.round_number);
+                }}
+                onOpenBadges={() => setActiveTab('badges')}
+              />
+            ) : mapError ? (
+              <View style={styles.skeletonBannerCard}>
+                <Text style={styles.skeletonTitleTxt}>
+                  {t('Unable to open Dino Adventure World', 'சாகச உலகத்தைத் திறக்க முடியவில்லை')}
+                </Text>
+                <Text style={styles.errorText}>{mapError}</Text>
+                <DinoButton
+                  label={t('Retry', 'மீண்டும் முயற்சி')}
+                  onPress={() => sessionToken && void loadAdventureMapFast(sessionToken, true)}
+                />
+              </View>
+            ) : (
+              /* Lightweight Adventure World Skeleton keeping header interactive & avoiding white stall */
+              <View style={styles.skeletonContainer}>
+                <View style={styles.skeletonHeroBox}>
+                  <ActivityIndicator size="large" color="#FEF08A" />
+                  <Text style={styles.skeletonHeroTxt}>
+                    {loadingMap
+                      ? t('Entering Dino Adventure World...', 'டைனோ சாகச உலகத்திற்குச் செல்கிறது...')
+                      : t('Preparing your Adventure Map...', 'சாகச வரைபடம் தயாராகிறது...')}
+                  </Text>
+                </View>
+                <View style={styles.skeletonCarouselRow}>
+                  <View style={styles.skeletonWorldCard} />
+                  <View style={styles.skeletonWorldCard} />
+                  <View style={styles.skeletonWorldCard} />
+                </View>
+                <View style={styles.skeletonMapCard} />
+              </View>
+            )
+          ) : advBadges.length > 0 ? (
+            <DinoAdventureBadgesView
+              badges={advBadges}
+              milestones={advMilestones}
+              unlockedCount={adventureMap?.unlocked_badges_count ?? advBadges.filter((b) => b.unlocked).length}
+              totalCount={adventureMap?.total_badges_count ?? advBadges.length}
+              onBackToMap={() => setActiveTab('games')}
+              onOpenProgress={() => setActiveTab('progress')}
+              onOpenShop={() => setActiveTab('shop')}
+            />
+          ) : (
+            <View style={styles.skeletonBannerCard}>
+              <ActivityIndicator size="small" color="#7C3AED" />
+              <Text style={styles.skeletonTitleTxt}>
+                {t('Loading your Dino Badges...', 'பதக்கங்கள் ஏற்றப்படுகின்றன...')}
+              </Text>
+            </View>
+          )}
+        </View>
       ) : !hub ? (
         <DinoCard tone="amber" style={styles.authCard}>
           <View style={styles.heroTextCol}>
             <DinoHeading style={styles.sectionTitle}>
               {loadingHub
-                ? t('Loading your Dino Arcade...', 'விளையாட்டு அரங்கத்தை ஏற்றுகிறது...')
+                ? t('Loading Games Hub...', 'விளையாட்டு மையம் ஏற்றப்படுகிறது...')
                 : t('Could not load Games Hub', 'விளையாட்டு மையத்தை ஏற்ற முடியவில்லை')}
             </DinoHeading>
             {authError ? <Text style={styles.errorText}>{authError}</Text> : null}
@@ -686,7 +934,6 @@ export function DinoGamesRewardsScreen({
         </DinoCard>
       ) : (
         <View style={styles.hubStack}>
-          {/* Compact Navigation Strip — full-bleed Adventure Map & Badges start immediately without white dashboard boxes */}
           <View style={styles.wrapRow}>
             {(
               [
@@ -722,63 +969,42 @@ export function DinoGamesRewardsScreen({
             })}
           </View>
 
-          {activeTab !== 'games' && activeTab !== 'badges' ? (
-            <DinoCard tone="green">
-              <View style={[styles.profileBannerRow, !(isDesktop || isTablet) && styles.heroColumn]}>
-                <TalkingDinoAvatar
-                  size="sm"
-                  apiUrl={apiUrl}
-                  accessories={student?.equippedAccessories ?? []}
-                  showControls={false}
-                  showSpeechBubble={false}
-                />
-                <View style={styles.heroTextCol}>
-                  <View style={styles.wrapRow}>
-                    <DinoBadge
-                      label={`${hub.student_name} • ${t(`Class ${hub.class_level}`, `வகுப்பு ${hub.class_level}`)}`}
-                      tone="green"
-                    />
-                    <DinoBadge
-                      label={`${t('Level', 'நிலை')} ${hub.progress.level}: ${hub.progress.level_title}`}
-                      tone="amber"
-                    />
-                    <DinoBadge
-                      label={`💰 ${hub.progress.coins_balance} ${t('Coins', 'நாணயங்கள்')} • ${hub.progress.total_xp} XP • ★ ${hub.progress.total_stars}`}
-                      tone="sky"
-                    />
-                  </View>
-
-                  <View style={styles.xpBarOuter}>
-                    <View style={[styles.xpBarInner, { width: `${xpPercent}%` }]} />
-                  </View>
-                  <Text style={styles.xpCaption}>
-                    {t('Level Progress', 'நிலை முன்னேற்றம்')}: {hub.progress.xp_in_current_level}/
-                    {hub.progress.next_level_xp} XP • {t('Badges', 'பதக்கங்கள்')}:{' '}
-                    {hub.progress.unlocked_badges_count}/{hub.progress.total_badges_count}
-                  </Text>
-                </View>
-              </View>
-            </DinoCard>
-          ) : null}
-
-          {activeTab === 'games' ? (
-            adventureMap ? (
-              <DinoAdventureMapView
-                mapData={adventureMap}
-                animationsEnabled={animationsEnabled}
-                onSelectRound={(node: AdventureMapNode) => {
-                  void openAdventureRound(node.round_number);
-                }}
-                onOpenBadges={() => setActiveTab('badges')}
+          <DinoCard tone="green">
+            <View style={[styles.profileBannerRow, !(isDesktop || isTablet) && styles.heroColumn]}>
+              <TalkingDinoAvatar
+                size="sm"
+                apiUrl={apiUrl}
+                accessories={student?.equippedAccessories ?? []}
+                showControls={false}
+                showSpeechBubble={false}
               />
-            ) : (
-              <DinoCard tone="green">
-                <DinoHeading style={styles.subHeading}>
-                  {t('Loading Dino Adventure Map...', 'டைனோ சாகச வரைபடம் ஏற்றப்படுகிறது...')}
-                </DinoHeading>
-              </DinoCard>
-            )
-          ) : null}
+              <View style={styles.heroTextCol}>
+                <View style={styles.wrapRow}>
+                  <DinoBadge
+                    label={`${hub.student_name} • ${t(`Class ${hub.class_level}`, `வகுப்பு ${hub.class_level}`)}`}
+                    tone="green"
+                  />
+                  <DinoBadge
+                    label={`${t('Level', 'நிலை')} ${hub.progress.level}: ${hub.progress.level_title}`}
+                    tone="amber"
+                  />
+                  <DinoBadge
+                    label={`💰 ${hub.progress.coins_balance} ${t('Coins', 'நாணயங்கள்')} • ${hub.progress.total_xp} XP • ★ ${hub.progress.total_stars}`}
+                    tone="sky"
+                  />
+                </View>
+
+                <View style={styles.xpBarOuter}>
+                  <View style={[styles.xpBarInner, { width: `${xpPercent}%` }]} />
+                </View>
+                <Text style={styles.xpCaption}>
+                  {t('Level Progress', 'நிலை முன்னேற்றம்')}: {hub.progress.xp_in_current_level}/
+                  {hub.progress.next_level_xp} XP • {t('Badges', 'பதக்கங்கள்')}:{' '}
+                  {hub.progress.unlocked_badges_count}/{hub.progress.total_badges_count}
+                </Text>
+              </View>
+            </View>
+          </DinoCard>
 
           {activeTab === 'word_rounds' ? (
             <DinoModuleRoundsRunner
@@ -1202,50 +1428,6 @@ export function DinoGamesRewardsScreen({
                 </DinoCard>
               ) : null}
             </View>
-          ) : null}
-
-          {activeTab === 'badges' ? (
-            advBadges.length > 0 ? (
-              <DinoAdventureBadgesView
-                badges={advBadges}
-                milestones={advMilestones}
-                unlockedCount={adventureMap?.unlocked_badges_count ?? hub.progress.unlocked_badges_count}
-                totalCount={adventureMap?.total_badges_count ?? hub.progress.total_badges_count}
-                onBackToMap={() => setActiveTab('games')}
-                onOpenProgress={() => setActiveTab('progress')}
-                onOpenShop={() => setActiveTab('shop')}
-              />
-            ) : (
-              <DinoCard tone="amber">
-                <DinoHeading style={styles.sectionTitle}>
-                  Dino Trophy & Rewards Cabinet ({hub.progress.unlocked_badges_count}/{hub.progress.total_badges_count})
-                </DinoHeading>
-                <DinoBody style={styles.subtitleGap}>
-                  Earn XP and unlock badges across Grades 1–12 Learning Quizzes, AI Speaking, and Dino Adventure World!
-                </DinoBody>
-                <View style={styles.badgeGrid}>
-                  {hub.badges.map((badge) => (
-                    <View
-                      key={badge.code}
-                      style={[
-                        styles.badgeCard,
-                        !badge.unlocked && styles.badgeCardLocked,
-                        (isDesktop || isTablet) && styles.badgeCardWide,
-                      ]}
-                    >
-                      <View style={styles.wrapRow}>
-                        <DinoBadge
-                          label={badge.unlocked ? `🏆 Unlocked (+${badge.points_value} XP)` : `🔒 Locked (+${badge.points_value} XP)`}
-                          tone={badge.unlocked ? safeTone(badge.color_tone) : 'sky'}
-                        />
-                      </View>
-                      <Text style={styles.badgeTitle}>{badge.title}</Text>
-                      <Text style={styles.badgeDesc}>{badge.description}</Text>
-                    </View>
-                  ))}
-                </View>
-              </DinoCard>
-            )
           ) : null}
 
           {activeTab === 'shop' ? (
@@ -1847,5 +2029,218 @@ const styles = StyleSheet.create({
   },
   shopEmoji: {
     fontSize: 32,
+  },
+  sharedTopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: '#DCFCE7',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+    width: '100%',
+  },
+  sharedTopHeaderCompact: {
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    gap: 4,
+  },
+  sharedTopLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+    flexShrink: 1,
+  },
+  sharedHamburgerBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sharedHamburgerIcon: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  sharedBrandTxt: {
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  sharedBrandDino: {
+    color: '#16A34A',
+  },
+  sharedBrandSpeak: {
+    color: '#F59E0B',
+  },
+  sharedTopRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  sharedBellBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sharedBellDot: {
+    position: 'absolute',
+    top: 4,
+    right: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#EF4444',
+  },
+  sharedProfileBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#E0F2FE',
+    borderWidth: 1.5,
+    borderColor: '#38BDF8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerBackdrop: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(15, 23, 42, 0.52)',
+  },
+  drawerPanel: {
+    width: '80%',
+    maxWidth: 310,
+    height: '100%',
+    backgroundColor: '#F0FDF4',
+    borderRightWidth: 2,
+    borderRightColor: '#86EFAC',
+    padding: 14,
+    gap: 12,
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 8,
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#DCFCE7',
+  },
+  drawerCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  drawerNavList: {
+    gap: 6,
+    paddingVertical: 4,
+  },
+  drawerNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  drawerNavRowActive: {
+    backgroundColor: '#16A34A',
+    borderColor: '#15803D',
+  },
+  drawerNavTxt: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#1E293B',
+  },
+  drawerNavTxtActive: {
+    color: '#FFFFFF',
+  },
+  drawerLogoutBtn: {
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+  },
+  drawerLogoutTxt: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#DC2626',
+  },
+  skeletonBannerCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#BBF7D0',
+    padding: 24,
+    alignItems: 'center',
+    gap: 10,
+  },
+  skeletonTitleTxt: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: '#14532D',
+    textAlign: 'center',
+  },
+  skeletonContainer: {
+    gap: 12,
+    width: '100%',
+  },
+  skeletonHeroBox: {
+    height: 220,
+    borderRadius: 22,
+    backgroundColor: '#14532D',
+    borderWidth: 2,
+    borderColor: '#4ADE80',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  skeletonHeroTxt: {
+    color: '#FEF08A',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  skeletonCarouselRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  skeletonWorldCard: {
+    flex: 1,
+    height: 102,
+    borderRadius: 16,
+    backgroundColor: 'rgba(20, 83, 45, 0.22)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(74, 222, 128, 0.5)',
+  },
+  skeletonMapCard: {
+    height: 360,
+    borderRadius: 20,
+    backgroundColor: 'rgba(15, 23, 42, 0.14)',
+    borderWidth: 2,
+    borderColor: '#86EFAC',
   },
 });

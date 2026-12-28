@@ -11,7 +11,9 @@ import world9Sky from '../assets/world-9-sky.webp';
 import world10Castle from '../assets/world-10-castle.webp';
 import adventureChest from '../assets/adventure-chest.webp';
 import adventureCelebrationBg from '../assets/adventure-celebration-bg.webp';
+import adventureHeroBg from '../assets/adventure-hero-bg.webp';
 import dinoBuddy from '../assets/dino-buddy.webp';
+import dinoGamer from '../assets/dino-gamer-mascot.webp';
 import dinoLeo from '../assets/dino-leo.jpg';
 import dinoReading from '../assets/dino-reading.jpg';
 import dinoSpeaking from '../assets/dino-speaking.jpg';
@@ -33,8 +35,10 @@ export interface WorldVisualTheme {
 export const ADVENTURE_PROPS = {
   chest: adventureChest,
   celebrationBg: adventureCelebrationBg,
+  heroBg: adventureHeroBg,
   jungleBg: jungleBackdrop,
   dinoBuddy,
+  dinoGamer,
   dinoLeo,
   dinoReading,
   dinoSpeaking,

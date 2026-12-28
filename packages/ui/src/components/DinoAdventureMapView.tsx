@@ -13,11 +13,13 @@ import {
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { radii, spacing } from '../theme/tokens';
+import { AdventureBadgeItem, AdventureMilestoneItem } from './DinoAdventureBadgesView';
 import {
   ADVENTURE_PROPS,
   buildTrailGeometry,
   getWorldVisual,
 } from './DinoAdventureArtwork';
+import { svgToDataUri } from './fun_zone/FunZoneShared';
 
 export interface AdventureWorldSummary {
   world_number: number;
@@ -74,6 +76,8 @@ export interface AdventureMapData {
   total_badges_count: number;
   worlds: AdventureWorldSummary[];
   rounds: AdventureMapNode[];
+  badges?: AdventureBadgeItem[];
+  milestones?: AdventureMilestoneItem[];
 }
 
 export interface DinoAdventureMapViewProps {
@@ -83,10 +87,44 @@ export interface DinoAdventureMapViewProps {
   onOpenBadges: () => void;
 }
 
-const LANE_XPCTS = [24, 52, 74, 52, 24, 50, 74, 52, 26, 50];
-const LANE_XPCTS_MOBILE = [18, 42, 60, 42, 18, 42, 60, 42, 20, 42];
-const STEP_HEIGHT = 104;
-const WORLD_TOP_PAD = 30;
+const LANE_XPCTS_DESKTOP = [24, 52, 74, 52, 24, 50, 74, 52, 26, 50];
+const LANE_XPCTS_MOBILE = [26, 35, 42, 35, 26, 35, 42, 35, 26, 36];
+
+const WORLD_EMBLEM_BY_THEME: Record<string, string> = {
+  forest: '🌳',
+  waterfall: '💎',
+  crystal: '🔮',
+  rainbow: '🌈',
+  island: '🏝️',
+  desert: '🏜️',
+  snow: '❄️',
+  volcano: '🌋',
+  sky: '☁️',
+  castle: '🏰',
+};
+
+const LEAF_CLUSTER_LEFT_URI = svgToDataUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="52" height="44" viewBox="0 0 52 44">
+    <path d="M44 34 C24 34, 8 24, 4 10 C18 8, 34 16, 44 34 Z" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+    <path d="M46 28 C34 16, 22 6, 18 2 C32 4, 42 14, 46 28 Z" fill="#4ADE80" stroke="#15803D" stroke-width="1.8"/>
+    <path d="M40 36 C28 38, 16 36, 10 30 C20 26, 32 28, 40 36 Z" fill="#16A34A" stroke="#14532D" stroke-width="1.5"/>
+  </svg>`
+);
+
+const LEAF_CLUSTER_RIGHT_URI = svgToDataUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="52" height="44" viewBox="0 0 52 44">
+    <path d="M8 34 C28 34, 44 24, 48 10 C34 8, 18 16, 8 34 Z" fill="#22C55E" stroke="#14532D" stroke-width="2"/>
+    <path d="M6 28 C18 16, 30 6, 34 2 C20 4, 10 14, 6 28 Z" fill="#4ADE80" stroke="#15803D" stroke-width="1.8"/>
+    <path d="M12 36 C24 38, 36 36, 42 30 C32 26, 20 28, 12 36 Z" fill="#16A34A" stroke="#14532D" stroke-width="1.5"/>
+  </svg>`
+);
+
+function prefersReducedMotion(): boolean {
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  return false;
+}
 
 export function DinoAdventureMapView({
   mapData,
@@ -96,73 +134,100 @@ export function DinoAdventureMapView({
 }: DinoAdventureMapViewProps) {
   const { isMobile, width } = useResponsive();
   const { t } = useLanguage();
-  const [selectedWorld, setSelectedWorld] = useState<number>(
-    Math.min(10, Math.max(1, Math.ceil(mapData.current_round / 10)))
-  );
-  const [mapNotice, setMapNotice] = useState<string | null>(null);
-  const mapScrollRef = useRef<{
-    scrollTo: (opts: { y: number; animated?: boolean }) => void;
-  } | null>(null);
-  const worldOffsetsRef = useRef<Record<number, number>>({});
-  const didAutoScrollRef = useRef(false);
 
+  const initialWorld = Math.min(
+    Math.max(1, mapData.worlds.length || 10),
+    Math.max(1, Math.ceil((mapData.current_round || 1) / 10)),
+  );
+  const [selectedWorld, setSelectedWorld] = useState<number>(initialWorld);
+  const [showAllWorlds, setShowAllWorlds] = useState(false);
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+  const [carouselScrollX, setCarouselScrollX] = useState(0);
+  const [measuredCarouselW, setMeasuredCarouselW] = useState<number>(0);
+  const [measuredTrailWidth, setMeasuredTrailWidth] = useState<number>(0);
+
+  const carouselRef = useRef<{
+    scrollTo: (opts: { x: number; animated?: boolean }) => void;
+  } | null>(null);
   const pulseAnim = useRef(new Animated.Value(0)).current;
+  const shouldAnimate = animationsEnabled && !prefersReducedMotion();
 
   useEffect(() => {
-    if (!animationsEnabled) {
+    setSelectedWorld((prev) => {
+      const target = Math.min(
+        Math.max(1, mapData.worlds.length || 10),
+        Math.max(1, Math.ceil((mapData.current_round || 1) / 10)),
+      );
+      return prev >= 1 && prev <= 10 ? target : target;
+    });
+  }, [mapData.current_round, mapData.worlds.length]);
+
+  useEffect(() => {
+    if (!shouldAnimate) {
       pulseAnim.setValue(0);
       return;
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulseAnim, { toValue: 1, duration: 820, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 0, duration: 820, useNativeDriver: true }),
-      ])
+        Animated.timing(pulseAnim, { toValue: 1, duration: 1100, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 0, duration: 1100, useNativeDriver: true }),
+      ]),
     );
     loop.start();
     return () => loop.stop();
-  }, [animationsEnabled, pulseAnim]);
+  }, [shouldAnimate, pulseAnim]);
 
-  const dinoBounceY = pulseAnim.interpolate({
+  const dinoFloatY = pulseAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, -10],
+    outputRange: [0, -5],
   });
   const glowScale = pulseAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [1, 1.07],
+    outputRange: [1, 1.06],
   });
 
-  useEffect(() => {
-    const targetWorld = Math.min(10, Math.max(1, Math.ceil(mapData.current_round / 10)));
-    setSelectedWorld(targetWorld);
-    if (!didAutoScrollRef.current) {
-      const y = worldOffsetsRef.current[targetWorld];
-      if (typeof y === 'number' && mapScrollRef.current) {
-        didAutoScrollRef.current = true;
-        setTimeout(() => {
-          mapScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
-        }, 120);
-      }
-    }
-  }, [mapData.current_round]);
+  // Responsive metrics for banner, world carousel & path layout
+  const isVeryNarrow = width < 360;
+  const isCompactPhone = width < 768;
+  const outerContentWidth = Math.min(width - (isCompactPhone ? 16 : 32), 1040);
+  const carouselViewportW =
+    measuredCarouselW > 120 ? measuredCarouselW : Math.max(210, outerContentWidth - 96);
 
-  function handleWorldLayout(worldNum: number, y: number) {
-    worldOffsetsRef.current[worldNum] = y;
-    const targetWorld = Math.min(10, Math.max(1, Math.ceil(mapData.current_round / 10)));
-    if (!didAutoScrollRef.current && worldNum === targetWorld && mapScrollRef.current) {
-      didAutoScrollRef.current = true;
-      setTimeout(() => {
-        mapScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
-      }, 150);
+  const worldCardWidth = useMemo(() => {
+    if (!isCompactPhone) {
+      const targetCols = outerContentWidth >= 900 ? 5 : 4;
+      return Math.max(118, Math.min(162, Math.floor((carouselViewportW - (targetCols - 1) * 10 - 6) / targetCols)));
     }
+    if (width < 345) {
+      return Math.max(82, Math.floor((carouselViewportW - 14) / 2.45));
+    }
+    return Math.max(82, Math.floor((carouselViewportW - 18) / 3));
+  }, [isCompactPhone, outerContentWidth, carouselViewportW, width]);
+
+  const worldCardStep = worldCardWidth + 8;
+
+  // Auto-position selected world cleanly inside carousel viewport
+  useEffect(() => {
+    const idx = Math.max(0, mapData.worlds.findIndex((w) => w.world_number === selectedWorld));
+    const targetX = Math.max(0, idx * worldCardStep - Math.max(0, (carouselViewportW - worldCardWidth) / 2));
+    setCarouselScrollX(targetX);
+    const timer = setTimeout(() => {
+      carouselRef.current?.scrollTo({ x: targetX, animated: true });
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [selectedWorld, worldCardStep, carouselViewportW, worldCardWidth, mapData.worlds]);
+
+  function shiftCarousel(direction: -1 | 1) {
+    const maxOffset = Math.max(0, mapData.worlds.length * worldCardStep - carouselViewportW);
+    const stepDelta = Math.max(worldCardStep, Math.floor(carouselViewportW * 0.72));
+    const nextX = Math.max(0, Math.min(maxOffset, carouselScrollX + direction * stepDelta));
+    setCarouselScrollX(nextX);
+    carouselRef.current?.scrollTo({ x: nextX, animated: true });
   }
 
-  function scrollToWorld(worldNum: number) {
+  function handleSelectWorldCard(worldNum: number) {
+    setMapNotice(null);
     setSelectedWorld(worldNum);
-    const y = worldOffsetsRef.current[worldNum];
-    if (typeof y === 'number' && mapScrollRef.current) {
-      mapScrollRef.current.scrollTo({ y: Math.max(0, y - 10), animated: true });
-    }
   }
 
   function handleNodeTap(node: AdventureMapNode) {
@@ -171,17 +236,17 @@ export function DinoAdventureMapView({
       setMapNotice(
         t(
           `Round ${node.round_number} (${node.title}) in ${node.world_name} is Coming Soon!`,
-          `${node.world_name}-இல் சுற்று ${node.round_number} (${node.title}) விரைவில் வரும்!`
-        )
+          `${node.world_name}-இல் சுற்று ${node.round_number} (${node.title}) விரைவில் வரும்!`,
+        ),
       );
       return;
     }
     if (node.status === 'locked') {
       setMapNotice(
         t(
-          `Round ${node.round_number} is locked! Complete Round ${mapData.current_round} first to unlock this stone.`,
-          `சுற்று ${node.round_number} பூட்டப்பட்டுள்ளது! முதலில் சுற்று ${mapData.current_round}-ஐ முடிக்கவும்.`
-        )
+          `Round ${node.round_number} is locked! Complete Round ${mapData.current_round} first to unlock it.`,
+          `சுற்று ${node.round_number} பூட்டப்பட்டுள்ளது! முதலில் சுற்று ${mapData.current_round}-ஐ முடிக்கவும்.`,
+        ),
       );
       return;
     }
@@ -199,474 +264,705 @@ export function DinoAdventureMapView({
   }, [mapData.rounds]);
 
   const completionPct = Math.round(
-    (mapData.completed_rounds_count / Math.max(1, mapData.total_rounds)) * 100
+    (mapData.completed_rounds_count / Math.max(1, mapData.total_rounds)) * 100,
   );
 
-  const stageMaxW = Math.min(width - (isMobile ? 28 : 64), 920);
+  const visibleWorlds = useMemo(() => {
+    if (showAllWorlds) return mapData.worlds;
+    const match = mapData.worlds.find((w) => w.world_number === selectedWorld);
+    return match ? [match] : mapData.worlds.slice(0, 1);
+  }, [showAllWorlds, mapData.worlds, selectedWorld]);
+
   const webShadowStrong =
+    Platform.OS === 'web' ? ({ boxShadow: '0 8px 22px rgba(6, 40, 24, 0.28)' } as object) : {};
+  const textOutlineStrong =
+    Platform.OS === 'web' ? ({ textShadow: '0 2px 5px rgba(0, 0, 0, 0.85)' } as object) : {};
+  const goldTitleShadow =
     Platform.OS === 'web'
-      ? ({ boxShadow: '0 8px 20px rgba(0, 0, 0, 0.34)' } as object)
-      : {};
-  const textOutline =
-    Platform.OS === 'web'
-      ? ({ textShadow: '0 2px 4px rgba(0, 0, 0, 0.8)' } as object)
+      ? ({ textShadow: '0 2px 0 #5C2A0E, 0 4px 10px rgba(0,0,0,0.65)' } as object)
       : {};
 
-  return (
-    <View style={styles.container}>
-      {/* Illustrated Jungle Adventure Command Banner */}
-      <View style={[styles.heroBanner, webShadowStrong]}>
-        <Image
-          source={ADVENTURE_PROPS.celebrationBg}
-          style={styles.fullBleedImg}
-          resizeMode="cover"
-        />
-        <View style={styles.heroScrim}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroLeft}>
-              <Animated.Image
-                source={ADVENTURE_PROPS.dinoBuddy}
-                style={[
-                  styles.heroDino,
-                  animationsEnabled ? { transform: [{ translateY: dinoBounceY }] } : undefined,
-                ]}
-                resizeMode="contain"
-              />
-              <View style={styles.heroTitleCol}>
-                <View style={styles.woodTitlePlaque}>
-                  <Text style={styles.woodTitleText}>
-                    🗺️ {t('Dino Adventure World', 'டைனோ சாகச உலகம்')}
-                  </Text>
-                </View>
-                <Text style={[styles.heroGreeting, textOutline]}>
-                  {t(
-                    `${mapData.student_name} • Class ${mapData.class_level} (Grades ${mapData.grade_band})`,
-                    `${mapData.student_name} • வகுப்பு ${mapData.class_level}`
-                  )}
+  function renderWorldMapSection(world: AdventureWorldSummary) {
+    const vis = getWorldVisual(world.world_theme);
+    const worldRounds = roundsByWorld.get(world.world_number) ?? [];
+    const hasUnpublishedOnly = world.published_rounds_count === 0;
+
+    const stepHeight = isCompactPhone ? 116 : 112;
+    const topPad = isCompactPhone ? 24 : 32;
+    const bottomPad = isCompactPhone ? 88 : 114;
+    const worldCanvasH = Math.max(360, topPad + worldRounds.length * stepHeight + bottomPad);
+
+    const activeLanes = isCompactPhone ? LANE_XPCTS_MOBILE : LANE_XPCTS_DESKTOP;
+    const stoneCenterYOffset = isCompactPhone ? 30 : 40;
+    const trailPts = worldRounds.map((_, idx) => ({
+      xPct: activeLanes[idx % activeLanes.length],
+      y: topPad + idx * stepHeight + stoneCenterYOffset,
+    }));
+    const trailGeo = buildTrailGeometry(trailPts, worldCanvasH, 400);
+
+    const fallbackTrailW = Math.max(268, outerContentWidth - (isCompactPhone ? 26 : 44));
+    const trailW = measuredTrailWidth > 180 ? measuredTrailWidth : fallbackTrailW;
+
+    return (
+      <View
+        key={world.world_number}
+        style={[
+          styles.worldSceneFrame,
+          isCompactPhone && styles.worldSceneFrameMobile,
+          { borderColor: vis.border, backgroundColor: vis.bgTint },
+          webShadowStrong,
+        ]}
+      >
+        <Image source={vis.image} style={styles.fullBleedImg} resizeMode="cover" />
+
+        <View style={[styles.worldScrimLayer, isCompactPhone && styles.worldScrimLayerMobile, { backgroundColor: vis.scrim }]}>
+          {/* World Wooden/Gem Header Entrance Banner */}
+          <View style={styles.worldGateHeaderCol}>
+            <View style={styles.worldCrestShell}>
+              <Image source={{ uri: LEAF_CLUSTER_LEFT_URI }} style={styles.worldLeafLeft} resizeMode="contain" />
+              <View style={[styles.worldCrestRibbon, { backgroundColor: vis.bannerBg, borderColor: vis.accent }]}>
+                <Text style={[styles.worldCrestTitle, isCompactPhone && styles.worldCrestTitleMobile, textOutlineStrong]}>
+                  {t(`World ${world.world_number}: ${world.world_name}`, `உலகம் ${world.world_number}: ${world.world_name}`)}
                 </Text>
-                <View style={styles.heroStatsStrip}>
-                  <View style={styles.glassStatPill}>
-                    <Text style={styles.glassStatText}>
-                      ⭐ {mapData.total_stars} {t('Stars', 'நட்சத்திரங்கள்')}
-                    </Text>
-                  </View>
-                  <View style={styles.glassStatPill}>
-                    <Text style={styles.glassStatText}>
-                      🎯 {mapData.completed_rounds_count}/{mapData.total_rounds} ({completionPct}%)
-                    </Text>
-                  </View>
-                  <View style={styles.glassStatPill}>
-                    <Text style={styles.glassStatText}>
-                      🔥 {t('Current', 'தற்போது')}: R{mapData.current_round}
-                    </Text>
-                  </View>
-                </View>
+                <Text style={styles.worldCrestSub}>
+                  {vis.badgeLabel} • {t('Rounds', 'சுற்றுகள்')} {world.start_round}–{world.end_round}
+                </Text>
               </View>
+              <Image source={{ uri: LEAF_CLUSTER_RIGHT_URI }} style={styles.worldLeafRight} resizeMode="contain" />
             </View>
 
-            <View style={styles.heroActionsCol}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  const targetNum = mapData.resumable_round ?? mapData.current_round;
-                  const found = mapData.rounds.find((r) => r.round_number === targetNum);
-                  if (found) handleNodeTap(found);
-                }}
-                style={({ pressed }) => [
-                  styles.glossyGreenBtn,
-                  pressed && { transform: [{ scale: 0.96 }] },
-                ]}
-              >
-                <Text style={[styles.glossyBtnText, textOutline]}>
-                  ▶{' '}
-                  {mapData.resumable_round
-                    ? t(`Resume R${mapData.resumable_round}`, `தொடர் R${mapData.resumable_round}`)
-                    : t(`Play Round ${mapData.current_round}`, `சுற்று ${mapData.current_round}`)}
+            <View style={styles.worldStatusPills}>
+              <View style={styles.goldStarPill}>
+                <Text style={styles.goldStarPillText}>
+                  ★ {world.total_stars_earned}/{world.max_stars}
                 </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={onOpenBadges}
-                style={({ pressed }) => [
-                  styles.glossyPurpleBtn,
-                  pressed && { transform: [{ scale: 0.96 }] },
-                ]}
-              >
-                <Text style={[styles.glossyBtnText, textOutline]}>
-                  🏆 {t('Badges', 'பதக்கங்கள்')} ({mapData.unlocked_badges_count}/
-                  {mapData.total_badges_count})
-                </Text>
-              </Pressable>
+              </View>
+              {hasUnpublishedOnly ? (
+                <View style={styles.comingSoonBannerPill}>
+                  <Text style={styles.comingSoonBannerText}>🔒 {t('Coming Soon', 'விரைவில் வரும்')}</Text>
+                </View>
+              ) : null}
             </View>
           </View>
 
-          {/* 10 Adventure World Visual Portal Selector */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.worldsStrip}
+          {/* Winding Golden Pathway + Stepping Stones */}
+          <View
+            style={[styles.trailStage, { height: worldCanvasH }]}
+            onLayout={(e) => {
+              const w = e.nativeEvent.layout.width;
+              if (w > 180 && Math.abs(w - measuredTrailWidth) > 2) {
+                setMeasuredTrailWidth(w);
+              }
+            }}
           >
-            {mapData.worlds.map((w) => {
-              const vis = getWorldVisual(w.world_theme);
-              const active = selectedWorld === w.world_number;
-              const isLockedWorld = w.published_rounds_count === 0;
+            {Platform.OS === 'web' && trailGeo.pathD ? (
+              <View pointerEvents="none" style={styles.trailSvgOverlay}>
+                {React.createElement(
+                  'svg',
+                  {
+                    viewBox: `0 0 ${trailGeo.viewBoxWidth} ${trailGeo.viewBoxHeight}`,
+                    preserveAspectRatio: 'none',
+                    style: { width: '100%', height: '100%', display: 'block' },
+                  },
+                  React.createElement('path', {
+                    d: trailGeo.pathD,
+                    fill: 'none',
+                    stroke: 'rgba(15,23,42,0.36)',
+                    strokeWidth: isCompactPhone ? 36 : 46,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                  }),
+                  React.createElement('path', {
+                    d: trailGeo.pathD,
+                    fill: 'none',
+                    stroke: vis.pathStroke,
+                    strokeWidth: isCompactPhone ? 30 : 38,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                  }),
+                  React.createElement('path', {
+                    d: trailGeo.pathD,
+                    fill: 'none',
+                    stroke: vis.pathFill,
+                    strokeWidth: isCompactPhone ? 22 : 28,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                  }),
+                  React.createElement('path', {
+                    d: trailGeo.pathD,
+                    fill: 'none',
+                    stroke: '#FFFBEB',
+                    strokeWidth: isCompactPhone ? 7 : 9,
+                    strokeLinecap: 'round',
+                    strokeLinejoin: 'round',
+                    opacity: 0.6,
+                  }),
+                  ...trailGeo.paws.map((pw, pIdx) =>
+                    React.createElement('circle', {
+                      key: pIdx,
+                      cx: pw.cx,
+                      cy: pw.cy,
+                      r: isCompactPhone ? 3.2 : 4,
+                      fill: vis.pathStroke,
+                      opacity: 0.35,
+                    }),
+                  ),
+                )}
+              </View>
+            ) : null}
+
+            {worldRounds.map((node, idx) => {
+              const xPct = activeLanes[idx % activeLanes.length];
+              const topY = topPad + idx * stepHeight;
+              const isCurrent = node.status === 'current';
+              const isDone = node.status === 'completed';
+              const isLocked = node.status === 'locked';
+              const isUnpub = node.status === 'unpublished';
+              const isBossGate = node.round_number % 10 === 0;
+
+              const statusCaption = isDone
+                ? `★ ${node.best_score_percent}% • ${t('Replay', 'மீண்டும்')}`
+                : isCurrent
+                  ? `+${node.xp_reward} XP • +${node.points_reward} ${t('Coins', 'நாணயங்கள்')}`
+                  : isUnpub
+                    ? t('Coming Soon', 'விரைவில்')
+                    : isBossGate
+                      ? t('World Boss Gate', 'உலக இறுதி சவால்')
+                      : node.is_milestone
+                        ? t('Milestone Chest', 'மைல்கல் பெட்டி')
+                        : t('Locked', 'பூட்டப்பட்டது');
+
+              if (isCompactPhone) {
+                const stoneW = isBossGate ? 68 : 62;
+                const stoneH = isBossGate ? 58 : 54;
+                const centerX = (xPct / 100) * trailW;
+                const stoneLeftPx = Math.max(4, Math.min(trailW * 0.48 - stoneW / 2, centerX - stoneW / 2));
+                const stoneRightPx = stoneLeftPx + stoneW;
+                const companionLeftPx = Math.max(2, stoneLeftPx - (isCurrent ? 50 : 42));
+
+                return (
+                  <View
+                    key={node.round_number}
+                    style={[styles.mobileRoundRow, { top: topY, minHeight: stepHeight - 8 }]}
+                  >
+                    {/* Left Companion / Chest tucked cleanly beside Stone */}
+                    {isCurrent ? (
+                      <Animated.View
+                        style={[
+                          styles.mobileCompanionWrap,
+                          { left: companionLeftPx },
+                          shouldAnimate ? { transform: [{ translateY: dinoFloatY }] } : undefined,
+                        ]}
+                      >
+                        <View style={styles.playTagRibbon}>
+                          <Text style={styles.playTagText}>{t('PLAY!', 'விளையாடு!')}</Text>
+                        </View>
+                        <Image source={ADVENTURE_PROPS.dinoBuddy} style={styles.mobileCompanionImg} resizeMode="contain" />
+                      </Animated.View>
+                    ) : node.is_milestone ? (
+                      <Animated.View
+                        style={[
+                          styles.mobileChestWrap,
+                          { left: companionLeftPx },
+                          isCurrent && shouldAnimate ? { transform: [{ scale: glowScale }] } : undefined,
+                        ]}
+                      >
+                        <Image
+                          source={ADVENTURE_PROPS.chest}
+                          style={[styles.mobileChestImg, !isDone && !isCurrent && styles.chestDimmed]}
+                          resizeMode="contain"
+                        />
+                      </Animated.View>
+                    ) : null}
+
+                    {/* Circular 3D Stone centered accurately on Golden Path */}
+                    <View style={[styles.mobileStoneAnchor, { left: stoneLeftPx, width: stoneW }]}>
+                      <View style={isBossGate ? styles.mobileTempleArch : styles.mobileStoneInnerCol}>
+                        {isBossGate ? (
+                          <View style={[styles.mobileGemCrown, { backgroundColor: vis.gemColor }]}>
+                            <Text style={{ fontSize: 10 }}>💎</Text>
+                          </View>
+                        ) : null}
+
+                        <Animated.View style={isCurrent && shouldAnimate ? { transform: [{ scale: glowScale }] } : undefined}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Round ${node.round_number}: ${node.title}`}
+                            onPress={() => handleNodeTap(node)}
+                            style={({ pressed }) => [
+                              styles.stone3DMobile,
+                              { width: stoneW, height: stoneH },
+                              isDone && styles.stoneCompleted,
+                              isCurrent && styles.stoneCurrent,
+                              isLocked && styles.stoneLocked,
+                              isUnpub && styles.stoneUnpub,
+                              pressed && { transform: [{ translateY: 2 }, { scale: 0.96 }] },
+                            ]}
+                          >
+                            <View style={[styles.stoneSheen, (isLocked || isUnpub) && styles.stoneSheenRock]} />
+                            <Text style={[styles.stoneNumMobile, textOutlineStrong, (isLocked || isUnpub) && styles.stoneNumRock]}>
+                              {node.round_number}
+                            </Text>
+                            {isLocked || isUnpub ? (
+                              <View style={styles.padlockPlateMobile}>
+                                <Text style={{ fontSize: 10 }}>🔒</Text>
+                              </View>
+                            ) : isCurrent ? (
+                              <View style={styles.currentFlamePillMobile}>
+                                <Text style={styles.currentFlameTextMobile}>
+                                  {node.attempts_count > 0 ? t('RESUME', 'தொடர்') : t('GO!', 'செல்!')}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </Pressable>
+                        </Animated.View>
+
+                        {isDone ? (
+                          <View style={styles.starsArcRowMobile}>
+                            {[1, 2, 3].map((idxStar) => (
+                              <Text
+                                key={idxStar}
+                                style={[
+                                  styles.starGemTextMobile,
+                                  idxStar <= node.best_stars ? styles.starGemLit : styles.starGemDim,
+                                  textOutlineStrong,
+                                ]}
+                              >
+                                ★
+                              </Text>
+                            ))}
+                          </View>
+                        ) : null}
+                      </View>
+                    </View>
+
+                    {/* Side-by-Side Non-Overlapping Multi-line Round Title Pill */}
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => handleNodeTap(node)}
+                      style={({ pressed }) => [
+                        styles.mobileLabelCard,
+                        { left: stoneRightPx + 10 },
+                        isCurrent && styles.stoneTooltipCurrent,
+                        isDone && styles.mobileLabelCompleted,
+                        isUnpub && styles.stoneTooltipUnpub,
+                        pressed && { opacity: 0.88 },
+                      ]}
+                    >
+                      <Text style={styles.mobileLabelTitle}>{node.title}</Text>
+                      <Text
+                        style={[
+                          styles.mobileLabelSub,
+                          node.is_milestone && !isDone && !isCurrent && styles.mobileLabelMilestone,
+                          isDone && styles.mobileLabelDoneSub,
+                        ]}
+                      >
+                        {statusCaption}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              }
+
+              // Preserved Desktop / Tablet Classic Winding Zig-Zag Path
+              const stoneWidth = isBossGate ? 92 : 82;
+              const stoneLeftPct = `${Math.max(8, Math.min(76, xPct - 9))}%` as const;
+
               return (
-                <Pressable
-                  key={w.world_number}
-                  accessibilityRole="button"
-                  onPress={() => scrollToWorld(w.world_number)}
+                <View
+                  key={node.round_number}
                   style={[
-                    styles.worldPortalPill,
-                    { borderColor: active ? '#FDE047' : vis.border },
-                    active && styles.worldPortalActive,
+                    styles.stoneSlotWrap,
+                    {
+                      top: topY,
+                      left: stoneLeftPct,
+                      maxWidth: Math.min(248, outerContentWidth - 28),
+                    },
                   ]}
                 >
-                  <Image source={vis.image} style={styles.worldThumb} resizeMode="cover" />
-                  <View style={styles.worldPortalTextCol}>
-                    <Text numberOfLines={1} style={styles.worldPortalName}>
-                      {w.world_number}. {w.world_name}
-                    </Text>
-                    <Text numberOfLines={1} style={styles.worldPortalMeta}>
-                      {isLockedWorld
-                        ? `🔒 ${w.start_round}–${w.end_round}`
-                        : `⭐ ${w.total_stars_earned}/${w.max_stars} • ${w.start_round}–${w.end_round}`}
-                    </Text>
+                  <View style={styles.stoneVisualRow}>
+                    {isCurrent ? (
+                      <Animated.View
+                        style={[
+                          styles.dinoCompanionBox,
+                          shouldAnimate ? { transform: [{ translateY: dinoFloatY }] } : undefined,
+                        ]}
+                      >
+                        <View style={styles.playTagRibbon}>
+                          <Text style={styles.playTagText}>{t('PLAY!', 'விளையாடு!')}</Text>
+                        </View>
+                        <Image source={ADVENTURE_PROPS.dinoBuddy} style={styles.dinoCompanionImg} resizeMode="contain" />
+                      </Animated.View>
+                    ) : null}
+
+                    {node.is_milestone && !isBossGate ? (
+                      <Image
+                        source={ADVENTURE_PROPS.chest}
+                        style={[styles.chestPropImg, !isDone && !isCurrent && styles.chestDimmed]}
+                        resizeMode="contain"
+                      />
+                    ) : null}
+
+                    <View style={isBossGate ? styles.templeGateArch : undefined}>
+                      {isBossGate ? (
+                        <View style={[styles.gateGemCrown, { backgroundColor: vis.gemColor }]}>
+                          <Text style={styles.gateGemIcon}>💎</Text>
+                        </View>
+                      ) : null}
+
+                      <Animated.View style={isCurrent && shouldAnimate ? { transform: [{ scale: glowScale }] } : undefined}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Round ${node.round_number}: ${node.title}`}
+                          onPress={() => handleNodeTap(node)}
+                          style={({ pressed }) => [
+                            styles.stone3D,
+                            { width: stoneWidth },
+                            isDone && styles.stoneCompleted,
+                            isCurrent && styles.stoneCurrent,
+                            isLocked && styles.stoneLocked,
+                            isUnpub && styles.stoneUnpub,
+                            pressed && { transform: [{ translateY: 3 }, { scale: 0.96 }] },
+                          ]}
+                        >
+                          <View style={[styles.stoneSheen, (isLocked || isUnpub) && styles.stoneSheenRock]} />
+                          <Text style={[styles.stoneNum, textOutlineStrong, (isLocked || isUnpub) && styles.stoneNumRock]}>
+                            {node.round_number}
+                          </Text>
+                          {isLocked || isUnpub ? (
+                            <View style={styles.padlockPlate}>
+                              <Text style={styles.padlockEmoji}>🔒</Text>
+                            </View>
+                          ) : isCurrent ? (
+                            <View style={styles.currentFlamePill}>
+                              <Text style={styles.currentFlameText}>
+                                {node.attempts_count > 0 ? t('RESUME', 'தொடர்') : t('GO!', 'செல்!')}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </Pressable>
+                      </Animated.View>
+
+                      {isDone ? (
+                        <View style={styles.starsArcRow}>
+                          {[1, 2, 3].map((idxStar) => (
+                            <Text
+                              key={idxStar}
+                              style={[
+                                styles.starGemText,
+                                idxStar <= node.best_stars ? styles.starGemLit : styles.starGemDim,
+                                textOutlineStrong,
+                              ]}
+                            >
+                              ★
+                            </Text>
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {isBossGate ? (
+                      <Image
+                        source={ADVENTURE_PROPS.chest}
+                        style={[styles.chestPropImg, !isDone && !isCurrent && styles.chestDimmed]}
+                        resizeMode="contain"
+                      />
+                    ) : null}
                   </View>
-                </Pressable>
+
+                  <View
+                    style={[
+                      styles.stoneTooltipPill,
+                      isCurrent && styles.stoneTooltipCurrent,
+                      isUnpub && styles.stoneTooltipUnpub,
+                    ]}
+                  >
+                    <Text style={styles.stoneTooltipTitle}>{node.title}</Text>
+                    <Text style={styles.stoneTooltipSub}>{statusCaption}</Text>
+                  </View>
+                </View>
               );
             })}
-          </ScrollView>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      {/* APPROVED REFERENCE UPPER SECTION: Enchanted Forest + Castle Banner, Gaming Dino, Wood Board, Ribbon, Buttons & World Carousel */}
+      <View style={[styles.heroOuterCard, webShadowStrong]}>
+        <Image source={ADVENTURE_PROPS.heroBg} style={styles.fullBleedImg} resizeMode="cover" />
+        <View style={styles.heroAtmosphereOverlay}>
+          {/* Top Hero Composition Row */}
+          <View style={[styles.heroStageRow, isVeryNarrow && styles.heroStageRowNarrow]}>
+            {/* Original 3D DinoSpeak Mascot with Headphones, Backpack & Controller */}
+            <Animated.View
+              style={[
+                styles.heroGamerMascotBox,
+                isVeryNarrow && styles.heroGamerMascotBoxNarrow,
+                !isCompactPhone && styles.heroGamerMascotBoxDesktop,
+                shouldAnimate ? { transform: [{ translateY: dinoFloatY }] } : undefined,
+              ]}
+            >
+              <Image source={ADVENTURE_PROPS.dinoGamer} style={styles.heroGamerMascotImg} resizeMode="contain" />
+            </Animated.View>
+
+            {/* Right Title Plaque, Golden Ribbon, Class & 3 Glass Stat Pills */}
+            <View style={styles.heroRightInfoCol}>
+              <View style={styles.woodPlaqueWrapper}>
+                <Image source={{ uri: LEAF_CLUSTER_LEFT_URI }} style={styles.heroLeafLeft} resizeMode="contain" />
+                <View style={styles.woodPlaqueBoard}>
+                  <View style={styles.woodBoltLeft} />
+                  <View style={styles.woodBoltRight} />
+                  <Text
+                    style={[
+                      styles.woodPlaqueTitle,
+                      isCompactPhone && styles.woodPlaqueTitleMobile,
+                      isVeryNarrow && { fontSize: 19, lineHeight: 22 },
+                      goldTitleShadow,
+                    ]}
+                  >
+                    {t('Dino\nAdventure\nWorld', 'டைனோ\nசாகச\nஉலகம்')}
+                  </Text>
+                </View>
+                <Image source={{ uri: LEAF_CLUSTER_RIGHT_URI }} style={styles.heroLeafRight} resizeMode="contain" />
+
+                {/* Golden Ribbon Overlapping Bottom of Wood Sign */}
+                <View style={styles.goldenRibbonPill}>
+                  <Text style={styles.goldenRibbonText}>
+                    {t('Learn • Practice • Play', 'கற்க • பழக • விளையாட')}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={[styles.heroGradeLabel, textOutlineStrong]} numberOfLines={1}>
+                🎓 {t(`Class ${mapData.class_level} (Grades ${mapData.grade_band})`, `வகுப்பு ${mapData.class_level} (${mapData.grade_band})`)}
+              </Text>
+
+              <View style={styles.heroStatsStrip}>
+                <View style={styles.glassStatPill}>
+                  <Text style={styles.glassStatText}>
+                    ⭐ {mapData.total_stars} {t('Stars', 'நட்சத்திரம்')}
+                  </Text>
+                </View>
+                <View style={styles.glassStatPill}>
+                  <Text style={styles.glassStatText}>
+                    🎯 {mapData.completed_rounds_count}/{mapData.total_rounds} ({completionPct}%)
+                  </Text>
+                </View>
+                <View style={styles.glassStatPill}>
+                  <Text style={styles.glassStatText}>
+                    🔥 {t('Current', 'தற்போது')}: R{mapData.current_round}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* 3D Green Resume & Purple Badges Buttons Row */}
+          <View style={styles.heroButtonsRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                const targetNum = mapData.resumable_round ?? mapData.current_round;
+                const found = mapData.rounds.find((r) => r.round_number === targetNum);
+                if (found) {
+                  handleSelectWorldCard(found.world_number);
+                  handleNodeTap(found);
+                }
+              }}
+              style={({ pressed }) => [
+                styles.glossyGreenBtn,
+                pressed && { transform: [{ translateY: 2 }, { scale: 0.98 }] },
+              ]}
+            >
+              <Text style={[styles.glossyBtnText, textOutlineStrong]} numberOfLines={1}>
+                ▶{' '}
+                {mapData.resumable_round
+                  ? t(`Resume R${mapData.resumable_round}`, `தொடர் R${mapData.resumable_round}`)
+                  : t(`Resume R${mapData.current_round}`, `தொடர் R${mapData.current_round}`)}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenBadges}
+              style={({ pressed }) => [
+                styles.glossyPurpleBtn,
+                pressed && { transform: [{ translateY: 2 }, { scale: 0.98 }] },
+              ]}
+            >
+              <Text style={[styles.glossyBtnText, textOutlineStrong]} numberOfLines={1}>
+                🏆 {t('Badges', 'பதக்கங்கள்')} ({mapData.unlocked_badges_count}/{mapData.total_badges_count})
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Illustrated Horizontal World Selection Carousel with Arrow Controls */}
+          <View style={styles.carouselOuterRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Previous worlds', 'முந்தைய உலகங்கள்')}
+              onPress={() => shiftCarousel(-1)}
+              style={({ pressed }) => [styles.carouselArrowBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.carouselArrowIcon}>‹</Text>
+            </Pressable>
+
+            <ScrollView
+              ref={carouselRef as never}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={worldCardStep}
+              onLayout={(e) => {
+                const cw = e.nativeEvent.layout.width;
+                if (cw > 120 && Math.abs(cw - measuredCarouselW) > 2) {
+                  setMeasuredCarouselW(cw);
+                }
+              }}
+              onScroll={(e) => setCarouselScrollX(e.nativeEvent.contentOffset.x)}
+              scrollEventThrottle={80}
+              style={styles.carouselScrollView}
+              contentContainerStyle={styles.carouselTrack}
+            >
+              {mapData.worlds.map((w) => {
+                const vis = getWorldVisual(w.world_theme);
+                const active = selectedWorld === w.world_number;
+                const isWorldLocked =
+                  w.published_rounds_count === 0 ||
+                  (w.start_round > mapData.current_round && w.completed_rounds_count === 0);
+                const emblem = WORLD_EMBLEM_BY_THEME[w.world_theme] ?? '🗺️';
+
+                return (
+                  <Pressable
+                    key={w.world_number}
+                    accessibilityRole="button"
+                    accessibilityLabel={`World ${w.world_number}: ${w.world_name}`}
+                    onPress={() => handleSelectWorldCard(w.world_number)}
+                    style={({ pressed }) => [
+                      styles.worldSelectCard,
+                      {
+                        width: worldCardWidth,
+                        height: isCompactPhone ? 104 : 116,
+                        borderColor: active ? '#FACC15' : 'rgba(255,255,255,0.62)',
+                      },
+                      active && styles.worldSelectCardActive,
+                      pressed && { transform: [{ scale: 0.97 }] },
+                    ]}
+                  >
+                    <Image source={vis.image} style={styles.fullBleedImg} resizeMode="cover" />
+                    <View style={[styles.worldCardShade, isWorldLocked && !active && styles.worldCardLockedShade]}>
+                      <View style={styles.worldCardTopEmblems}>
+                        <View style={styles.worldMiniEmblemBadge}>
+                          <Text style={{ fontSize: 12 }}>{emblem}</Text>
+                        </View>
+                        {isWorldLocked ? (
+                          <View style={styles.worldMiniLockBadge}>
+                            <Text style={{ fontSize: 10 }}>🔒</Text>
+                          </View>
+                        ) : active ? (
+                          <View style={styles.worldMiniActiveDot}>
+                            <Text style={{ fontSize: 9, fontWeight: '900', color: '#451A03' }}>★</Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.worldCardBottomTxtWrap}>
+                        <Text numberOfLines={1} style={styles.worldCardNumTxt}>
+                          {t(`World ${w.world_number}`, `உலகம் ${w.world_number}`)}
+                        </Text>
+                        <Text numberOfLines={2} style={styles.worldCardNameTxt}>
+                          {w.world_name}
+                        </Text>
+                        <Text numberOfLines={1} style={styles.worldCardRangeTxt}>
+                          ({w.start_round}–{w.end_round})
+                        </Text>
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Next worlds', 'அடுத்த உலகங்கள்')}
+              onPress={() => shiftCarousel(1)}
+              style={({ pressed }) => [styles.carouselArrowBtn, pressed && { opacity: 0.8 }]}
+            >
+              <Text style={styles.carouselArrowIcon}>›</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
 
       {mapNotice ? (
-        <View style={styles.noticeWoodBanner}>
+        <View style={styles.noticeWoodBanner} accessibilityRole="alert">
           <Text style={styles.noticeWoodText}>🦕 {mapNotice}</Text>
         </View>
       ) : null}
 
-      {/* Scrollable 10-World Winding Stepping-Stone Canvas */}
-      <ScrollView
-        ref={mapScrollRef as never}
-        style={styles.mapViewport}
-        contentContainerStyle={styles.mapViewportContent}
-        showsVerticalScrollIndicator
-      >
-        {mapData.worlds.map((world) => {
-          const vis = getWorldVisual(world.world_theme);
-          const worldRounds = roundsByWorld.get(world.world_number) ?? [];
-          const hasUnpublishedOnly = world.published_rounds_count === 0;
-          const worldCanvasH = Math.max(320, worldRounds.length * STEP_HEIGHT + WORLD_TOP_PAD * 2);
+      {/* LOWER ADVENTURE WORLD MAP: Full Page Vertical Scroll (Zero nested ScrollView clipping or lag!) */}
+      <View style={styles.worldsFlowStack}>
+        {visibleWorlds.map((world) => renderWorldMapSection(world))}
+      </View>
 
-          const activeLanes = isMobile ? LANE_XPCTS_MOBILE : LANE_XPCTS;
-          const trailPts = worldRounds.map((_, idx) => ({
-            xPct: activeLanes[idx % activeLanes.length],
-            y: WORLD_TOP_PAD + idx * STEP_HEIGHT + 44,
-          }));
-          const trailGeo = buildTrailGeometry(trailPts, worldCanvasH, 400);
-
-          return (
-            <View
-              key={world.world_number}
-              onLayout={(e) => handleWorldLayout(world.world_number, e.nativeEvent.layout.y)}
-              style={[styles.worldSceneFrame, { borderColor: vis.border, backgroundColor: vis.bgTint }]}
+      {/* Smooth World Switcher + All-100-Rounds Toggle Footer */}
+      <View style={styles.worldFooterBar}>
+        {!showAllWorlds ? (
+          <View style={styles.worldNavRow}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectedWorld <= 1}
+              onPress={() => setSelectedWorld((w) => Math.max(1, w - 1))}
+              style={[styles.worldNavPill, selectedWorld <= 1 && styles.worldNavPillDisabled]}
             >
-              <Image
-                source={vis.image}
-                style={styles.fullBleedImg}
-                resizeMode="cover"
-              />
-              {/* Atmospheric Scrim so stepping stones & golden paths gleam crisply */}
-              <View style={[styles.worldScrimLayer, { backgroundColor: vis.scrim }]}>
-                {/* Ornate Jungle Wooden World Entrance Banner */}
-                <View style={styles.worldGateTopBar}>
-                  <View style={[styles.worldCrestRibbon, { backgroundColor: vis.bannerBg, borderColor: vis.accent }]}>
-                    <Text style={[styles.worldCrestTitle, textOutline]}>
-                      World {world.world_number}: {world.world_name}
-                    </Text>
-                    <Text style={styles.worldCrestSub}>
-                      {vis.badgeLabel} • Rounds {world.start_round}–{world.end_round}
-                    </Text>
-                  </View>
+              <Text style={styles.worldNavPillTxt}>← {t('Prev World', 'முந்தைய உலகம்')}</Text>
+            </Pressable>
 
-                  <View style={styles.worldStatusPills}>
-                    <View style={styles.goldStarPill}>
-                      <Text style={styles.goldStarPillText}>
-                        ★ {world.total_stars_earned}/{world.max_stars}
-                      </Text>
-                    </View>
-                    {hasUnpublishedOnly ? (
-                      <View style={styles.comingSoonBannerPill}>
-                        <Text style={styles.comingSoonBannerText}>🔒 Coming Soon</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAllWorlds(true)}
+              style={styles.worldAllTogglePill}
+            >
+              <Text style={styles.worldAllToggleTxt}>
+                🗺️ {t('All 10 Worlds', 'அனைத்து 10 உலகங்கள்')}
+              </Text>
+            </Pressable>
 
-                {/* Winding SVG Golden Path + Dimensional 3D Circular Stepping Stones */}
-                <View style={[styles.trailStage, { height: worldCanvasH }]}>
-                  {Platform.OS === 'web' && trailGeo.pathD ? (
-                    <View pointerEvents="none" style={styles.trailSvgOverlay}>
-                      {React.createElement(
-                        'svg',
-                        {
-                          viewBox: `0 0 ${trailGeo.viewBoxWidth} ${trailGeo.viewBoxHeight}`,
-                          preserveAspectRatio: 'none',
-                          style: { width: '100%', height: '100%', display: 'block' },
-                        },
-                        React.createElement('path', {
-                          d: trailGeo.pathD,
-                          fill: 'none',
-                          stroke: 'rgba(15,23,42,0.34)',
-                          strokeWidth: 46,
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                        }),
-                        React.createElement('path', {
-                          d: trailGeo.pathD,
-                          fill: 'none',
-                          stroke: vis.pathStroke,
-                          strokeWidth: 38,
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                        }),
-                        React.createElement('path', {
-                          d: trailGeo.pathD,
-                          fill: 'none',
-                          stroke: vis.pathFill,
-                          strokeWidth: 28,
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                        }),
-                        React.createElement('path', {
-                          d: trailGeo.pathD,
-                          fill: 'none',
-                          stroke: '#FFFBEB',
-                          strokeWidth: 9,
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          opacity: 0.55,
-                        }),
-                        ...trailGeo.paws.map((pw, pIdx) =>
-                          React.createElement('circle', {
-                            key: pIdx,
-                            cx: pw.cx,
-                            cy: pw.cy,
-                            r: 4,
-                            fill: vis.pathStroke,
-                            opacity: 0.35,
-                          })
-                        )
-                      )}
-                    </View>
-                  ) : null}
-
-                  {worldRounds.map((node, idx) => {
-                    const xPct = activeLanes[idx % activeLanes.length];
-                    const topY = WORLD_TOP_PAD + idx * STEP_HEIGHT;
-                    const isCurrent = node.status === 'current';
-                    const isDone = node.status === 'completed';
-                    const isLocked = node.status === 'locked';
-                    const isUnpub = node.status === 'unpublished';
-                    const isBossGate = node.round_number % 10 === 0;
-                    const stoneWidth = isBossGate ? 92 : 82;
-                    const stoneLeftPct = `${Math.max(8, Math.min(78, xPct - 10))}%` as const;
-
-                    return (
-                      <View
-                        key={node.round_number}
-                        style={[
-                          styles.stoneSlotWrap,
-                          {
-                            top: topY,
-                            left: isMobile ? `${Math.max(4, Math.min(52, xPct - 14))}%` : stoneLeftPct,
-                            maxWidth: isMobile ? 168 : Math.min(240, stageMaxW - 24),
-                          },
-                        ]}
-                      >
-                        <View style={styles.stoneVisualRow}>
-                          {/* Official DinoSpeak Buddy standing right beside Current Stone */}
-                          {isCurrent ? (
-                            <Animated.View
-                              style={[
-                                styles.dinoCompanionBox,
-                                animationsEnabled
-                                  ? { transform: [{ translateY: dinoBounceY }] }
-                                  : undefined,
-                              ]}
-                            >
-                              <View style={styles.playTagRibbon}>
-                                <Text style={styles.playTagText}>PLAY!</Text>
-                              </View>
-                              <Image
-                                source={ADVENTURE_PROPS.dinoBuddy}
-                                style={styles.dinoCompanionImg}
-                                resizeMode="contain"
-                              />
-                            </Animated.View>
-                          ) : null}
-
-                          {/* Milestone Open Treasure Chest prop beside every 5th stone */}
-                          {node.is_milestone && !isBossGate ? (
-                            <Image
-                              source={ADVENTURE_PROPS.chest}
-                              style={[
-                                styles.chestPropImg,
-                                !isDone && !isCurrent && styles.chestDimmed,
-                              ]}
-                              resizeMode="contain"
-                            />
-                          ) : null}
-
-                          {/* Ornate Temple Arch Frame for World Finale Gate (10, 20, ... 100) */}
-                          <View style={isBossGate ? styles.templeGateArch : undefined}>
-                            {isBossGate ? (
-                              <View
-                                style={[
-                                  styles.gateGemCrown,
-                                  { backgroundColor: vis.gemColor },
-                                ]}
-                              >
-                                <Text style={styles.gateGemIcon}>💎</Text>
-                              </View>
-                            ) : null}
-
-                            <Animated.View
-                              style={
-                                isCurrent && animationsEnabled
-                                  ? { transform: [{ scale: glowScale }] }
-                                  : undefined
-                              }
-                            >
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={`Round ${node.round_number}: ${node.title}`}
-                                onPress={() => handleNodeTap(node)}
-                                style={({ pressed }) => [
-                                  styles.stone3D,
-                                  { width: stoneWidth },
-                                  isDone && styles.stoneCompleted,
-                                  isCurrent && styles.stoneCurrent,
-                                  isLocked && styles.stoneLocked,
-                                  isUnpub && styles.stoneUnpub,
-                                  pressed && { transform: [{ translateY: 3 }, { scale: 0.96 }] },
-                                ]}
-                              >
-                                {/* Glossy 3D top sheen oval */}
-                                <View
-                                  style={[
-                                    styles.stoneSheen,
-                                    (isLocked || isUnpub) && styles.stoneSheenRock,
-                                  ]}
-                                />
-
-                                <Text
-                                  style={[
-                                    styles.stoneNum,
-                                    textOutline,
-                                    (isLocked || isUnpub) && styles.stoneNumRock,
-                                  ]}
-                                >
-                                  {node.round_number}
-                                </Text>
-
-                                {isLocked || isUnpub ? (
-                                  <View style={styles.padlockPlate}>
-                                    <Text style={styles.padlockEmoji}>🔒</Text>
-                                  </View>
-                                ) : isCurrent ? (
-                                  <View style={styles.currentFlamePill}>
-                                    <Text style={styles.currentFlameText}>
-                                      {node.attempts_count > 0 ? 'RESUME' : 'GO!'}
-                                    </Text>
-                                  </View>
-                                ) : null}
-                              </Pressable>
-                            </Animated.View>
-
-                            {/* 3 Protruding Golden Stars under Completed Stones */}
-                            {isDone ? (
-                              <View style={styles.starsArcRow}>
-                                {[1, 2, 3].map((idxStar) => (
-                                  <Text
-                                    key={idxStar}
-                                    style={[
-                                      styles.starGemText,
-                                      idxStar <= node.best_stars
-                                        ? styles.starGemLit
-                                        : styles.starGemDim,
-                                      textOutline,
-                                    ]}
-                                  >
-                                    ★
-                                  </Text>
-                                ))}
-                              </View>
-                            ) : null}
-                          </View>
-
-                          {isBossGate ? (
-                            <Image
-                              source={ADVENTURE_PROPS.chest}
-                              style={[
-                                styles.chestPropImg,
-                                !isDone && !isCurrent && styles.chestDimmed,
-                              ]}
-                              resizeMode="contain"
-                            />
-                          ) : null}
-                        </View>
-
-                        {/* Compact Floating Wooden/Stone Label Pill */}
-                        <View
-                          style={[
-                            styles.stoneTooltipPill,
-                            isCurrent && styles.stoneTooltipCurrent,
-                            isUnpub && styles.stoneTooltipUnpub,
-                          ]}
-                        >
-                          <Text numberOfLines={1} style={styles.stoneTooltipTitle}>
-                            {node.title}
-                          </Text>
-                          <Text numberOfLines={1} style={styles.stoneTooltipSub}>
-                            {isDone
-                              ? `★ ${node.best_score_percent}% • Replay`
-                              : isCurrent
-                              ? `+${node.xp_reward} XP • +${node.points_reward} Pts`
-                              : isUnpub
-                              ? 'Coming Soon'
-                              : isBossGate
-                              ? 'World Boss Gate'
-                              : node.is_milestone
-                              ? 'Milestone Chest'
-                              : 'Locked'}
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
-          );
-        })}
-      </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectedWorld >= mapData.worlds.length}
+              onPress={() => setSelectedWorld((w) => Math.min(mapData.worlds.length, w + 1))}
+              style={[styles.worldNavPill, selectedWorld >= mapData.worlds.length && styles.worldNavPillDisabled]}
+            >
+              <Text style={styles.worldNavPillTxt}>{t('Next World', 'அடுத்த உலகம்')} →</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowAllWorlds(false)}
+            style={styles.worldAllTogglePill}
+          >
+            <Text style={styles.worldAllToggleTxt}>
+              🎯 {t(`Focus World ${selectedWorld} Only`, `உலகம் ${selectedWorld} மட்டும் காண்க`)}
+            </Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    gap: spacing.md,
     width: '100%',
-  },
-  heroBanner: {
-    borderRadius: radii.xl,
-    overflow: 'hidden',
-    borderWidth: 3,
-    borderColor: '#16A34A',
-    position: 'relative',
+    gap: 12,
+    paddingBottom: Platform.OS === 'web' ? ('max(64px, env(safe-area-inset-bottom, 64px))' as any) : 64,
   },
   fullBleedImg: {
     position: 'absolute',
@@ -677,211 +973,418 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
-  heroScrim: {
-    backgroundColor: 'rgba(6, 40, 24, 0.56)',
-    padding: spacing.md,
-    gap: spacing.md,
+
+  // ── Upper Approved Reference Hero Banner ────────────────────────────────────
+  heroOuterCard: {
+    width: '100%',
+    borderRadius: 22,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: '#4ADE80',
+    position: 'relative',
+    backgroundColor: '#1E5F3E',
   },
-  heroTopRow: {
+  heroAtmosphereOverlay: {
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 12,
+    gap: 10,
+    backgroundColor: 'rgba(10, 48, 28, 0.14)',
+  },
+  heroStageRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  heroLeft: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    flex: 1,
-    minWidth: 240,
-  },
-  heroDino: {
-    width: 82,
-    height: 82,
-  },
-  heroTitleCol: {
-    flex: 1,
-    minWidth: 190,
     gap: 6,
   },
-  woodTitlePlaque: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#92400E',
-    borderColor: '#FDE047',
-    borderWidth: 2,
-    borderBottomWidth: 4,
-    borderRadius: radii.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 5,
+  heroStageRowNarrow: {
+    gap: 4,
   },
-  woodTitleText: {
-    color: '#FEF9C3',
-    fontSize: 18,
+  heroGamerMascotBox: {
+    width: 126,
+    height: 164,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    flexShrink: 0,
+  },
+  heroGamerMascotBoxNarrow: {
+    width: 102,
+    height: 138,
+  },
+  heroGamerMascotBoxDesktop: {
+    width: 162,
+    height: 204,
+  },
+  heroGamerMascotImg: {
+    width: '100%',
+    height: '100%',
+  },
+  heroRightInfoCol: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'center',
+    gap: 6,
+  },
+  woodPlaqueWrapper: {
+    position: 'relative',
+    alignItems: 'center',
+    maxWidth: '100%',
+    paddingHorizontal: 14,
+  },
+  heroLeafLeft: {
+    position: 'absolute',
+    left: -2,
+    top: 4,
+    width: 34,
+    height: 30,
+    zIndex: 2,
+  },
+  heroLeafRight: {
+    position: 'absolute',
+    right: -2,
+    top: 4,
+    width: 34,
+    height: 30,
+    zIndex: 2,
+  },
+  woodPlaqueBoard: {
+    backgroundColor: '#7C3812',
+    borderColor: '#A14D1A',
+    borderWidth: 2.5,
+    borderBottomWidth: 5,
+    borderBottomColor: '#4A2008',
+    borderRadius: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    minWidth: 170,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  woodBoltLeft: {
+    position: 'absolute',
+    left: 7,
+    top: '50%',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FDE047',
+  },
+  woodBoltRight: {
+    position: 'absolute',
+    right: 7,
+    top: '50%',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FDE047',
+  },
+  woodPlaqueTitle: {
+    color: '#FDE047',
+    fontSize: 25,
+    lineHeight: 28,
     fontWeight: '900',
+    textAlign: 'center',
   },
-  heroGreeting: {
+  woodPlaqueTitleMobile: {
+    fontSize: 21,
+    lineHeight: 23,
+  },
+  goldenRibbonPill: {
+    marginTop: -7,
+    backgroundColor: '#FACC15',
+    borderColor: '#B45309',
+    borderWidth: 2,
+    borderBottomWidth: 3.5,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 3,
+    zIndex: 3,
+  },
+  goldenRibbonText: {
+    color: '#451A03',
+    fontSize: 11.5,
+    fontWeight: '900',
+    letterSpacing: 0.2,
+  },
+  heroGradeLabel: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 13.5,
+    fontWeight: '900',
+    textAlign: 'center',
   },
   heroStatsStrip: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 5,
   },
   glassStatPill: {
-    backgroundColor: 'rgba(15, 23, 42, 0.62)',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
     borderColor: 'rgba(253, 224, 71, 0.55)',
-    borderWidth: 1.5,
-    borderRadius: radii.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderWidth: 1.4,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
   },
   glassStatText: {
     color: '#FEF9C3',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
-  heroActionsCol: {
+  heroButtonsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
   },
   glossyGreenBtn: {
+    flex: 1,
+    minWidth: 0,
     backgroundColor: '#16A34A',
     borderColor: '#86EFAC',
     borderWidth: 2,
     borderBottomWidth: 5,
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.lg,
+    borderBottomColor: '#14532D',
+    borderRadius: 999,
     paddingVertical: 11,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   glossyPurpleBtn: {
+    flex: 1,
+    minWidth: 0,
     backgroundColor: '#7C3AED',
     borderColor: '#DDD6FE',
     borderWidth: 2,
     borderBottomWidth: 5,
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.lg,
+    borderBottomColor: '#4C1D95',
+    borderRadius: 999,
     paddingVertical: 11,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   glossyBtnText: {
     color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '900',
   },
-  worldsStrip: {
-    gap: spacing.sm,
-    paddingVertical: 2,
-  },
-  worldPortalPill: {
+
+  // ── Horizontal World Selection Carousel ─────────────────────────────────────
+  carouselOuterRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    gap: 6,
+    width: '100%',
+  },
+  carouselArrowBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#15803D',
     borderWidth: 2,
-    borderRadius: radii.lg,
-    padding: 6,
-    paddingRight: 12,
-    maxWidth: 210,
+    borderColor: '#BBF7D0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
-  worldPortalActive: {
-    backgroundColor: 'rgba(88, 28, 135, 0.88)',
-    borderWidth: 2.5,
+  carouselArrowIcon: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '900',
+    lineHeight: 22,
+    marginTop: -2,
   },
-  worldThumb: {
-    width: 44,
-    height: 36,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.45)',
-  },
-  worldPortalTextCol: {
+  carouselScrollView: {
     flex: 1,
     minWidth: 0,
   },
-  worldPortalName: {
+  carouselTrack: {
+    gap: 8,
+    paddingVertical: 3,
+    paddingHorizontal: 2,
+  },
+  worldSelectCard: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 2,
+    position: 'relative',
+    backgroundColor: '#0F172A',
+  },
+  worldSelectCardActive: {
+    borderWidth: 3,
+    borderColor: '#FACC15',
+    shadowColor: '#FACC15',
+    shadowOpacity: 0.9,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  worldCardShade: {
+    flex: 1,
+    justifyContent: 'space-between',
+    padding: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.34)',
+  },
+  worldCardLockedShade: {
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+  },
+  worldCardTopEmblems: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  worldMiniEmblemBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  worldMiniLockBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  worldMiniActiveDot: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FACC15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  worldCardBottomTxtWrap: {
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    paddingVertical: 4,
+    alignItems: 'center',
+  },
+  worldCardNumTxt: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '900',
+    textAlign: 'center',
   },
-  worldPortalMeta: {
-    color: '#FDE68A',
-    fontSize: 10,
+  worldCardNameTxt: {
+    color: '#FEF08A',
+    fontSize: 10.5,
+    lineHeight: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  worldCardRangeTxt: {
+    color: '#CBD5E1',
+    fontSize: 9.5,
     fontWeight: '700',
+    textAlign: 'center',
   },
+
   noticeWoodBanner: {
     backgroundColor: '#78350F',
     borderColor: '#FBBF24',
     borderWidth: 2,
     borderRadius: radii.lg,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
+    paddingVertical: 10,
   },
   noticeWoodText: {
     color: '#FEF3C7',
     fontSize: 13,
     fontWeight: '800',
   },
-  mapViewport: {
-    maxHeight: 740,
-    borderRadius: radii.xl,
-    borderWidth: 3,
-    borderColor: '#15803D',
-    backgroundColor: '#064E3B',
-  },
-  mapViewportContent: {
-    padding: spacing.sm,
-    gap: spacing.lg,
+
+  // ── Lower Adventure Map Section (No Nested ScrollView!) ─────────────────────
+  worldsFlowStack: {
+    gap: 18,
+    width: '100%',
   },
   worldSceneFrame: {
-    borderRadius: radii.xl,
+    borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 3,
     position: 'relative',
   },
-  worldScrimLayer: {
-    padding: spacing.md,
-    gap: spacing.sm,
+  worldSceneFrameMobile: {
+    borderWidth: 2.5,
+    borderRadius: 20,
   },
-  worldGateTopBar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+  worldScrimLayer: {
+    padding: 14,
+    gap: 8,
+  },
+  worldScrimLayerMobile: {
+    padding: 10,
+    gap: 6,
+  },
+  worldGateHeaderCol: {
+    gap: 8,
     alignItems: 'center',
-    gap: spacing.sm,
+  },
+  worldCrestShell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%',
+  },
+  worldLeafLeft: {
+    width: 28,
+    height: 24,
+    marginRight: -10,
+    zIndex: 2,
+  },
+  worldLeafRight: {
+    width: 28,
+    height: 24,
+    marginLeft: -10,
+    zIndex: 2,
   },
   worldCrestRibbon: {
-    borderRadius: radii.xl,
+    borderRadius: 20,
     borderWidth: 2.5,
     borderBottomWidth: 5,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 7,
+    alignItems: 'center',
+    flexShrink: 1,
   },
   worldCrestTitle: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '900',
+    textAlign: 'center',
+  },
+  worldCrestTitleMobile: {
+    fontSize: 16.5,
   },
   worldCrestSub: {
     color: '#FEF08A',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
+    textAlign: 'center',
   },
   worldStatusPills: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
     gap: 6,
   },
   goldStarPill: {
-    backgroundColor: 'rgba(120, 53, 15, 0.90)',
+    backgroundColor: 'rgba(120, 53, 15, 0.92)',
     borderColor: '#FACC15',
     borderWidth: 2,
-    borderRadius: radii.pill,
+    borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 4,
   },
   goldStarPillText: {
     color: '#FEF08A',
@@ -889,12 +1392,12 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   comingSoonBannerPill: {
-    backgroundColor: 'rgba(76, 29, 149, 0.90)',
+    backgroundColor: 'rgba(76, 29, 149, 0.92)',
     borderColor: '#DDD6FE',
     borderWidth: 2,
-    borderRadius: radii.pill,
+    borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 4,
   },
   comingSoonBannerText: {
     color: '#F5F3FF',
@@ -914,6 +1417,152 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+
+  // Mobile Responsive Path Row (Zero Overlapping Across All 100 Rounds)
+  mobileRoundRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    zIndex: 4,
+  },
+  mobileCompanionWrap: {
+    position: 'absolute',
+    alignItems: 'center',
+    top: 2,
+    zIndex: 6,
+  },
+  mobileCompanionImg: {
+    width: 48,
+    height: 48,
+  },
+  mobileChestWrap: {
+    position: 'absolute',
+    top: 10,
+    zIndex: 6,
+  },
+  mobileChestImg: {
+    width: 40,
+    height: 40,
+  },
+  mobileStoneAnchor: {
+    position: 'absolute',
+    top: 0,
+    alignItems: 'center',
+    zIndex: 5,
+  },
+  mobileStoneInnerCol: {
+    alignItems: 'center',
+  },
+  mobileTempleArch: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(217, 119, 6, 0.42)',
+    borderColor: '#FDE047',
+    borderWidth: 2.5,
+    borderTopLeftRadius: 36,
+    borderTopRightRadius: 36,
+    borderBottomLeftRadius: 12,
+    borderBottomRightRadius: 12,
+    paddingHorizontal: 6,
+    paddingTop: 4,
+    paddingBottom: 8,
+  },
+  mobileGemCrown: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  stone3DMobile: {
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2.5,
+    borderBottomWidth: 7,
+    overflow: 'visible',
+    position: 'relative',
+  },
+  stoneNumMobile: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    lineHeight: 23,
+  },
+  padlockPlateMobile: {
+    position: 'absolute',
+    bottom: -9,
+    backgroundColor: '#F8FAFC',
+    borderColor: '#475569',
+    borderWidth: 1.8,
+    borderRadius: 10,
+    paddingHorizontal: 4,
+    paddingVertical: 0.5,
+  },
+  currentFlamePillMobile: {
+    position: 'absolute',
+    bottom: -9,
+    backgroundColor: '#16A34A',
+    borderColor: '#FFFFFF',
+    borderWidth: 1.8,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  currentFlameTextMobile: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  starsArcRowMobile: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 1,
+    marginTop: 2,
+  },
+  starGemTextMobile: {
+    fontSize: 13,
+  },
+  mobileLabelCard: {
+    position: 'absolute',
+    right: 6,
+    top: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.84)',
+    borderColor: 'rgba(255, 255, 255, 0.38)',
+    borderWidth: 1.5,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    zIndex: 4,
+  },
+  mobileLabelCompleted: {
+    backgroundColor: 'rgba(20, 83, 45, 0.88)',
+    borderColor: '#4ADE80',
+  },
+  mobileLabelTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: '800',
+  },
+  mobileLabelSub: {
+    color: '#FDE047',
+    fontSize: 10.5,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  mobileLabelMilestone: {
+    color: '#FBBF24',
+  },
+  mobileLabelDoneSub: {
+    color: '#BBF7D0',
+  },
+
+  // Preserved Desktop / Tablet Winding Path Nodes
   stoneSlotWrap: {
     position: 'absolute',
     alignItems: 'center',
@@ -933,17 +1582,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#7C3AED',
     borderColor: '#FDE047',
     borderWidth: 1.5,
-    borderRadius: radii.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
     marginBottom: -4,
     zIndex: 2,
   },
   playTagText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   dinoCompanionImg: {
     width: 66,
@@ -954,7 +1603,7 @@ const styles = StyleSheet.create({
     height: 48,
   },
   chestDimmed: {
-    opacity: 0.78,
+    opacity: 0.82,
   },
   templeGateArch: {
     alignItems: 'center',
@@ -1017,7 +1666,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 5,
     width: '62%',
-    height: 14,
+    height: 12,
     borderRadius: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.48)',
   },
@@ -1032,7 +1681,6 @@ const styles = StyleSheet.create({
   },
   stoneNumRock: {
     color: '#F8FAFC',
-    fontSize: 20,
   },
   padlockPlate: {
     position: 'absolute',
@@ -1066,7 +1714,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 2,
-    marginTop: -12,
+    marginTop: 2,
   },
   starGemText: {
     fontSize: 18,
@@ -1079,31 +1727,77 @@ const styles = StyleSheet.create({
   },
   stoneTooltipPill: {
     marginTop: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
     borderColor: 'rgba(255, 255, 255, 0.35)',
     borderWidth: 1.5,
-    borderRadius: radii.pill,
+    borderRadius: 16,
     paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingVertical: 4,
     alignItems: 'center',
-    maxWidth: 185,
+    maxWidth: 205,
   },
   stoneTooltipCurrent: {
     backgroundColor: 'rgba(120, 53, 15, 0.92)',
     borderColor: '#FDE047',
   },
   stoneTooltipUnpub: {
-    backgroundColor: 'rgba(51, 65, 85, 0.88)',
+    backgroundColor: 'rgba(51, 65, 85, 0.9)',
     borderColor: '#A78BFA',
   },
   stoneTooltipTitle: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
+    textAlign: 'center',
   },
   stoneTooltipSub: {
     color: '#FDE68A',
     fontSize: 10,
     fontWeight: '700',
+    textAlign: 'center',
+  },
+
+  // World Switcher & Focus Toggle Footer
+  worldFooterBar: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  worldNavRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+  },
+  worldNavPill: {
+    backgroundColor: '#15803D',
+    borderColor: '#86EFAC',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  worldNavPillDisabled: {
+    opacity: 0.45,
+  },
+  worldNavPillTxt: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
+  worldAllTogglePill: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1.5,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  worldAllToggleTxt: {
+    color: '#92400E',
+    fontSize: 12.5,
+    fontWeight: '900',
   },
 });
