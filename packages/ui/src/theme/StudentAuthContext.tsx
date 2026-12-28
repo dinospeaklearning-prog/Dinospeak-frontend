@@ -75,6 +75,15 @@ export interface StudentAuthContextValue {
     email: string,
     location?: string
   ) => Promise<{ ok: boolean; error?: string }>;
+  updateStudentProfile: (
+    apiUrl: string,
+    payload: {
+      fullName: string;
+      email: string;
+      phoneNumber: string;
+      currentPassword?: string;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
   setRegisteredSession: (payload: {
     token: string;
     expiresIn?: number | null;
@@ -171,6 +180,7 @@ const StudentAuthContext = createContext<StudentAuthContextValue>({
   signInWithEmail: async () => ({ ok: false, error: 'AuthProvider not mounted.' }),
   signInWithCredentials: async () => ({ ok: false, error: 'AuthProvider not mounted.' }),
   completeStudentProfile: async () => ({ ok: false, error: 'AuthProvider not mounted.' }),
+  updateStudentProfile: async () => ({ ok: false, error: 'AuthProvider not mounted.' }),
   setRegisteredSession: () => {},
   signOut: async () => {},
   handleUnauthorized: () => {},
@@ -578,6 +588,54 @@ export function StudentAuthProvider({
     [sessionToken, verifyTokenAgainstApi]
   );
 
+  const updateStudentProfile = useCallback(
+    async (
+      targetApiUrl: string,
+      payload: {
+        fullName: string;
+        email: string;
+        phoneNumber: string;
+        currentPassword?: string;
+      }
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!sessionToken) {
+        return { ok: false, error: 'Sign in required.' };
+      }
+      try {
+        const res = await fetch(`${targetApiUrl}/student/profile`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${sessionToken}`,
+          },
+          body: JSON.stringify({
+            full_name: payload.fullName.trim().replace(/\s+/g, ' '),
+            email: payload.email.trim().toLowerCase(),
+            phone_number: payload.phoneNumber.trim(),
+            ...(payload.currentPassword?.trim()
+              ? { current_password: payload.currentPassword.trim() }
+              : {}),
+          }),
+        });
+        const body = await res.json().catch(() => null);
+        if (!res.ok) {
+          return {
+            ok: false,
+            error:
+              body?.error?.message ||
+              body?.detail ||
+              'Could not update profile details.',
+          };
+        }
+        await verifyTokenAgainstApi(targetApiUrl, sessionToken);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Network error updating profile details.' };
+      }
+    },
+    [sessionToken, verifyTokenAgainstApi]
+  );
+
   const setRegisteredSession = useCallback(
     ({
       token,
@@ -677,6 +735,7 @@ export function StudentAuthProvider({
         signInWithEmail,
         signInWithCredentials,
         completeStudentProfile,
+        updateStudentProfile,
         setRegisteredSession,
         signOut,
         handleUnauthorized,

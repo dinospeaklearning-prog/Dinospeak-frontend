@@ -13,6 +13,11 @@ import { useLanguage } from '../theme/LanguageContext';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { colors, radii } from '../theme/tokens';
 import { DinoAuthJungleShell } from './DinoAuthJungleShell';
+import { DinoIndianMobileInput } from './DinoIndianMobileInput';
+import {
+  normalizeIndianMobileToPlus91,
+  validateIndianMobileForSubmit,
+} from '../utils/indianMobile';
 
 export interface DinoRegistrationScreenProps {
   apiUrl: string;
@@ -22,8 +27,6 @@ export interface DinoRegistrationScreenProps {
 
 const CLASS_LEVELS = Array.from({ length: 12 }, (_, idx) => idx + 1);
 const EMAIL_VALID_REGEX = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
-const PHONE_CLEAN_REGEX = /[\s\-().]+/g;
-const INDIAN_MOBILE_REGEX = /^(?:\+91|91|0)?([6-9]\d{9})$/;
 const NAME_ALPHA_OR_TAMIL_REGEX = /[A-Za-z\u0B80-\u0BFF]/;
 
 type PasswordStrengthLevel = 'empty' | 'weak' | 'fair' | 'good' | 'strong';
@@ -119,7 +122,6 @@ export function DinoRegistrationScreen({
     const errors: typeof fieldErrors = {};
     const trimmedName = ' '.concat(fullName.trim()).trim().replace(/\s+/g, ' ');
     const cleanedEmail = email.trim().toLowerCase();
-    const cleanedPhone = phoneNumber.trim().replace(PHONE_CLEAN_REGEX, '');
     const trimmedPassword = password.trim();
     const trimmedConfirm = confirmPassword.trim();
 
@@ -135,11 +137,9 @@ export function DinoRegistrationScreen({
         'சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்.'
       );
     }
-    if (!INDIAN_MOBILE_REGEX.test(cleanedPhone)) {
-      errors.phoneNumber = t(
-        'Enter a valid 10-digit Indian mobile number (optional +91).',
-        'சரியான 10 இலக்க இந்திய கைபேசி எண்ணை உள்ளிடவும் (+91 விருப்பம்).'
-      );
+    const mobileErr = validateIndianMobileForSubmit(phoneNumber, t);
+    if (mobileErr) {
+      errors.phoneNumber = mobileErr;
     }
     if (classLevel === null || classLevel < 1 || classLevel > 12) {
       errors.classLevel = t(
@@ -179,7 +179,7 @@ export function DinoRegistrationScreen({
         body: JSON.stringify({
           full_name: fullName.trim().replace(/\s+/g, ' '),
           email: email.trim().toLowerCase(),
-          phone_number: phoneNumber.trim(),
+          phone_number: normalizeIndianMobileToPlus91(phoneNumber),
           class_level: classLevel,
           location: '',
           password: password.trim(),
@@ -343,33 +343,23 @@ export function DinoRegistrationScreen({
           ) : null}
         </View>
 
-        {/* 3. Mobile Number */}
+        {/* 3. Mobile Number (+91 Fixed Badge + Strict 10 Digits) */}
         <View style={styles.fieldBlock}>
-          <View
-            style={[
-              styles.inputShell,
-              focusedField === 'phone' && styles.inputShellFocused,
-              Boolean(fieldErrors.phoneNumber) && styles.inputShellError,
-            ]}
-          >
-            <Text style={styles.fieldIcon}>📞</Text>
-            <TextInput
-              style={styles.input}
-              value={phoneNumber}
-              onChangeText={(text) => {
-                setPhoneNumber(text);
-                if (fieldErrors.phoneNumber) {
-                  setFieldErrors((prev) => ({ ...prev, phoneNumber: undefined }));
-                }
-              }}
-              onFocus={() => setFocusedField('phone')}
-              onBlur={() => setFocusedField(null)}
-              placeholder={t('Mobile Number', 'கைபேசி எண்')}
-              placeholderTextColor="#64748B"
-              keyboardType="phone-pad"
-              accessibilityLabel={t('Mobile Number', 'கைபேசி எண்')}
-            />
-          </View>
+          <DinoIndianMobileInput
+            value={phoneNumber}
+            focused={focusedField === 'phone'}
+            hasError={Boolean(fieldErrors.phoneNumber)}
+            onFocus={() => setFocusedField('phone')}
+            onBlur={() => setFocusedField(null)}
+            onChangeDigits={(nextDigits, inlineErr) => {
+              setPhoneNumber(nextDigits);
+              setFieldErrors((prev) => ({
+                ...prev,
+                phoneNumber: inlineErr ?? undefined,
+              }));
+            }}
+            accessibilityLabel={t('Mobile Number', 'கைபேசி எண்')}
+          />
           {fieldErrors.phoneNumber ? (
             <Text style={styles.fieldError}>{fieldErrors.phoneNumber}</Text>
           ) : null}

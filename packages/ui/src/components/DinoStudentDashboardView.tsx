@@ -50,6 +50,7 @@ import { DinoVocabularyPracticeModule } from './DinoVocabularyPracticeModule';
 import { DinoBody, DinoHeading, DinoLabel } from './DinoText';
 import { DinoTextInput } from './DinoTextInput';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
+import { DinoStudentProfileView } from './DinoStudentProfileView';
 import { DinoDrawingStudio } from './fun_zone/DinoDrawingStudio';
 import { DinoFunZoneLanding } from './fun_zone/DinoFunZoneLanding';
 import { DinoRhymesModule } from './fun_zone/DinoRhymesModule';
@@ -2121,7 +2122,7 @@ export function DinoStudentDashboardView({
                 <Text style={styles.hamburgerIcon}>☰</Text>
               </Pressable>
 
-              {!isDesktopLayout && (width >= 450 || activeView !== 'dashboard') ? (
+              {(!isDesktopLayout && (width >= 450 || activeView !== 'dashboard')) || activeView === 'profile' ? (
                 <Text style={[styles.mobileBrandTitle, width < 480 && { fontSize: 16 }]}>
                   <Text style={styles.brandDino}>Dino</Text>
                   <Text style={styles.brandSpeak}>Speak</Text>
@@ -2134,7 +2135,7 @@ export function DinoStudentDashboardView({
                     {width >= 355 ? '🏠 ' : ''}{t('Dashboard', 'முகப்பு')}
                   </Text>
                 </View>
-              ) : (
+              ) : activeView === 'profile' ? null : (
                 <View style={styles.subpageHeaderGroup}>
                   <Pressable
                     accessibilityRole="button"
@@ -2170,9 +2171,7 @@ export function DinoStudentDashboardView({
                             ? t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')
                             : activeView === 'progress'
                               ? t('My Learning Journey', 'என் கற்றல் பயணம்')
-                              : activeView === 'profile'
-                                ? t('Profile', 'சுயவிவரம்')
-                                : activeView === 'fun_zone'
+                              : activeView === 'fun_zone'
                                   ? t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்')
                                   : activeView === 'fun_drawing'
                                     ? t('Drawing & Colouring', 'வரைதல் & வண்ணம்')
@@ -2210,6 +2209,20 @@ export function DinoStudentDashboardView({
 
             <View style={styles.topHeaderRight}>
               <DinoLanguageSwitch variant={isCompactHeader ? 'header' : 'auth'} />
+              {activeView === 'profile' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Live classes & notifications', 'நேரலை வகுப்புகள் & அறிவிப்புகள்')}
+                  onPress={() => {
+                    setActiveView('academy_live');
+                    setMobileMenuOpen(false);
+                  }}
+                  style={styles.bellHeaderBtn}
+                >
+                  <Text style={{ fontSize: 16 }}>🔔</Text>
+                  <View style={styles.bellHeaderDot} />
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t('Open student profile', 'மாணவர் சுயவிவரத்தைத் திற')}
@@ -2219,12 +2232,13 @@ export function DinoStudentDashboardView({
                 }}
                 style={({ pressed }) => [
                   styles.avatarPill,
-                  isCompactHeader && styles.avatarPillCompact,
+                  (isCompactHeader || activeView === 'profile') && styles.avatarPillCompact,
+                  activeView === 'profile' && styles.avatarPillProfileActive,
                   pressed && styles.navRowPressed,
                 ]}
               >
                 <Text style={styles.avatarEmoji}>👤</Text>
-                {!isCompactHeader ? (
+                {!isCompactHeader && activeView !== 'profile' ? (
                   <Text style={styles.avatarName} numberOfLines={1}>
                     {firstName}
                   </Text>
@@ -2236,6 +2250,7 @@ export function DinoStudentDashboardView({
           {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, drawing, tracing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
           {width < 680 &&
           activeView !== 'dashboard' &&
+          activeView !== 'profile' &&
           activeView !== 'module' &&
           activeView !== 'fun_zone' &&
           activeView !== 'fun_drawing' &&
@@ -2256,9 +2271,7 @@ export function DinoStudentDashboardView({
                     ? `🏆 ${t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')}`
                     : activeView === 'progress'
                       ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
-                      : activeView === 'profile'
-                        ? `👤 ${t('Student Profile', 'மாணவர் சுயவிவரம்')}`
-                        : activeView === 'courses_explore'
+                      : activeView === 'courses_explore'
                                                 ? `🧭 ${t('Explore Courses', 'பாடப்பிரிவுகள்')}`
                                                 : activeView === 'courses_my'
                                                   ? `📖 ${t('My Courses', 'என் பாடப்பிரிவுகள்')}`
@@ -3255,77 +3268,20 @@ export function DinoStudentDashboardView({
 
               {/* VIEW 5: AUTHENTICATED STUDENT PROFILE */}
               {activeView === 'profile' ? (
-                <View style={styles.viewStack}>
-                  <DinoHeading variant="h1">
-                    👤 {t('Student Profile', 'மாணவர் சுயவிவரம்')}
-                  </DinoHeading>
-
-                  <View style={styles.summaryCard}>
-                    <View style={styles.profileHeaderRow}>
-                      <TalkingDinoAvatar
-                        size="md"
-                        apiUrl={apiUrl}
-                        accessories={student.equippedAccessories ?? []}
-                        showControls={false}
-                        showSpeechBubble={false}
-                      />
-                      <View style={styles.learnRowText}>
-                        <DinoHeading variant="h2">{student.fullName}</DinoHeading>
-                        <DinoBadge
-                          label={t(`Class ${student.classLevel}`, `வகுப்பு ${student.classLevel}`)}
-                          tone="green"
-                        />
-                      </View>
-                    </View>
-
-                    <View style={styles.profileDetailsList}>
-                      <View style={styles.profileDetailItem}>
-                        <Text style={styles.detailLabel}>{t('Full Name', 'முழுப் பெயர்')}</Text>
-                        <Text style={styles.detailValue}>{student.fullName}</Text>
-                      </View>
-                      <View style={styles.profileDetailItem}>
-                        <Text style={styles.detailLabel}>{t('Class', 'வகுப்பு')}</Text>
-                        <Text style={styles.detailValue}>
-                          {t(`Class ${student.classLevel}`, `வகுப்பு ${student.classLevel}`)}
-                        </Text>
-                      </View>
-                      <View style={styles.profileDetailItem}>
-                        <Text style={styles.detailLabel}>{t('Email Address', 'மின்னஞ்சல் முகவரி')}</Text>
-                        <Text style={styles.detailValue}>
-                          {student.email || t('Not added yet', 'இன்னும் சேர்க்கப்படவில்லை')}
-                        </Text>
-                      </View>
-                      <View style={styles.profileDetailItem}>
-                        <Text style={styles.detailLabel}>{t('Mobile Number', 'கைபேசி எண்')}</Text>
-                        <Text style={styles.detailValue}>{student.phoneNumber}</Text>
-                      </View>
-                      <View style={styles.profileDetailItem}>
-                        <Text style={styles.detailLabel}>{t('Reward Summary', 'வெகுமதி சுருக்கம்')}</Text>
-                        <Text style={styles.detailValue}>
-                          🪙 {student.coinsBalance} {t('Dino Coins', 'டைனோ நாணயங்கள்')} • ⭐ {student.totalXp} XP
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.actionsWrap}>
-                      <DinoButton
-                        label={t('🧭 My Learning Journey', '🧭 என் கற்றல் பயணம்')}
-                        variant="secondary"
-                        onPress={() => setActiveView('progress')}
-                      />
-                      <DinoButton
-                        label={t('🎁 Accessories Shop', '🎁 டைனோ கடை')}
-                        variant="outline"
-                        onPress={() => setActiveView('shop')}
-                      />
-                      <DinoButton
-                        label={t('🚪 Logout', '🚪 வெளியேறு')}
-                        variant="outline"
-                        onPress={() => void signOut(apiUrl)}
-                      />
-                    </View>
-                  </View>
-                </View>
+                <DinoStudentProfileView
+                  apiUrl={apiUrl}
+                  student={student}
+                  onNavigateProgress={() => setActiveView('progress')}
+                  onNavigateShop={() => setActiveView('shop')}
+                  onConfirmLogout={async () => {
+                    await signOut(apiUrl);
+                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                      try {
+                        window.history.replaceState(null, '', window.location.pathname);
+                      } catch {}
+                    }
+                  }}
+                />
               ) : null}
             </ScrollView>
           </ImageBackground>
@@ -3727,6 +3683,32 @@ const styles = StyleSheet.create({
     width: 36,
     paddingHorizontal: 0,
     justifyContent: 'center',
+  },
+  avatarPillProfileActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#3B82F6',
+  },
+  bellHeaderBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  bellHeaderDot: {
+    position: 'absolute',
+    top: 4,
+    right: 5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#DC2626',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   avatarEmoji: {
     fontSize: 15,

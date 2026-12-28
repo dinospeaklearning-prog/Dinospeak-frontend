@@ -14,6 +14,11 @@ import { useLanguage } from '../theme/LanguageContext';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { colors, radii } from '../theme/tokens';
 import { DinoAuthJungleShell } from './DinoAuthJungleShell';
+import { DinoIndianMobileInput } from './DinoIndianMobileInput';
+import {
+  normalizeIndianMobileToPlus91,
+  validateIndianMobileForSubmit,
+} from '../utils/indianMobile';
 
 export interface DinoPublicLoginCardProps {
   apiUrl: string;
@@ -62,8 +67,9 @@ export function DinoPublicLoginCard({
       setFpError(t('Enter your registered email address.', 'பதிவு செய்யப்பட்ட மின்னஞ்சலை உள்ளிடவும்.'));
       return;
     }
-    if (fpPhone.replace(/\D/g, '').length < 10) {
-      setFpError(t('Enter your 10-digit registered mobile number.', '10 இலக்க கைபேசி எண்ணை உள்ளிடவும்.'));
+    const mobileErr = validateIndianMobileForSubmit(fpPhone, t);
+    if (mobileErr) {
+      setFpError(mobileErr);
       return;
     }
     if (fpNewPass.trim().length < 6) {
@@ -81,7 +87,7 @@ export function DinoPublicLoginCard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: fpEmail.trim().toLowerCase(),
-          phone_number: fpPhone.trim(),
+          phone_number: normalizeIndianMobileToPlus91(fpPhone),
           class_level: fpClass,
           new_password: fpNewPass.trim(),
           confirm_password: fpConfirmPass.trim(),
@@ -344,12 +350,16 @@ export function DinoPublicLoginCard({
               autoCapitalize="none"
               keyboardType="email-address"
             />
-            <TextInput
-              style={styles.modalInput}
+            <DinoIndianMobileInput
               value={fpPhone}
-              onChangeText={setFpPhone}
-              placeholder={t('Registered Mobile Number', 'பதிவு செய்த கைபேசி எண்')}
-              keyboardType="phone-pad"
+              compact
+              hasError={Boolean(fpError && fpError.toLowerCase().includes('mobile'))}
+              onChangeDigits={(nextDigits, inlineErr) => {
+                setFpPhone(nextDigits);
+                if (inlineErr) setFpError(inlineErr);
+                else if (fpError) setFpError(null);
+              }}
+              accessibilityLabel={t('Registered Mobile Number', 'பதிவு செய்த கைபேசி எண்')}
             />
 
             <Text style={styles.modalLabel}>{t('Select Your Class (1–12)', 'உங்கள் வகுப்பைத் தேர்ந்தெடுக்கவும் (1–12)')}</Text>

@@ -6,8 +6,13 @@ import { colors, radii, spacing } from '../theme/tokens';
 import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
+import { DinoIndianMobileInput } from './DinoIndianMobileInput';
 import { DinoBody, DinoHeading, DinoLabel } from './DinoText';
 import { DinoTextInput } from './DinoTextInput';
+import {
+  normalizeIndianMobileToPlus91,
+  validateIndianMobileForSubmit,
+} from '../utils/indianMobile';
 
 export interface DinoStudentSignInCardProps {
   apiUrl: string;
@@ -36,8 +41,9 @@ export function DinoStudentSignInCard({
   async function handleSubmit() {
     setError(null);
     clearSessionNotice();
-    if (!phoneNumber.trim()) {
-      setError(t('Enter your registered mobile number.', 'உங்கள் பதிவு செய்யப்பட்ட கைபேசி எண்ணை உள்ளிடவும்.'));
+    const mobileErr = validateIndianMobileForSubmit(phoneNumber, t);
+    if (mobileErr) {
+      setError(mobileErr);
       return;
     }
     if (passcode.trim().length < 4) {
@@ -50,7 +56,11 @@ export function DinoStudentSignInCard({
       return;
     }
     setSigningIn(true);
-    const result = await signInWithCredentials(apiUrl, phoneNumber, passcode);
+    const result = await signInWithCredentials(
+      apiUrl,
+      normalizeIndianMobileToPlus91(phoneNumber),
+      passcode
+    );
     setSigningIn(false);
     if (!result.ok) {
       setError(result.error || t('Could not sign in.', 'உள்நுழைய முடியவில்லை.'));
@@ -78,16 +88,18 @@ export function DinoStudentSignInCard({
           </View>
         ) : null}
 
-        <DinoTextInput
-          label={t('Mobile Number', 'கைபேசி எண்')}
-          placeholder={t('e.g., 9876543210', 'எ.கா., 9876543210')}
-          value={phoneNumber}
-          onChangeText={(text) => {
-            setPhoneNumber(text);
-            if (error) setError(null);
-          }}
-          keyboardType="phone-pad"
-        />
+        <View style={{ gap: 6 }}>
+          <DinoLabel>{t('Mobile Number', 'கைபேசி எண்')}</DinoLabel>
+          <DinoIndianMobileInput
+            value={phoneNumber}
+            hasError={Boolean(error)}
+            onChangeDigits={(nextDigits, inlineErr) => {
+              setPhoneNumber(nextDigits);
+              setError(inlineErr);
+            }}
+            accessibilityLabel={t('Mobile Number', 'கைபேசி எண்')}
+          />
+        </View>
 
         <DinoTextInput
           label={t('Passcode', 'கடவுச்சொல்')}
