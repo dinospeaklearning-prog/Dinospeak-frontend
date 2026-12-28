@@ -1,11 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -15,69 +12,13 @@ import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
-
-interface PaymentGatewayConfig {
-  payment_enabled: boolean;
-  gateway_ready: boolean;
-  mode: 'manual_temporary' | 'razorpay_checkout';
-  razorpay_key_id?: string | null;
-  currency: string;
-  message: string;
-}
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, any>) => { open: () => void; on: (ev: string, cb: (res: any) => void) => void };
-  }
-}
-
-function loadRazorpayCheckoutSdk(): Promise<boolean> {
-  if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
-    return Promise.resolve(false);
-  }
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
-      existing.addEventListener('error', () => resolve(false), { once: true });
-      return;
-    }
-    const sc = document.createElement('script');
-    sc.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    sc.async = true;
-    sc.onload = () => resolve(Boolean(window.Razorpay));
-    sc.onerror = () => resolve(false);
-    document.body.appendChild(sc);
-  });
-}
-
-export interface DinoStudentCoursesModuleProps {
-  apiUrl: string;
-  mode: 'explore' | 'my_courses';
-  onSwitchMode: (nextMode: 'explore' | 'my_courses') => void;
-  onJoinLiveClass: (classId: number) => void;
-}
-
-interface CourseItem {
-  id: number;
-  code: string;
-  name: string;
-  tamil_name: string;
-  description: string;
-  tamil_description: string;
-  benefits: string[];
-  tamil_benefits: string[];
-  illustration_key: string;
-  image_url?: string | null;
-  duration_label: string;
-  fee_amount: number;
-  currency?: string;
-  registration_id?: number | null;
-  registration_status?: string | null;
-  batch_name?: string | null;
-  teacher_name?: string | null;
-}
+import {
+  CourseItemForPay,
+  downloadAuthenticatedBinary,
+  StudentCoursePaymentFlow,
+  StudentPaymentStep,
+  SubmissionDto,
+} from './StudentCoursePaymentFlow';
 
 interface MyCourseLesson {
   class_id: number;
@@ -95,7 +36,54 @@ interface MyCourseLesson {
   actual_ended_at?: string | null;
   attendance_status: string;
   attendance_percent: number;
-  quiz_score_percent?: number;
+  quiz_score_percent: number;
+}
+
+interface MyCourseItem {
+  registration_id: number;
+  course_id: number;
+  course_code: string;
+  course_name: string;
+  tamil_course_name: string;
+  illustration_key: string;
+  image_url: string | null;
+  duration_label: string;
+  registration_status: string;
+  payment_status: string;
+  batch_id: number | null;
+  batch_code: string | null;
+  batch_name: string | null;
+  teacher_id: number | null;
+  teacher_name: string | null;
+  class_days: string | null;
+  class_timing: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  attendance_percent: number;
+  quiz_performance_percent: number;
+  course_progress_percent: number;
+  lessons: MyCourseLesson[];
+}
+
+export interface DinoStudentCoursesModuleProps {
+  apiUrl: string;
+  mode: 'explore' | 'my_courses';
+  onSwitchMode: (mode: 'explore' | 'my_courses') => void;
+  onJoinLiveClass: (classId: number) => void;
+}
+
+function courseIconAndBg(key: string): { icon: string; bg: string; border: string } {
+  switch (key) {
+    case 'abacus':
+      return { icon: '🧮', bg: '#E0F2FE', border: '#7DD3FC' };
+    case 'phonics':
+      return { icon: '🔤', bg: '#FCE7F3', border: '#F9A8D4' };
+    case 'chess':
+      return { icon: '♟️', bg: '#EDE9FE', border: '#C4B5FD' };
+    case 'vedic_maths':
+    default:
+      return { icon: '📐', bg: '#DCFCE7', border: '#86EFAC' };
+  }
 }
 
 function formatActualIstTime(iso?: string | null): string {
@@ -112,43 +100,6 @@ function formatActualIstTime(iso?: string | null): string {
   }
 }
 
-interface MyCourseItem {
-  registration_id: number;
-  course_id: number;
-  course_code: string;
-  course_name: string;
-  tamil_course_name: string;
-  illustration_key: string;
-  image_url?: string | null;
-  duration_label: string;
-  registration_status: string;
-  batch_id?: number | null;
-  batch_code?: string | null;
-  batch_name?: string | null;
-  teacher_name?: string | null;
-  class_days?: string | null;
-  class_timing?: string | null;
-  start_date?: string | null;
-  end_date?: string | null;
-  attendance_percent: number;
-  quiz_performance_percent: number;
-  course_progress_percent: number;
-  lessons: MyCourseLesson[];
-}
-
-function courseIconAndBg(key: string): { icon: string; bg: string; border: string } {
-  switch (key) {
-    case 'abacus':
-      return { icon: '🧮', bg: '#FEF9C3', border: '#FACC15' };
-    case 'phonics':
-      return { icon: '🔤', bg: '#EFF6FF', border: '#93C5FD' };
-    case 'chess':
-      return { icon: '♟️', bg: '#FFF7ED', border: '#FDBA74' };
-    default:
-      return { icon: '🔢', bg: '#ECFDF5', border: '#86EFAC' };
-  }
-}
-
 export function DinoStudentCoursesModule({
   apiUrl,
   mode,
@@ -156,11 +107,14 @@ export function DinoStudentCoursesModule({
   onJoinLiveClass,
 }: DinoStudentCoursesModuleProps) {
   const { width } = useResponsive();
-  const { isTamil, t } = useLanguage();
-  const { sessionToken, student, handleUnauthorized } = useStudentAuth();
-  const isWide = width >= 860;
-  const isCompact = width < 560;
+  const isWide = width >= 880;
+  const isCompact = width < 520;
+  const { t, isTamil } = useLanguage();
+  const { sessionToken } = useStudentAuth();
 
+  const [courses, setCourses] = useState<CourseItemForPay[]>([]);
+  const [myCourses, setMyCourses] = useState<MyCourseItem[]>([]);
+  const [submissions, setSubmissions] = useState<SubmissionDto[]>([]);
   const [loadingExplore, setLoadingExplore] = useState(true);
   const [loadingMy, setLoadingMy] = useState(true);
   const [hasLoadedExplore, setHasLoadedExplore] = useState(false);
@@ -168,236 +122,171 @@ export function DinoStudentCoursesModule({
   const [exploreError, setExploreError] = useState<string | null>(null);
   const [myCoursesError, setMyCoursesError] = useState<string | null>(null);
   const [joiningId, setJoiningId] = useState<number | null>(null);
-  const [courses, setCourses] = useState<CourseItem[]>([]);
-  const [myCourses, setMyCourses] = useState<MyCourseItem[]>([]);
-  const [paymentConfig, setPaymentConfig] = useState<PaymentGatewayConfig | null>(null);
-  const [checkoutCourse, setCheckoutCourse] = useState<CourseItem | null>(null);
-  const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [checkoutStatusText, setCheckoutStatusText] = useState<string>('Pending Checkout Review');
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [downloadingRcpt, setDownloadingRcpt] = useState<string | null>(null);
+
+  // Nested 8-page payment flow selection
+  const [activeFlow, setActiveFlow] = useState<{
+    course: CourseItemForPay;
+    initialStep: StudentPaymentStep;
+  } | null>(null);
 
   const loadExplore = useCallback(async () => {
     if (!sessionToken) return;
     setLoadingExplore(true);
     setExploreError(null);
     try {
-      const [res, cfgRes] = await Promise.all([
-        fetch(`${apiUrl}/student/courses`, {
-          headers: { Authorization: `Bearer ${sessionToken}` },
-        }),
-        fetch(`${apiUrl}/payments/config`).catch(() => null),
+      const [cRes, sRes] = await Promise.all([
+        fetch(`${apiUrl}/student/courses`, { headers: { Authorization: `Bearer ${sessionToken}` } }),
+        fetch(`${apiUrl}/student/payments/submissions`, { headers: { Authorization: `Bearer ${sessionToken}` } }),
       ]);
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (res.ok) {
-        setCourses((await res.json()) as CourseItem[]);
-        setHasLoadedExplore(true);
+      if (cRes.ok) {
+        const data: CourseItemForPay[] = await cRes.json();
+        setCourses(Array.isArray(data) ? data : []);
       } else {
-        setExploreError(t('Could not load courses right now. Please retry.', 'பாடப்பிரிவுகளை ஏற்ற முடியவில்லை. மீண்டும் முயலவும்.'));
+        setExploreError(t('Could not load courses right now.', 'பாடப்பிரிவுகளை இப்போது ஏற்ற முடியவில்லை.'));
       }
-      if (cfgRes && cfgRes.ok) setPaymentConfig((await cfgRes.json()) as PaymentGatewayConfig);
+      if (sRes.ok) {
+        const subData: SubmissionDto[] = await sRes.json();
+        setSubmissions(Array.isArray(subData) ? subData : []);
+      }
+      setHasLoadedExplore(true);
     } catch {
-      setExploreError(t('Network error loading courses. Check connection and retry.', 'இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.'));
+      setExploreError(t('Network issue while loading courses.', 'இணைய இணைப்பில் சிக்கல்.'));
     } finally {
       setLoadingExplore(false);
     }
-  }, [apiUrl, sessionToken, handleUnauthorized, t]);
+  }, [apiUrl, sessionToken, t]);
 
   const loadMyCourses = useCallback(async () => {
     if (!sessionToken) return;
-    if (!hasLoadedMyCourses) setLoadingMy(true);
+    setLoadingMy(true);
     setMyCoursesError(null);
     try {
-      const res = await fetch(`${apiUrl}/student/courses/my-courses`, {
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
+      const [res, sRes] = await Promise.all([
+        fetch(`${apiUrl}/student/courses/my-courses`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+        fetch(`${apiUrl}/student/payments/submissions`, {
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+      ]);
       if (res.ok) {
-        setMyCourses((await res.json()) as MyCourseItem[]);
-        setHasLoadedMyCourses(true);
+        const data: MyCourseItem[] = await res.json();
+        setMyCourses(Array.isArray(data) ? data : []);
       } else {
-        setMyCoursesError(t('Could not fetch your registered courses right now.', 'உங்கள் பாடப்பிரிவுகளை ஏற்ற முடியவில்லை.'));
+        setMyCoursesError(t('Could not load enrolled courses.', 'உங்கள் பாடப்பிரிவுகளை ஏற்ற முடியவில்லை.'));
       }
+      if (sRes.ok) {
+        const subData: SubmissionDto[] = await sRes.json();
+        setSubmissions(Array.isArray(subData) ? subData : []);
+      }
+      setHasLoadedMyCourses(true);
     } catch {
-      setMyCoursesError(t('Network error fetching your registered courses.', 'இணையப் பிழையால் பாடப்பிரிவுகளை ஏற்ற முடியவில்லை.'));
+      setMyCoursesError(t('Network error loading My Courses.', 'இணைய இணைப்பில் சிக்கல்.'));
     } finally {
       setLoadingMy(false);
     }
-  }, [apiUrl, sessionToken, handleUnauthorized, hasLoadedMyCourses, t]);
+  }, [apiUrl, sessionToken, t]);
 
   useEffect(() => {
+    void loadExplore();
     void loadMyCourses();
-    if (mode === 'explore') {
-      void loadExplore();
-      return undefined;
-    }
-    const poll = setInterval(() => void loadMyCourses(), 6000);
-    return () => clearInterval(poll);
-  }, [mode, loadExplore, loadMyCourses]);
+  }, [loadExplore, loadMyCourses]);
 
-  const handleJoinCourse = async (course: CourseItem) => {
-    if (!sessionToken || joiningId) return;
+  // Latest submission map per course
+  const latestSubByCourse = useMemo(() => {
+    const map: Record<number, SubmissionDto> = {};
+    for (const s of submissions) {
+      if (!map[s.course_id]) {
+        map[s.course_id] = s;
+      }
+    }
+    return map;
+  }, [submissions]);
+
+  const handleOpenCourseAction = async (c: CourseItemForPay) => {
+    if (!sessionToken) return;
+    setErrMsg(null);
     setBannerMsg(null);
-    setErrMsg(null);
+    const latestSub = latestSubByCourse[c.id];
 
-    if (paymentConfig?.payment_enabled && (course.fee_amount || 0) > 0) {
-      setCheckoutStatusText(t('Ready for Razorpay Checkout', 'கட்டணம் செலுத்தத் தயார்'));
-      setCheckoutCourse(course);
-      return;
-    }
-
-    setJoiningId(course.id);
-    try {
-      const res = await fetch(`${apiUrl}/student/courses/${course.id}/join`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      if (res.status === 402) {
-        setCheckoutStatusText(t('Payment Required — Open Razorpay Checkout', 'கட்டணம் தேவை'));
-        setCheckoutCourse(course);
-        return;
-      }
-      if (!res.ok) {
-        setErrMsg(data?.detail || 'Could not register for this course right now.');
-        return;
-      }
-      setBannerMsg(
-        data?.message ||
-          'Course registration successful! Please wait for your batch and teacher allocation.'
-      );
-      await loadExplore();
-      await loadMyCourses();
-    } finally {
-      setJoiningId(null);
-    }
-  };
-
-  const handleProceedToRazorpay = async () => {
-    if (!checkoutCourse || !sessionToken || checkoutBusy) return;
-    if (!paymentConfig?.payment_enabled || !paymentConfig?.gateway_ready) {
-      setCheckoutStatusText(t('Checkout disabled (PAYMENT_ENABLED=false)', 'கட்டண வசதி தற்காலிகமாக நிறுத்தப்பட்டுள்ளது'));
-      return;
-    }
-    setCheckoutBusy(true);
-    setErrMsg(null);
-    setCheckoutStatusText(t('Creating secure Razorpay order...', 'பாதுகாப்பான ஆர்டர் உருவாக்கப்படுகிறது...'));
-    try {
-      const orderRes = await fetch(`${apiUrl}/payments/razorpay/create-order`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ course_id: checkoutCourse.id }),
-      });
-      if (orderRes.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      const orderData = await orderRes.json().catch(() => null);
-      if (!orderRes.ok) {
-        setCheckoutStatusText(orderData?.detail || 'Unable to create Razorpay order.');
-        return;
-      }
-
-      const sdkOk = await loadRazorpayCheckoutSdk();
-      if (!sdkOk || !window.Razorpay) {
-        setCheckoutStatusText('Official Razorpay Checkout SDK could not load in this browser.');
-        return;
-      }
-
-      setCheckoutStatusText(t('Waiting for Razorpay payment completion...', 'கட்டண உறுதிப்படுத்தலுக்காகக் காத்திருக்கிறது...'));
-      const courseIdRef = checkoutCourse.id;
-      const rzp = new window.Razorpay({
-        key: orderData.key_id,
-        amount: orderData.amount_paise,
-        currency: orderData.currency || 'INR',
-        name: 'DinoSpeak',
-        description: `${orderData.course_name} (${orderData.course_duration})`,
-        order_id: orderData.order_id,
-        prefill: {
-          name: orderData.student_name,
-          email: orderData.student_email,
-          contact: orderData.student_phone,
-        },
-        theme: { color: '#16A34A' },
-        handler: async (resp: Record<string, string>) => {
-          setCheckoutStatusText(t('Verifying payment signature with server...', 'கட்டணம் சரிபார்க்கப்படுகிறது...'));
-          const verRes = await fetch(`${apiUrl}/payments/razorpay/verify`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${sessionToken}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              course_id: courseIdRef,
-              razorpay_order_id: resp.razorpay_order_id,
-              razorpay_payment_id: resp.razorpay_payment_id,
-              razorpay_signature: resp.razorpay_signature,
-            }),
-          });
-          const verBody = await verRes.json().catch(() => null);
-          if (verRes.ok && verBody?.verified) {
-            setCheckoutCourse(null);
-            setBannerMsg(verBody.message || 'Payment verified! Waiting for Batch Allocation.');
-            await loadExplore();
-            await loadMyCourses();
-          } else {
-            setCheckoutStatusText(verBody?.detail || 'Payment signature verification failed.');
-          }
-        },
-        modal: {
-          ondismiss: async () => {
-            await fetch(`${apiUrl}/payments/razorpay/mark-status`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${sessionToken}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                course_id: courseIdRef,
-                razorpay_order_id: orderData.order_id,
-                status: 'cancelled',
-                reason: 'Student closed checkout modal',
-              }),
-            }).catch(() => {});
-            setCheckoutStatusText(t('Checkout cancelled by student.', 'கட்டணம் ரத்து செய்யப்பட்டது.'));
-          },
-        },
-      });
-      rzp.on('payment.failed', async (failEvt: any) => {
-        const desc = failEvt?.error?.description || 'Payment failed';
-        await fetch(`${apiUrl}/payments/razorpay/mark-status`, {
+    // If Admin explicitly set fee_amount === 0 and no active submission, allow direct free registration
+    if (c.fee_amount === 0 && !latestSub && c.registration_status !== 'enrolled' && c.registration_status !== 'waiting_batch') {
+      setJoiningId(c.id);
+      try {
+        const res = await fetch(`${apiUrl}/student/courses/${c.id}/join`, {
           method: 'POST',
-          headers: {
-            Authorization: `Bearer ${sessionToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            course_id: courseIdRef,
-            razorpay_order_id: orderData.order_id,
-            status: 'failed',
-            reason: desc,
-          }),
-        }).catch(() => {});
-        setCheckoutStatusText(`Payment Failed: ${desc}`);
-      });
-      rzp.open();
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        });
+        const body = await res.json().catch(() => null);
+        if (res.ok) {
+          setBannerMsg(body?.message || t('Course registration successful!', 'பாடப்பிரிவில் சேரப்பட்டது!'));
+          await loadExplore();
+          await loadMyCourses();
+          return;
+        }
+      } finally {
+        setJoiningId(null);
+      }
+    }
+
+    if (
+      latestSub &&
+      (latestSub.verification_status === 'pending_verification' ||
+        latestSub.verification_status === 'verified' ||
+        latestSub.verification_status === 'rejected')
+    ) {
+      setActiveFlow({ course: c, initialStep: 'status' });
+      return;
+    }
+
+    setActiveFlow({ course: c, initialStep: 'details' });
+  };
+
+  const handleDownloadReceiptPdf = async (receiptNumber: string) => {
+    if (!sessionToken || !receiptNumber) return;
+    setDownloadingRcpt(receiptNumber);
+    try {
+      await downloadAuthenticatedBinary(
+        apiUrl,
+        `/payments/receipt/${encodeURIComponent(receiptNumber)}/pdf`,
+        sessionToken,
+        `${receiptNumber}.pdf`
+      );
     } finally {
-      setCheckoutBusy(false);
+      setDownloadingRcpt(null);
     }
   };
+
+  if (activeFlow) {
+    return (
+      <StudentCoursePaymentFlow
+        apiUrl={apiUrl}
+        course={activeFlow.course}
+        initialStep={activeFlow.initialStep}
+        onExitToExplore={() => {
+          setActiveFlow(null);
+          void loadExplore();
+          void loadMyCourses();
+        }}
+        onGoToMyCourses={() => {
+          setActiveFlow(null);
+          void loadExplore();
+          void loadMyCourses();
+          onSwitchMode('my_courses');
+        }}
+      />
+    );
+  }
+
+  // Submissions waiting or rejected that are not yet shown inside enrolled My Courses
+  const pendingOrRejectedSubs = submissions.filter(
+    (s) =>
+      (s.verification_status === 'pending_verification' || s.verification_status === 'rejected') &&
+      !myCourses.some((mc) => mc.course_id === s.course_id)
+  );
 
   return (
     <View style={styles.root}>
@@ -473,104 +362,186 @@ export function DinoStudentCoursesModule({
             </Text>
           </View>
         ) : (
-        <View style={[styles.grid, isWide && styles.gridWide]}>
-          {courses.map((c) => {
-            const art = courseIconAndBg(c.illustration_key);
-            const title = isTamil ? c.tamil_name || c.name : c.name;
-            const desc = isTamil ? c.tamil_description || c.description : c.description;
-            const benefits =
-              isTamil && c.tamil_benefits?.length ? c.tamil_benefits : c.benefits || [];
-            const alreadyJoined =
-              c.registration_status === 'waiting_batch' || c.registration_status === 'enrolled';
+          <View style={[styles.grid, isWide && styles.gridWide]}>
+            {courses.map((c) => {
+              const art = courseIconAndBg(c.illustration_key);
+              const title = isTamil ? c.tamil_name || c.name : c.name;
+              const desc = isTamil ? c.tamil_description || c.description : c.description;
+              const benefits =
+                isTamil && c.tamil_benefits?.length ? c.tamil_benefits : c.benefits || [];
+              const sub = latestSubByCourse[c.id];
+              const subStatus = sub?.verification_status;
+              const isEnrolled = c.registration_status === 'enrolled';
+              const isWaiting = c.registration_status === 'waiting_batch';
 
-            return (
-              <View
-                key={c.id}
-                style={[
-                  styles.courseCard,
-                  isWide && styles.courseCardWide,
-                  { backgroundColor: art.bg, borderColor: art.border },
-                ]}
-              >
-                <View style={styles.cardTopRow}>
-                  {c.image_url ? (
-                    <Image source={{ uri: c.image_url }} style={styles.courseCustomImg} resizeMode="cover" />
-                  ) : (
-                    <View style={styles.courseIconCircle}>
-                      <Text style={{ fontSize: 28 }}>{art.icon}</Text>
-                    </View>
-                  )}
-                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                    <Text style={styles.courseName}>{title}</Text>
-                    <View style={styles.metaPillsWrap}>
-                      {c.duration_label ? (
-                        <View style={styles.durationPill}>
-                          <Text style={styles.durationTxt}>⏳ {c.duration_label}</Text>
+              return (
+                <View
+                  key={c.id}
+                  style={[
+                    styles.courseCard,
+                    isWide && styles.courseCardWide,
+                    { backgroundColor: art.bg, borderColor: art.border },
+                  ]}
+                >
+                  <View style={styles.cardTopRow}>
+                    {c.image_url ? (
+                      <Image source={{ uri: c.image_url }} style={styles.courseCustomImg} resizeMode="cover" />
+                    ) : (
+                      <View style={styles.courseIconCircle}>
+                        <Text style={{ fontSize: 28 }}>{art.icon}</Text>
+                      </View>
+                    )}
+                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                      <Text style={styles.courseName}>{title}</Text>
+                      <View style={styles.metaPillsWrap}>
+                        {c.duration_label ? (
+                          <View style={styles.durationPill}>
+                            <Text style={styles.durationTxt}>⏳ {c.duration_label}</Text>
+                          </View>
+                        ) : null}
+                        <View style={styles.feePill}>
+                          <Text style={styles.feePillTxt}>
+                            💳{' '}
+                            {c.fee_amount > 0
+                              ? `${t('Fee', 'கட்டணம்')}: ₹${c.fee_amount.toLocaleString('en-IN')}`
+                              : t('Free / Admin Set', 'இலவசம் / நிர்வாகி அமைப்பு')}
+                          </Text>
                         </View>
-                      ) : null}
-                      <View style={styles.feePill}>
-                        <Text style={styles.feePillTxt}>
-                          💳{' '}
-                          {c.fee_amount > 0
-                            ? `${t('Course Fee', 'கட்டணம்')}: ₹${c.fee_amount.toLocaleString('en-IN')}`
-                            : t('Fee: To Be Configured', 'கட்டணம்: நிர்வாகி அமைப்பார்')}
-                        </Text>
                       </View>
                     </View>
                   </View>
-                </View>
 
-                <Text style={styles.courseDesc}>{desc}</Text>
+                  <Text style={styles.courseDesc}>{desc}</Text>
 
-                {benefits.length > 0 ? (
-                  <View style={styles.benefitsBox}>
-                    <Text style={styles.benefitsHeading}>
-                      ✨ {t('Learning Benefits', 'கற்றல் பயன்கள்')}
-                    </Text>
-                    {benefits.slice(0, 4).map((b, i) => (
-                      <Text key={i} style={styles.benefitLine}>
-                        • {b}
+                  {benefits.length > 0 ? (
+                    <View style={styles.benefitsBox}>
+                      <Text style={styles.benefitsHeading}>
+                        ✨ {t('Learning Benefits', 'கற்றல் பயன்கள்')}
                       </Text>
-                    ))}
-                  </View>
-                ) : null}
+                      {benefits.slice(0, 4).map((b, i) => (
+                        <Text key={i} style={styles.benefitLine}>
+                          • {b}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
 
-                {alreadyJoined ? (
-                  <View style={styles.joinedStateBox}>
-                    <Text style={styles.joinedStateTxt}>
-                      {c.registration_status === 'enrolled'
-                        ? `✅ ${t('Enrolled', 'சேர்க்கப்பட்டது')}: ${c.batch_name || ''}${c.teacher_name ? ` • ${c.teacher_name}` : ''}`
-                        : `⏳ ${t('Registered — Waiting for Batch Allocation', 'பதிவு செய்யப்பட்டது — குழு ஒதுக்கீட்டிற்காகக் காத்திருக்கிறது')}`}
-                    </Text>
+                  {subStatus === 'pending_verification' ? (
+                    <View style={styles.joinedStateBox}>
+                      <Text style={[styles.joinedStateTxt, { color: '#92400E' }]}>
+                        ⏳ {t('Payment Submitted — Pending Admin Verification', 'கட்டணம் சமர்ப்பிக்கப்பட்டது — சரிபார்க்கப்படுகிறது')}
+                      </Text>
+                      <Pressable
+                        onPress={() => setActiveFlow({ course: c, initialStep: 'status' })}
+                        style={[styles.myCoursesMiniBtn, { backgroundColor: '#D97706' }]}
+                      >
+                        <Text style={styles.myCoursesMiniTxt}>{t('Check Status', 'நிலை பார்')}</Text>
+                      </Pressable>
+                    </View>
+                  ) : subStatus === 'rejected' ? (
+                    <View style={[styles.joinedStateBox, { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' }]}>
+                      <Text style={[styles.joinedStateTxt, { color: '#991B1B' }]}>
+                        ❌ {t('Payment Rejected', 'கட்டணம் நிராகரிக்கப்பட்டது')}: {sub.rejection_reason}
+                      </Text>
+                      <Pressable
+                        onPress={() => setActiveFlow({ course: c, initialStep: 'fee_coupon' })}
+                        style={[styles.myCoursesMiniBtn, { backgroundColor: '#DC2626' }]}
+                      >
+                        <Text style={styles.myCoursesMiniTxt}>{t('Resubmit Payment', 'மீண்டும் சமர்ப்பி')}</Text>
+                      </Pressable>
+                    </View>
+                  ) : isEnrolled || isWaiting || subStatus === 'verified' ? (
+                    <View style={styles.joinedStateBox}>
+                      <Text style={styles.joinedStateTxt}>
+                        {isEnrolled
+                          ? `✅ ${t('Enrolled', 'சேர்க்கப்பட்டது')}: ${c.batch_name || ''}${c.teacher_name ? ` • ${c.teacher_name}` : ''}`
+                          : subStatus === 'verified'
+                          ? `✅ ${t('Payment Verified — Waiting for Batch Allocation', 'கட்டணம் சரிபார்க்கப்பட்டது — குழு ஒதுக்கப்படும்')}`
+                          : `ℹ️ ${t('Registered — Waiting for Batch Allocation', 'பதிவு செய்யப்பட்டது — குழு ஒதுக்கப்படும்')}`}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setActiveFlow({ course: c, initialStep: 'status' })}
+                        style={styles.myCoursesMiniBtn}
+                      >
+                        <Text style={styles.myCoursesMiniTxt}>
+                          {subStatus === 'verified' ? t('Receipt & Status', 'ரசீது & நிலை') : t('Status / Details', 'விவரம்')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : (
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => onSwitchMode('my_courses')}
-                      style={styles.myCoursesMiniBtn}
+                      disabled={joiningId === c.id}
+                      onPress={() => void handleOpenCourseAction(c)}
+                      style={[styles.joinBtn, joiningId === c.id && { opacity: 0.6 }]}
                     >
-                      <Text style={styles.myCoursesMiniTxt}>{t('Open My Courses', 'திற')}</Text>
+                      <Text style={styles.joinBtnTxt}>
+                        {joiningId === c.id
+                          ? t('Opening...', 'திறக்கிறது...')
+                          : `🚀 ${t('View Details & Enroll', 'விவரம் பார் & சேரவும்')}`}
+                      </Text>
                     </Pressable>
-                  </View>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={joiningId === c.id}
-                    onPress={() => void handleJoinCourse(c)}
-                    style={[styles.joinBtn, joiningId === c.id && { opacity: 0.6 }]}
-                  >
-                    <Text style={styles.joinBtnTxt}>
-                      {joiningId === c.id
-                        ? t('Registering...', 'பதிவு செய்கிறது...')
-                        : `🚀 ${t('Join Course', 'பாடத்தில் சேர்')}`}
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-            );
-          })}
-        </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
         )
       ) : (
         <View style={{ gap: 10 }}>
+          {/* Pending or Rejected submissions awaiting verification / resubmission */}
+          {pendingOrRejectedSubs.map((s) => {
+            const matchedCourse = courses.find((c) => c.id === s.course_id);
+            const isRej = s.verification_status === 'rejected';
+            return (
+              <View
+                key={`sub_${s.id}`}
+                style={[
+                  styles.myCourseCard,
+                  {
+                    borderColor: isRej ? '#FCA5A5' : '#FCD34D',
+                    backgroundColor: isRej ? '#FEF2F2' : '#FFFBEB',
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <View style={{ flex: 1, minWidth: 180 }}>
+                    <Text style={styles.courseName}>
+                      {isTamil ? s.tamil_course_name || s.course_name : s.course_name}
+                    </Text>
+                    <Text style={styles.metaSub}>
+                      {s.payment_reference} • ₹{s.final_payable_inr} ({s.payment_method})
+                    </Text>
+                    {isRej && s.rejection_reason ? (
+                      <Text style={[styles.metaSub, { color: '#991B1B', marginTop: 2 }]}>
+                        ❌ {t('Rejected Reason', 'நிராகரிப்புக் காரணம்')}: {s.rejection_reason}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {matchedCourse ? (
+                    <Pressable
+                      onPress={() =>
+                        setActiveFlow({
+                          course: matchedCourse,
+                          initialStep: isRej ? 'fee_coupon' : 'status',
+                        })
+                      }
+                      style={[
+                        styles.myCoursesMiniBtn,
+                        { backgroundColor: isRej ? '#DC2626' : '#D97706', paddingVertical: 8, paddingHorizontal: 14 },
+                      ]}
+                    >
+                      <Text style={styles.myCoursesMiniTxt}>
+                        {isRej ? t('Resubmit Payment', 'மீண்டும் சமர்ப்பி') : t('View Status', 'நிலை பார்')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+
           {myCoursesError && !hasLoadedMyCourses ? (
             <View style={styles.errorRetryCard}>
               <Text style={styles.errBannerTxt}>⚠️ {myCoursesError}</Text>
@@ -585,15 +556,15 @@ export function DinoStudentCoursesModule({
                 {t('Loading your registered courses...', 'உங்கள் பாடப்பிரிவுகள் ஏற்றப்படுகிறது...')}
               </Text>
             </View>
-          ) : myCourses.length === 0 ? (
+          ) : myCourses.length === 0 && pendingOrRejectedSubs.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>
                 📚 {t('No Courses Registered Yet', 'இன்னும் எந்தப் பாடத்திலும் சேரவில்லை')}
               </Text>
               <Text style={styles.emptySub}>
                 {t(
-                  'Explore Vedic Maths, Abacus, Phonics & Chess and click Join Course!',
-                  'பாடப்பிரிவுகளைப் பார்த்து "பாடத்தில் சேர்" என்பதை அழுத்தவும்!'
+                  'Explore Vedic Maths, Abacus, Phonics & Chess and complete payment enrollment!',
+                  'பாடப்பிரிவுகளைப் பார்த்து சேர்க்கை மற்றும் கட்டணத்தை நிறைவு செய்யவும்!'
                 )}
               </Text>
               <Pressable
@@ -606,17 +577,17 @@ export function DinoStudentCoursesModule({
             </View>
           ) : (
             <>
-              {myCoursesError ? (
-                <View style={styles.errorRetryCard}>
-                  <Text style={styles.errBannerTxt}>⚠️ {myCoursesError}</Text>
-                  <Pressable accessibilityRole="button" onPress={() => void loadMyCourses()} style={styles.retryActionBtn}>
-                    <Text style={styles.retryActionTxt}>↻ {t('Retry', 'மீண்டும் முயல்க')}</Text>
-                  </Pressable>
-                </View>
-              ) : null}
               {myCourses.map((mc) => {
                 const art = courseIconAndBg(mc.illustration_key);
                 const waiting = mc.registration_status !== 'enrolled';
+                const sub = latestSubByCourse[mc.course_id];
+                const isVerifiedPaid =
+                  sub?.verification_status === 'verified' ||
+                  mc.payment_status === 'paid' ||
+                  mc.payment_status === 'waived';
+                const rcptNo = sub?.receipt_number || '';
+                const matchedCourse = courses.find((c) => c.id === mc.course_id);
+
                 const liveLessons = mc.lessons.filter(
                   (ls) => ls.lesson_bucket === 'live' || (ls.live_started && ls.can_join)
                 );
@@ -650,25 +621,13 @@ export function DinoStudentCoursesModule({
                           ) : st === 'overdue' ? (
                             <View style={[styles.statusMiniPill, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }]}>
                               <Text style={[styles.statusMiniTxt, { color: '#991B1B' }]}>
-                                ⏰ {t('Overdue — Not Started', 'தாமதம் — தொடங்கப்படவில்லை')}
+                                ⏰ {t('Overdue — Not Started', 'தாமதம்')}
                               </Text>
                             </View>
                           ) : st === 'rescheduled' ? (
                             <View style={[styles.statusMiniPill, { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' }]}>
                               <Text style={[styles.statusMiniTxt, { color: '#1E40AF' }]}>
                                 🗓️ {t('Rescheduled', 'மறுதிட்டமிடப்பட்டது')}
-                              </Text>
-                            </View>
-                          ) : st === 'not_started' ? (
-                            <View style={[styles.statusMiniPill, { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' }]}>
-                              <Text style={[styles.statusMiniTxt, { color: '#92400E' }]}>
-                                ⏳ {t('Not Started Yet', 'இன்னும் தொடங்கவில்லை')}
-                              </Text>
-                            </View>
-                          ) : st === 'cancelled' ? (
-                            <View style={[styles.statusMiniPill, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5' }]}>
-                              <Text style={[styles.statusMiniTxt, { color: '#991B1B' }]}>
-                                ✕ {t('Cancelled', 'ரத்து செய்யப்பட்டது')}
                               </Text>
                             </View>
                           ) : st === 'completed' || st === 'ended' ? (
@@ -700,7 +659,7 @@ export function DinoStudentCoursesModule({
                           </Text>
                         ) : null}
 
-                        {(st === 'completed' || st === 'ended') ? (
+                        {st === 'completed' || st === 'ended' ? (
                           <Text style={styles.metaSub}>
                             📋 {t('Attendance', 'வருகை')}: {ls.attendance_percent}% ({ls.attendance_status.toUpperCase()})
                             {typeof ls.quiz_score_percent === 'number' && ls.quiz_score_percent > 0
@@ -727,7 +686,6 @@ export function DinoStudentCoursesModule({
 
                 return (
                   <View key={mc.registration_id} style={[styles.myCourseCard, { borderColor: art.border }]}>
-                    {/* Clean Non-Cramped Top Row: Icon + Full-Width Course Name (Never wraps "Abac us"!) */}
                     <View style={styles.myHeaderRow}>
                       <View style={[styles.courseIconCircle, isCompact && styles.courseIconCircleCompact, { backgroundColor: art.bg }]}>
                         <Text style={{ fontSize: isCompact ? 22 : 26 }}>{art.icon}</Text>
@@ -743,8 +701,7 @@ export function DinoStudentCoursesModule({
                       </View>
                     </View>
 
-                    {/* Compact Status Badge BELOW title on narrow screens (no redundant alert box!) */}
-                    <View style={styles.badgeBelowRow}>
+                    <View style={[styles.badgeBelowRow, { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }]}>
                       <View style={[styles.statusBadge, waiting ? styles.statusWait : styles.statusActive]}>
                         <Text style={[styles.statusBadgeTxt, waiting ? { color: '#92400E' } : { color: '#14532D' }]}>
                           {waiting
@@ -752,10 +709,44 @@ export function DinoStudentCoursesModule({
                             : `✅ ${t('Active Batch', 'செயலில் உள்ள குழு')}`}
                         </Text>
                       </View>
-                      {waiting ? (
-                        <Text style={styles.waitingMicroNote}>
-                          {t('Admin will assign batch, teacher & schedule soon.', 'விரைவில் குழு & ஆசிரியர் ஒதுக்கப்படும்.')}
+
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          isVerifiedPaid
+                            ? { backgroundColor: '#DCFCE7', borderColor: '#22C55E' }
+                            : { backgroundColor: '#EFF6FF', borderColor: '#93C5FD' },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusBadgeTxt,
+                            { color: isVerifiedPaid ? '#14532D' : '#1E40AF' },
+                          ]}
+                        >
+                          {isVerifiedPaid
+                            ? `🧾 ${t('Verified Paid', 'கட்டணம் சரிபார்க்கப்பட்டது')}${rcptNo ? ` • ${rcptNo}` : ''}`
+                            : `ℹ️ ${t('Legacy Unpaid', 'பழைய பதிவு (கட்டணமில்லை)')}`}
                         </Text>
+                      </View>
+
+                      {rcptNo ? (
+                        <Pressable
+                          disabled={downloadingRcpt === rcptNo}
+                          onPress={() => void handleDownloadReceiptPdf(rcptNo)}
+                          style={styles.receiptMiniBtn}
+                        >
+                          <Text style={styles.receiptMiniTxt}>
+                            {downloadingRcpt === rcptNo ? '...' : `⬇️ ${t('Receipt PDF', 'ரசீது PDF')}`}
+                          </Text>
+                        </Pressable>
+                      ) : matchedCourse ? (
+                        <Pressable
+                          onPress={() => setActiveFlow({ course: matchedCourse, initialStep: 'status' })}
+                          style={styles.receiptMiniBtn}
+                        >
+                          <Text style={styles.receiptMiniTxt}>📄 {t('Payment Status', 'கட்டண நிலை')}</Text>
+                        </Pressable>
                       ) : null}
                     </View>
 
@@ -775,10 +766,6 @@ export function DinoStudentCoursesModule({
                           <View style={styles.infoChip}>
                             <Text style={styles.infoChipLbl}>📋 {t('Attendance', 'வருகை')}</Text>
                             <Text style={styles.infoChipVal}>{mc.attendance_percent}%</Text>
-                          </View>
-                          <View style={styles.infoChip}>
-                            <Text style={styles.infoChipLbl}>🏆 {t('Quiz Score', 'வினாடி வினா')}</Text>
-                            <Text style={styles.infoChipVal}>{mc.quiz_performance_percent}%</Text>
                           </View>
                           <View style={styles.infoChip}>
                             <Text style={styles.infoChipLbl}>📈 {t('Progress', 'முன்னேற்றம்')}</Text>
@@ -804,7 +791,6 @@ export function DinoStudentCoursesModule({
                                   {liveLessons.map(renderLessonCard)}
                                 </View>
                               ) : null}
-
                               {upcomingLessons.length > 0 ? (
                                 <View style={{ gap: 6 }}>
                                   <Text style={[styles.lessonsSectionHdr, { color: '#1D4ED8' }]}>
@@ -813,7 +799,6 @@ export function DinoStudentCoursesModule({
                                   {upcomingLessons.map(renderLessonCard)}
                                 </View>
                               ) : null}
-
                               {completedLessons.length > 0 ? (
                                 <View style={{ gap: 6 }}>
                                   <Text style={[styles.lessonsSectionHdr, { color: '#15803D' }]}>
@@ -834,68 +819,6 @@ export function DinoStudentCoursesModule({
           )}
         </View>
       )}
-
-      {/* Prepared Razorpay Checkout Modal (Strictly disabled for direct student bypass unless PAYMENT_ENABLED=true) */}
-      <Modal
-        visible={Boolean(checkoutCourse)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCheckoutCourse(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.checkoutCard}>
-            <Text style={styles.checkoutTitle}>💳 {t('Review Course Fee & Checkout', 'கட்டண விவரம்')}</Text>
-            {checkoutCourse ? (
-              <View style={styles.checkoutTable}>
-                <View style={styles.checkoutRow}>
-                  <Text style={styles.checkoutLbl}>{t('Course Name', 'பாடம்')}</Text>
-                  <Text style={styles.checkoutVal}>{checkoutCourse.name}</Text>
-                </View>
-                <View style={styles.checkoutRow}>
-                  <Text style={styles.checkoutLbl}>{t('Student Name', 'மாணவர்')}</Text>
-                  <Text style={styles.checkoutVal}>{student?.fullName || 'Student'}</Text>
-                </View>
-                <View style={styles.checkoutRow}>
-                  <Text style={styles.checkoutLbl}>{t('Course Duration', 'கால அளவு')}</Text>
-                  <Text style={styles.checkoutVal}>{checkoutCourse.duration_label}</Text>
-                </View>
-                <View style={styles.checkoutRow}>
-                  <Text style={styles.checkoutLbl}>{t('Course Fee', 'பாடக் கட்டணம்')}</Text>
-                  <Text style={styles.checkoutVal}>₹{checkoutCourse.fee_amount.toLocaleString('en-IN')}</Text>
-                </View>
-                <View style={[styles.checkoutRow, styles.checkoutTotalRow]}>
-                  <Text style={styles.checkoutTotalLbl}>{t('Total Payable Amount', 'மொத்தத் தொகை')}</Text>
-                  <Text style={styles.checkoutTotalVal}>₹{checkoutCourse.fee_amount.toLocaleString('en-IN')}</Text>
-                </View>
-                <View style={styles.checkoutRow}>
-                  <Text style={styles.checkoutLbl}>{t('Payment Status', 'நிலை')}</Text>
-                  <Text style={styles.checkoutStatusVal}>{checkoutStatusText}</Text>
-                </View>
-              </View>
-            ) : null}
-
-            <View style={{ flexDirection: 'row', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <Pressable onPress={() => setCheckoutCourse(null)} style={styles.checkoutCloseBtn}>
-                <Text style={styles.checkoutCloseTxt}>{t('Cancel', 'ரத்து')}</Text>
-              </Pressable>
-              <Pressable
-                disabled={!paymentConfig?.payment_enabled || !paymentConfig?.gateway_ready || checkoutBusy}
-                onPress={() => void handleProceedToRazorpay()}
-                style={[
-                  styles.joinBtn,
-                  (!paymentConfig?.payment_enabled || !paymentConfig?.gateway_ready || checkoutBusy) && {
-                    opacity: 0.5,
-                  },
-                ]}
-              >
-                <Text style={styles.joinBtnTxt}>
-                  {checkoutBusy ? t('Processing...', 'செயலாக்குகிறது...') : `💳 ${t('Proceed to Pay', 'கட்டணம் செலுத்து')}`}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 }
@@ -912,11 +835,7 @@ const styles = StyleSheet.create({
     borderColor: '#BBF7D0',
     padding: 14,
   },
-  heroCardCompact: {
-    padding: 10,
-    gap: 10,
-    borderRadius: 18,
-  },
+  heroCardCompact: { padding: 10, gap: 10, borderRadius: 18 },
   heroMascot: { width: 68, height: 68, flexShrink: 0 },
   heroMascotCompact: { width: 52, height: 52 },
   heroTitle: { fontSize: 18.5, fontWeight: '900', color: '#14532D' },
@@ -968,12 +887,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
-  retryActionBtn: {
-    backgroundColor: '#DC2626',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
+  retryActionBtn: { backgroundColor: '#DC2626', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
   retryActionTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
   loadingSkeletonCard: {
     backgroundColor: 'rgba(255,255,255,0.92)',
@@ -988,13 +902,7 @@ const styles = StyleSheet.create({
   loadingTxt: { fontSize: 13.5, fontWeight: '800', color: '#15803D' },
   grid: { width: '100%', gap: 12 },
   gridWide: { flexDirection: 'row', flexWrap: 'wrap' },
-  courseCard: {
-    width: '100%',
-    borderRadius: 20,
-    borderWidth: 2,
-    padding: 14,
-    gap: 10,
-  },
+  courseCard: { width: '100%', borderRadius: 20, borderWidth: 2, padding: 14, gap: 10 },
   courseCardWide: { width: '48.8%' },
   cardTopRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   courseIconCircle: {
@@ -1011,30 +919,13 @@ const styles = StyleSheet.create({
   courseIconCircleCompact: { width: 46, height: 46, borderRadius: 13 },
   courseCustomImg: { width: 54, height: 54, borderRadius: 14 },
   courseName: { fontSize: 17, fontWeight: '900', color: '#0F172A' },
-  durationPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 2,
-  },
+  durationPill: { alignSelf: 'flex-start', backgroundColor: 'rgba(255,255,255,0.85)', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 2 },
   durationTxt: { fontSize: 11.5, fontWeight: '800', color: '#14532D' },
   courseDesc: { fontSize: 13, fontWeight: '700', color: '#334155', lineHeight: 19 },
-  benefitsBox: {
-    backgroundColor: 'rgba(255,255,255,0.8)',
-    borderRadius: 12,
-    padding: 10,
-    gap: 3,
-  },
+  benefitsBox: { backgroundColor: 'rgba(255,255,255,0.8)', borderRadius: 12, padding: 10, gap: 3 },
   benefitsHeading: { fontSize: 12, fontWeight: '900', color: '#14532D', marginBottom: 2 },
   benefitLine: { fontSize: 12.5, fontWeight: '700', color: '#1E293B' },
-  joinBtn: {
-    backgroundColor: '#EA580C',
-    borderRadius: 999,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    alignItems: 'center',
-  },
+  joinBtn: { backgroundColor: '#EA580C', borderRadius: 999, paddingHorizontal: 18, paddingVertical: 11, alignItems: 'center' },
   joinBtnTxt: { fontSize: 14, fontWeight: '900', color: '#FFFFFF' },
   joinedStateBox: {
     flexDirection: 'row',
@@ -1073,12 +964,18 @@ const styles = StyleSheet.create({
   myHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   myTitleCol: { flex: 1, minWidth: 0, gap: 2 },
   badgeBelowRow: { gap: 4, alignItems: 'flex-start' },
-  waitingMicroNote: { fontSize: 12, fontWeight: '700', color: '#78350F', lineHeight: 16 },
   metaSub: { fontSize: 12, fontWeight: '700', color: '#475569' },
   statusBadge: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1 },
   statusWait: { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' },
   statusActive: { backgroundColor: '#DCFCE7', borderColor: '#22C55E' },
   statusBadgeTxt: { fontSize: 11.5, fontWeight: '900' },
+  receiptMiniBtn: {
+    backgroundColor: '#065F46',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  receiptMiniTxt: { fontSize: 11.5, fontWeight: '900', color: '#FFFFFF' },
   infoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   infoChip: {
     backgroundColor: '#F8FAFC',
@@ -1125,44 +1022,4 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   feePillTxt: { fontSize: 11.5, fontWeight: '900', color: '#9A3412' },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.58)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  checkoutCard: {
-    width: '100%',
-    maxWidth: 460,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    borderWidth: 2,
-    borderColor: '#86EFAC',
-    padding: 18,
-    gap: 14,
-  },
-  checkoutTitle: { fontSize: 18, fontWeight: '900', color: '#14532D' },
-  checkoutTable: {
-    backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 12,
-    gap: 8,
-  },
-  checkoutRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  checkoutTotalRow: { borderTopWidth: 1, borderTopColor: '#CBD5E1', paddingTop: 8, marginTop: 2 },
-  checkoutLbl: { fontSize: 12.5, fontWeight: '700', color: '#475569' },
-  checkoutVal: { fontSize: 13, fontWeight: '900', color: '#0F172A', textAlign: 'right' },
-  checkoutTotalLbl: { fontSize: 14, fontWeight: '900', color: '#14532D' },
-  checkoutTotalVal: { fontSize: 16, fontWeight: '900', color: '#EA580C' },
-  checkoutStatusVal: { fontSize: 12, fontWeight: '800', color: '#B45309', textAlign: 'right', flexShrink: 1 },
-  checkoutCloseBtn: {
-    backgroundColor: '#E2E8F0',
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-  },
-  checkoutCloseTxt: { fontSize: 13.5, fontWeight: '800', color: '#1E293B' },
 });

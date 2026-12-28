@@ -28,6 +28,10 @@ import { DinoAdminTeachersPanel } from './DinoAdminTeachersPanel';
 import { DinoAdminFunZonePanel } from './fun_zone/DinoAdminFunZonePanel';
 import { DinoAdminAcademyPanel } from './academy/DinoAdminAcademyPanel';
 import { DinoAdminCoursesPanel } from './courses/DinoAdminCoursesPanel';
+import {
+  AdminPaymentSubPage,
+  DinoAdminPaymentPortal,
+} from './payments/DinoAdminPaymentPortal';
 import { DinoAdminAttendanceReportsPanel } from './academy/DinoAdminStep6Panels';
 import {
   StudentsByClassChartCard,
@@ -165,6 +169,7 @@ export type AdminSection =
   | 'students'
   | 'teachers'
   | 'courses'
+  | 'payments'
   | 'classes'
   | 'materials'
   | 'direct_pdf'
@@ -208,6 +213,8 @@ export function DinoAdminDashboardScreen({
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeSection, setActiveSection] = useState<AdminSection>(initialSection);
+  const [paymentMenuExpanded, setPaymentMenuExpanded] = useState(true);
+  const [paymentSubPage, setPaymentSubPage] = useState<AdminPaymentSubPage>('pay_dashboard');
 
   const [dashboard, setDashboard] = useState<AdminDashboardData | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
@@ -509,20 +516,80 @@ export function DinoAdminDashboardScreen({
                 {navItems.map((item) => {
                   const active = activeSection === item.id;
                   return (
-                    <Pressable
-                      key={item.id}
-                      accessibilityRole="button"
-                      onPress={() => handleSelectNav(item.id)}
-                      style={[styles.navBtn, active && styles.navBtnActive]}
-                    >
-                      <Text style={styles.navIcon}>{item.icon}</Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.navText, active && styles.navTextActive]}
+                    <React.Fragment key={item.id}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => handleSelectNav(item.id)}
+                        style={[styles.navBtn, active && styles.navBtnActive]}
                       >
-                        {item.label}
-                      </Text>
-                    </Pressable>
+                        <Text style={styles.navIcon}>{item.icon}</Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.navText, active && styles.navTextActive]}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+
+                      {item.id === 'courses' ? (
+                        <View style={styles.payGroupWrap}>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => {
+                              setPaymentMenuExpanded((v) => !v);
+                              handleSelectNav('payments');
+                            }}
+                            style={[styles.navBtn, activeSection === 'payments' && styles.navBtnActive]}
+                          >
+                            <Text style={styles.navIcon}>💳</Text>
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.navText, activeSection === 'payments' && styles.navTextActive]}
+                            >
+                              {t('Payment Management', 'கட்டண மேலாண்மை')}
+                            </Text>
+                            <Text style={[styles.navChevron, activeSection === 'payments' && { color: '#065F46' }]}>
+                              {paymentMenuExpanded ? '▾' : '▸'}
+                            </Text>
+                          </Pressable>
+
+                          {paymentMenuExpanded ? (
+                            <View style={styles.paySubList}>
+                              {(
+                                [
+                                  { id: 'pay_dashboard', label: t('Payment Dashboard', 'கட்டண டாஷ்போர்டு') },
+                                  { id: 'pay_verification', label: t('Payment Verification', 'கட்டணச் சரிபார்ப்பு') },
+                                  { id: 'pay_records', label: t('All Payment Records', 'அனைத்து பதிவுகள்') },
+                                  { id: 'pay_coupons', label: t('Discount Coupons', 'தள்ளுபடி கூப்பன்கள்') },
+                                  { id: 'pay_offline_record', label: t('Record Offline Payment', 'நேரடிக் கட்டணப் பதிவு') },
+                                  { id: 'pay_reports', label: t('Reports & Downloads', 'அறிக்கைகள்') },
+                                  { id: 'pay_settings', label: t('Payment Settings', 'கட்டண அமைப்புகள்') },
+                                ] as { id: AdminPaymentSubPage; label: string }[]
+                              ).map((sub) => {
+                                const subActive = activeSection === 'payments' && paymentSubPage === sub.id;
+                                return (
+                                  <Pressable
+                                    key={sub.id}
+                                    onPress={() => {
+                                      setPaymentSubPage(sub.id);
+                                      handleSelectNav('payments');
+                                    }}
+                                    style={[styles.paySubBtn, subActive && styles.paySubBtnActive]}
+                                  >
+                                    <Text
+                                      numberOfLines={1}
+                                      style={[styles.paySubTxt, subActive && styles.paySubTxtActive]}
+                                    >
+                                      • {sub.label}
+                                    </Text>
+                                  </Pressable>
+                                );
+                              })}
+                            </View>
+                          ) : null}
+                        </View>
+                      ) : null}
+                    </React.Fragment>
                   );
                 })}
               </ScrollView>
@@ -567,6 +634,8 @@ export function DinoAdminDashboardScreen({
                 <Text style={styles.headerPortalTitle}>
                   {activeSection === 'dashboard'
                     ? t('Admin Dashboard', 'நிர்வாகி டாஷ்போர்டு')
+                    : activeSection === 'payments'
+                    ? t('Payment Management', 'கட்டண மேலாண்மை')
                     : navItems.find((n) => n.id === activeSection)?.label || 'Admin Dashboard'}
                 </Text>
                 <Text style={styles.headerSub}>
@@ -643,6 +712,39 @@ export function DinoAdminDashboardScreen({
                         ]}
                       >
                         {item.icon} {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {(
+                  [
+                    { id: 'pay_dashboard', label: t('Payment Dashboard', 'கட்டண டாஷ்போர்டு') },
+                    { id: 'pay_verification', label: t('Verify Payments', 'சரிபார்') },
+                    { id: 'pay_records', label: t('Payment Records', 'பதிவுகள்') },
+                    { id: 'pay_coupons', label: t('Coupons', 'கூப்பன்கள்') },
+                    { id: 'pay_offline_record', label: t('Record Offline', 'நேரடிப் பதிவு') },
+                    { id: 'pay_reports', label: t('Payment Reports', 'அறிக்கைகள்') },
+                    { id: 'pay_settings', label: t('Payment Settings', 'அமைப்புகள்') },
+                  ] as { id: AdminPaymentSubPage; label: string }[]
+                ).map((sub) => {
+                  const subAct = activeSection === 'payments' && paymentSubPage === sub.id;
+                  return (
+                    <Pressable
+                      key={sub.id}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setPaymentSubPage(sub.id);
+                        handleSelectNav('payments');
+                      }}
+                      style={[styles.mobileNavChip, subAct && styles.mobileNavChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.mobileNavChipText,
+                          subAct && styles.mobileNavChipTextActive,
+                        ]}
+                      >
+                        💳 {sub.label}
                       </Text>
                     </Pressable>
                   );
@@ -1326,6 +1428,17 @@ export function DinoAdminDashboardScreen({
               />
             ) : null}
 
+            {activeSection === 'payments' ? (
+              <DinoAdminPaymentPortal
+                apiUrl={apiUrl}
+                authToken={authToken}
+                subPage={paymentSubPage}
+                onChangeSubPage={(next) => setPaymentSubPage(next)}
+                onNavigateToBatches={() => handleSelectNav('courses')}
+                onUnauthorized={handleAuthFail}
+              />
+            ) : null}
+
             {/* SECTIONS 4B & 5: DIRECT PDF UPLOAD & MY SMART NOTES */}
             {activeSection === 'materials' || activeSection === 'direct_pdf' || activeSection === 'notes' ? (
               <DinoAdminNotesPanel
@@ -1773,6 +1886,36 @@ const styles = StyleSheet.create({
   },
   navTextActive: {
     color: '#065F46',
+    fontWeight: '900',
+  },
+  navChevron: {
+    fontSize: 12,
+    color: '#A7F3D0',
+    fontWeight: '900',
+  },
+  payGroupWrap: {
+    gap: 3,
+  },
+  paySubList: {
+    paddingLeft: 18,
+    gap: 2,
+    marginBottom: 4,
+  },
+  paySubBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
+  paySubBtnActive: {
+    backgroundColor: 'rgba(220, 252, 231, 0.92)',
+  },
+  paySubTxt: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#A7F3D0',
+  },
+  paySubTxtActive: {
+    color: '#064E3B',
     fontWeight: '900',
   },
   logoutBtn: {

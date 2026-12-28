@@ -184,7 +184,7 @@ export function DinoAdminCoursesPanel({
     setCDesc('');
     setCBenefits('');
     setCDuration('8 Weeks • Interactive Live');
-    setCFee('1499');
+    setCFee('1');
     setCIconKey('vedic_maths');
     setCImageUrl('');
   };
@@ -384,10 +384,10 @@ export function DinoAdminCoursesPanel({
     await loadAll();
   };
 
-  const handleUpdateRefundStatus = async (txId: number, refundStatus: 'initiated' | 'processed') => {
+  const handleUpdateRefundStatus = async (txId: number, refundStatus: 'pending' | 'refunded') => {
     setErrMsg(null);
-    const res = await fetch(`${apiUrl}/admin/payments/transactions/${txId}/refund-status`, {
-      method: 'POST',
+    const res = await fetch(`${apiUrl}/admin/payments/transactions/${txId}/refund`, {
+      method: 'PATCH',
       headers: authHeaders,
       body: JSON.stringify({ refund_status: refundStatus }),
     });
@@ -405,11 +405,11 @@ export function DinoAdminCoursesPanel({
     const res = await fetch(`${apiUrl}/admin/payments/migration-policy`, {
       method: 'POST',
       headers: authHeaders,
-      body: JSON.stringify({ policy: 'keep_manual_unpaid_authorized', registration_ids: [] }),
+      body: JSON.stringify({ action: 'grandfather_legacy_access' }),
     });
     const body = await res.json().catch(() => null);
     if (res.ok) {
-      setStatusMsg(body?.note || 'Existing manual unpaid enrollments preserved without marking Paid.');
+      setStatusMsg(body?.message || 'Existing manual unpaid enrollments preserved without marking Paid.');
       await loadAll();
     }
   };
@@ -467,7 +467,7 @@ export function DinoAdminCoursesPanel({
             { id: 'registrations', lbl: `📝 Registered Students (${registrations.length})` },
             { id: 'batches', lbl: `🧩 Batch Management (${batches.length})` },
             { id: 'scheduling', lbl: `📅 Course Class Scheduling (${schedules.length})` },
-            { id: 'payments', lbl: `💳 Payments & Razorpay (${paymentLedger.length})` },
+            { id: 'payments', lbl: `💳 Payment Status & Ledger (${paymentLedger.length})` },
           ] as const
         ).map((tb) => (
           <Pressable
@@ -1002,43 +1002,38 @@ export function DinoAdminCoursesPanel({
         </View>
       ) : null}
 
-      {/* ── TAB 5: PAYMENT MANAGEMENT & RAZORPAY READINESS ───────────────── */}
+      {/* ── TAB 5: PAYMENT STATUS & HISTORICAL LEDGER ───────────────── */}
       {tab === 'payments' ? (
         <View style={{ gap: 12 }}>
           <View style={styles.formCard}>
-            <Text style={styles.formTitle}>💳 Razorpay Payment Gateway Configuration & Readiness</Text>
+            <Text style={styles.formTitle}>💳 Direct UPI QR, Offline Payment & Legacy Ledger Status</Text>
             <Text style={styles.itemSub}>
-              {payConfig?.status_note ||
-                'Payments are currently disabled (PAYMENT_ENABLED=false). Pre-payment registrations remain marked Manual / Unpaid.'}
+              {payConfig?.status_message ||
+                'Razorpay gateway is disabled. Course payments use Direct UPI QR, Offline entry & Manual Admin Verification (see Payment Management in sidebar).'}
             </Text>
             <View style={styles.formRow}>
-              <View style={[styles.badgePill, payConfig?.payment_enabled ? styles.badgeGreen : styles.badgeAmber]}>
+              <View style={[styles.badgePill, payConfig?.online_upi_ready ? styles.badgeGreen : styles.badgeAmber]}>
                 <Text style={styles.badgeTxt}>
-                  PAYMENT_ENABLED: {payConfig?.payment_enabled ? 'TRUE (LIVE CHECKOUT)' : 'FALSE (MANUAL MODE)'}
+                  ONLINE UPI: {payConfig?.online_upi_ready ? 'READY' : 'UNCONFIGURED'}
                 </Text>
               </View>
-              <View style={[styles.badgePill, payConfig?.key_id_configured ? styles.badgeGreen : styles.badgeAmber]}>
+              <View style={[styles.badgePill, payConfig?.offline_payment_enabled !== false ? styles.badgeGreen : styles.badgeAmber]}>
                 <Text style={styles.badgeTxt}>
-                  KEY_ID: {payConfig?.key_id_configured ? 'Configured' : 'Pending'}
+                  OFFLINE SUBMISSIONS: {payConfig?.offline_payment_enabled !== false ? 'ENABLED' : 'DISABLED'}
                 </Text>
               </View>
-              <View style={[styles.badgePill, payConfig?.key_secret_configured ? styles.badgeGreen : styles.badgeAmber]}>
+              <View style={[styles.badgePill, styles.badgeAmber]}>
                 <Text style={styles.badgeTxt}>
-                  KEY_SECRET: {payConfig?.key_secret_configured ? 'Configured' : 'Pending'}
-                </Text>
-              </View>
-              <View style={[styles.badgePill, payConfig?.webhook_secret_configured ? styles.badgeGreen : styles.badgeAmber]}>
-                <Text style={styles.badgeTxt}>
-                  WEBHOOK_SECRET: {payConfig?.webhook_secret_configured ? 'Configured' : 'Pending'}
+                  RAZORPAY: DISABLED (HISTORICAL PRESERVED)
                 </Text>
               </View>
             </View>
             <Text style={styles.itemSub}>
-              Webhook Endpoint: {payConfig?.webhook_endpoint_path || '/api/v1/payments/razorpay/webhook'} • Manual Unpaid Enrollments: {payConfig?.manual_unpaid_enrollments_count ?? 0} • Verified Paid Enrollments: {payConfig?.paid_verified_enrollments_count ?? 0}
+              Pending Verification: {payConfig?.pending_verification_count ?? 0} • Manual Unpaid Legacy: {payConfig?.manual_unpaid_enrollments_count ?? 0} • Verified Paid Enrollments: {payConfig?.paid_verified_enrollments_count ?? 0}
             </Text>
             <Pressable onPress={() => void handleKeepManualUnpaidPolicy()} style={styles.editBtn}>
               <Text style={styles.editBtnTxt}>
-                🛡️ Apply Safe Migration Policy (Preserve Existing Manual Enrollments as Unpaid/Deferred)
+                🛡️ Preserve Existing Legacy Manual Enrollments Safely
               </Text>
             </Pressable>
           </View>
@@ -1125,7 +1120,7 @@ export function DinoAdminCoursesPanel({
                     </View>
                     {p.transaction_id && p.payment_status === 'captured' ? (
                       <Pressable
-                        onPress={() => void handleUpdateRefundStatus(p.transaction_id, 'processed')}
+                        onPress={() => void handleUpdateRefundStatus(p.transaction_id, 'refunded')}
                         style={styles.removeBtn}
                       >
                         <Text style={styles.removeBtnTxt}>Mark Refunded</Text>

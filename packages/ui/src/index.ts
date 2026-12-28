@@ -74,3 +74,6 @@ export * from './components/teacher/DinoTeacherPortalScreen';
 export * from './components/teacher/DinoTeacherQuizzesPanel';
 export * from './components/teacher/DinoTeacherAttendancePanel';
 export * from './components/teacher/DinoTeacherRecordedPanel';
+export * from './components/courses/DinoStudentCoursesModule';
+export * from './components/courses/StudentCoursePaymentFlow';
+export * from './components/payments/DinoAdminPaymentPortal';
