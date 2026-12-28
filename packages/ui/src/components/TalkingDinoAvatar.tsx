@@ -13,6 +13,10 @@ import {
   getWearableLayerUris,
   resolveAccessoryImageUrl,
 } from '../utils/dinoGarmentArtwork';
+import {
+  getShopThumbSource,
+  getWearableRasterSources,
+} from '../utils/shopAssetManifest';
 
 export type DinoMood =
   | 'idle'
@@ -62,7 +66,7 @@ const SLOT_Z_INDEX: Record<string, number> = {
   hand: 5,
   eyes: 6,
   head_top: 7,
-  ears: 7,
+  ears: 8,
 };
 
 export function DinoAccessoryThumbnail({
@@ -75,10 +79,11 @@ export function DinoAccessoryThumbnail({
   size?: number;
 }) {
   const customUri = resolveAccessoryImageUrl(apiUrl, item.image_url);
-  const srcUri = customUri || getAccessoryThumbnailUri(item);
+  const bundledThumb = !customUri ? getShopThumbSource(item) : null;
+  const fallbackUri = !customUri && !bundledThumb ? getAccessoryThumbnailUri(item) : null;
   return (
     <Image
-      source={{ uri: srcUri }}
+      source={customUri ? { uri: customUri } : bundledThumb ?? { uri: fallbackUri! }}
       style={{ width: size, height: size }}
       resizeMode="contain"
       accessibilityLabel={item.code || item.category}
@@ -209,20 +214,29 @@ export function TalkingDinoAvatar({
       const scale = Math.max(0.5, Math.min(1.6, Number(fit.scale || 1)));
       const rotateDeg = Number(fit.rotateDeg || 0);
       const customUri = resolveAccessoryImageUrl(apiUrl, acc.image_url);
-      const svgPair = customUri
-        ? { backUri: null, frontUri: null }
-        : getWearableLayerUris({
+      const rasterPair = !customUri
+        ? getWearableRasterSources({
             code: acc.code,
             category: acc.category,
             visual_key: acc.visual_key,
-            color_hex: acc.color_hex,
-            fit_config: acc.fit_config,
-          });
-      // Also provide front strap overlay when wearing backpack via built-in artwork
+          })
+        : { backSource: null, frontSource: null };
+      const svgPair =
+        customUri || rasterPair.frontSource || rasterPair.backSource
+          ? { backUri: null, frontUri: null }
+          : getWearableLayerUris({
+              code: acc.code,
+              category: acc.category,
+              visual_key: acc.visual_key,
+              color_hex: acc.color_hex,
+              fit_config: acc.fit_config,
+            });
       return {
         slot,
         acc,
         customUri,
+        backSource: rasterPair.backSource,
+        frontSource: rasterPair.frontSource,
         backUri: svgPair.backUri,
         frontUri: svgPair.frontUri,
         zIndex: SLOT_Z_INDEX[slot] ?? 5,
@@ -257,11 +271,11 @@ export function TalkingDinoAvatar({
       >
         {/* LAYER 0: Back-worn items (Backpack main pack, Superhero Cape behind spine) */}
         {resolvedLayers
-          .filter((l) => l.backUri)
+          .filter((l) => l.backSource || l.backUri)
           .map((l) => (
             <Image
               key={`back-${l.acc.code}`}
-              source={{ uri: l.backUri! }}
+              source={l.backSource ?? { uri: l.backUri! }}
               style={[
                 styles.fullOverlay,
                 { width: avatarW, height: avatarH, zIndex: 0, transform: l.transform },
@@ -323,6 +337,19 @@ export function TalkingDinoAvatar({
                   zIndex: l.zIndex,
                   transform: l.transform,
                 }}
+                resizeMode="contain"
+              />
+            );
+          }
+          if (l.frontSource) {
+            return (
+              <Image
+                key={`raster-${l.acc.code}`}
+                source={l.frontSource}
+                style={[
+                  styles.fullOverlay,
+                  { width: avatarW, height: avatarH, zIndex: l.zIndex, transform: l.transform },
+                ]}
                 resizeMode="contain"
               />
             );

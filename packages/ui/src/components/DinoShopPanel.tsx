@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  ImageBackground,
   Platform,
   Pressable,
   ScrollView,
@@ -12,8 +14,9 @@ import {
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
-import { radii } from '../theme/tokens';
 import { getAccessorySlot } from '../utils/dinoGarmentArtwork';
+import { parkShopBg, wardrobeStudioBg } from '../utils/shopAssetManifest';
+import { svgToDataUri } from './fun_zone/FunZoneShared';
 import { DinoAccessoryThumbnail, TalkingDinoAvatar } from './TalkingDinoAvatar';
 
 export interface ShopAccessoryItem {
@@ -47,6 +50,8 @@ export interface DinoShopPanelProps {
   onEarnCoins?: () => void;
 }
 
+type StudioTab = 'shop' | 'collection' | 'wearing';
+
 const SHOP_CATEGORIES: {
   key: string;
   label: string;
@@ -54,37 +59,58 @@ const SHOP_CATEGORIES: {
   visual_key: string;
   color_hex: string;
 }[] = [
-  { key: 'all', label: 'All', tamil: 'அனைத்தும்', visual_key: 'tshirt_hero', color_hex: '#16A34A' },
-  { key: 'hat', label: 'Hats', tamil: 'தொப்பிகள்', visual_key: 'hat_explorer', color_hex: '#2563EB' },
-  { key: 'crown', label: 'Crowns', tamil: 'கிரீடங்கள்', visual_key: 'crown_royal', color_hex: '#F59E0B' },
-  { key: 'tshirt', label: 'T-Shirts', tamil: 'டி-ஷர்ட்கள்', visual_key: 'tshirt_star', color_hex: '#7C3AED' },
-  { key: 'jacket', label: 'Jackets', tamil: 'ஜாக்கெட்டுகள்', visual_key: 'jacket_campus', color_hex: '#1D4ED8' },
-  { key: 'hoodie', label: 'Hoodies', tamil: 'ஹூடிகள்', visual_key: 'hoodie_dino', color_hex: '#EAB308' },
-  { key: 'glasses', label: 'Glasses', tamil: 'கண்ணாடிகள்', visual_key: 'glasses_cool', color_hex: '#1E293B' },
-  { key: 'scarf', label: 'Scarves', tamil: 'தாவணிகள்', visual_key: 'scarf_warm', color_hex: '#DC2626' },
-  { key: 'bowtie', label: 'Bow Ties', tamil: 'போ டைகள்', visual_key: 'bowtie_coral', color_hex: '#EC4899' },
-  { key: 'headphones', label: 'Audio', tamil: 'ஹெட்போன்கள்', visual_key: 'headphones_studio', color_hex: '#0284C7' },
-  { key: 'backpack', label: 'Backpacks', tamil: 'பைகள்', visual_key: 'backpack_galaxy', color_hex: '#6D28D9' },
-  { key: 'shoes', label: 'Shoes', tamil: 'காலணிகள்', visual_key: 'shoes_sneakers', color_hex: '#16A34A' },
-  { key: 'costume', label: 'Costumes', tamil: 'உடைகள்', visual_key: 'costume_cape', color_hex: '#DC2626' },
+  { key: 'all', label: 'All', tamil: 'எல்லாம்', visual_key: 'tshirt_star', color_hex: '#7C3AED' },
+  { key: 'hat', label: 'Hats', tamil: 'தொப்பி', visual_key: 'hat_explorer', color_hex: '#2563EB' },
+  { key: 'crown', label: 'Crowns', tamil: 'கிரீடம்', visual_key: 'crown_royal', color_hex: '#F59E0B' },
+  { key: 'glasses', label: 'Glasses', tamil: 'கண்ணாடி', visual_key: 'glasses_cool', color_hex: '#1E293B' },
+  { key: 'headphones', label: 'Audio', tamil: 'ஒலி', visual_key: 'headphones_studio', color_hex: '#0284C7' },
+  { key: 'tshirt', label: 'T-Shirts', tamil: 'டி-ஷர்ட்', visual_key: 'tshirt_star', color_hex: '#7C3AED' },
+  { key: 'jacket', label: 'Jackets', tamil: 'ஜாக்கெட்', visual_key: 'jacket_campus', color_hex: '#1D4ED8' },
+  { key: 'hoodie', label: 'Hoodies', tamil: 'ஹூடி', visual_key: 'hoodie_dino', color_hex: '#EAB308' },
+  { key: 'scarf', label: 'Scarves', tamil: 'தாவணி', visual_key: 'scarf_warm', color_hex: '#DC2626' },
+  { key: 'bowtie', label: 'Bow Ties', tamil: 'போ டை', visual_key: 'bowtie_coral', color_hex: '#EC4899' },
+  { key: 'backpack', label: 'Bags', tamil: 'பைகள்', visual_key: 'backpack_galaxy', color_hex: '#6D28D9' },
+  { key: 'shoes', label: 'Shoes', tamil: 'காலணி', visual_key: 'shoes_sneakers', color_hex: '#16A34A' },
+  { key: 'costume', label: 'Capes', tamil: 'உடைகள்', visual_key: 'costume_cape', color_hex: '#DC2626' },
   { key: 'accessory', label: 'Extras', tamil: 'கூடுதல்', visual_key: 'acc_pencil', color_hex: '#CA8A04' },
 ];
 
-const EQUIPPED_DISPLAY_SLOTS = [
-  { slot: 'head_top', label: 'Hat', tamil: 'தொப்பி', placeholderCat: 'hat', placeholderKey: 'hat_explorer' },
-  { slot: 'torso', label: 'Outfit', tamil: 'உடை', placeholderCat: 'tshirt', placeholderKey: 'tshirt_star' },
-  { slot: 'eyes', label: 'Glasses', tamil: 'கண்ணாடி', placeholderCat: 'glasses', placeholderKey: 'glasses_cool' },
-  { slot: 'back', label: 'Backpack', tamil: 'பை', placeholderCat: 'backpack', placeholderKey: 'backpack_galaxy' },
-  { slot: 'feet', label: 'Shoes', tamil: 'காலணி', placeholderCat: 'shoes', placeholderKey: 'shoes_sneakers' },
+const WEARING_SLOTS = [
+  { slot: 'head_top', label: 'Hat / Crown', tamil: 'தொப்பி / கிரீடம்', cat: 'hat', vkey: 'hat_explorer' },
+  { slot: 'ears', label: 'Headphones', tamil: 'ஹெட்போன்', cat: 'headphones', vkey: 'headphones_studio' },
+  { slot: 'eyes', label: 'Glasses', tamil: 'கண்ணாடி', cat: 'glasses', vkey: 'glasses_cool' },
+  { slot: 'neck', label: 'Neckwear', tamil: 'கழுத்து அணி', cat: 'scarf', vkey: 'scarf_warm' },
+  { slot: 'torso', label: 'Top / Outfit', tamil: 'மேல் உடை', cat: 'tshirt', vkey: 'tshirt_star' },
+  { slot: 'back', label: 'Backpack', tamil: 'பள்ளிப் பை', cat: 'backpack', vkey: 'backpack_galaxy' },
+  { slot: 'feet', label: 'Shoes', tamil: 'காலணி', cat: 'shoes', vkey: 'shoes_sneakers' },
+  { slot: 'hand', label: 'Hand Extra', tamil: 'கையில்', cat: 'accessory', vkey: 'acc_pencil' },
 ];
 
-function levelProgressForXp(totalXp: number, currentLevel: number) {
-  // Matches backend progression thresholds cleanly while clamping cleanly
-  const perLevel = Math.max(150, currentLevel * 120);
-  const inLvl = totalXp % perLevel;
-  const pct = Math.max(8, Math.min(100, Math.round((inLvl / perLevel) * 100)));
-  return { inLvl, perLevel, pct };
-}
+const SHOP_STALL_ICON_URI = svgToDataUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
+    <rect x="7" y="18" width="30" height="20" rx="3" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+    <rect x="11" y="23" width="12" height="10" rx="2" fill="#BAE6FD" stroke="#0284C7" stroke-width="1.5"/>
+    <rect x="26" y="23" width="8" height="15" rx="1.5" fill="#F59E0B"/>
+    <path d="M4 16 L8 6 H36 L40 16 Z" fill="#EF4444" stroke="#991B1B" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M12 6 L10 16 H18 L18 6 Z M26 6 L26 16 H34 L32 6 Z" fill="#FFFFFF"/>
+    <path d="M4 16 Q8 21 13 16 Q17 21 22 16 Q26 21 31 16 Q35 21 40 16" fill="#DC2626" stroke="#991B1B" stroke-width="1.2"/>
+  </svg>`
+);
+
+const GOLD_COIN_ICON_URI = svgToDataUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+    <circle cx="18" cy="18" r="16" fill="#FACC15" stroke="#B45309" stroke-width="2.4"/>
+    <circle cx="18" cy="18" r="12" fill="#FDE047" stroke="#EAB308" stroke-width="1.4"/>
+    <polygon points="18,9 20.6,14.5 26.6,15.3 22.2,19.4 23.3,25.4 18,22.4 12.7,25.4 13.8,19.4 9.4,15.3 15.4,14.5" fill="#D97706"/>
+  </svg>`
+);
+
+const SPROUT_LEAF_URI = svgToDataUri(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="24" viewBox="0 0 28 24">
+    <path d="M14 22 C14 14, 7 8, 2 7 C5 14, 9 18, 14 22 Z" fill="#22C55E" stroke="#15803D" stroke-width="1.2"/>
+    <path d="M14 22 C15 12, 22 5, 26 4 C24 12, 19 18, 14 22 Z" fill="#4ADE80" stroke="#15803D" stroke-width="1.2"/>
+  </svg>`
+);
 
 export function DinoShopPanel({
   apiUrl,
@@ -96,21 +122,19 @@ export function DinoShopPanel({
   const { student, sessionToken, refreshProfile, handleUnauthorized } = useStudentAuth();
 
   const isDesktopShop = width >= 980;
-  const isWideDesktopShop = width >= 1180;
-  const shopGridColumns = width >= 1180 ? 4 : width >= 660 ? 3 : width >= 360 ? 2 : 1;
+  const isCompactPhone = width < 440;
+  const shopGridColumns = isDesktopShop ? (width >= 1460 ? 3 : 2) : width >= 680 ? 3 : width >= 340 ? 2 : 1;
 
   const [catalog, setCatalog] = useState<ShopCatalogPayload | null>(null);
+  const [activeTab, setActiveTab] = useState<StudioTab>('shop');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [collectionFilter, setCollectionFilter] = useState<'all' | 'equipped'>('all');
-  const [draftEquippedCodes, setDraftEquippedCodes] = useState<string[]>([]);
   const [previewItem, setPreviewItem] = useState<ShopAccessoryItem | null>(null);
   const [confirmBuyItem, setConfirmBuyItem] = useState<ShopAccessoryItem | null>(null);
   const [celebrateKey, setCelebrateKey] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [busyCode, setBusyCode] = useState<string | null>(null);
-  const [savingLook, setSavingLook] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -128,7 +152,6 @@ export function DinoShopPanel({
       if (!res.ok) return;
       const data = (await res.json()) as ShopCatalogPayload;
       setCatalog(data);
-      setDraftEquippedCodes(data.equipped_codes || []);
     } finally {
       setLoading(false);
     }
@@ -138,18 +161,64 @@ export function DinoShopPanel({
     void loadShop();
   }, [loadShop]);
 
-  function applyDraftItem(item: ShopAccessoryItem, equip: boolean) {
-    const targetSlot = getAccessorySlot(item.category);
-    const itemsByCode = new Map((catalog?.items || []).map((it) => [it.code, it]));
-    setDraftEquippedCodes((prev) => {
-      const filtered = prev.filter((c) => {
-        if (c === item.code) return false;
-        const other = itemsByCode.get(c);
-        return other ? getAccessorySlot(other.category) !== targetSlot : true;
-      });
-      return equip ? [...filtered, item.code] : filtered;
+  const allItems = catalog?.items ?? [];
+  const coins = catalog?.coins_balance ?? student?.coinsBalance ?? 0;
+  const savedEquippedCodes = catalog?.equipped_codes ?? [];
+
+  // Layer student's saved equipped items + any active Try On preview in its compatible slot
+  const activeStageAccessories = useMemo(() => {
+    const byCode = new Map(allItems.map((it) => [it.code, it]));
+    const savedObjs = savedEquippedCodes
+      .map((c) => byCode.get(c))
+      .filter((x): x is ShopAccessoryItem => Boolean(x));
+
+    let combined: ShopAccessoryItem[] = savedObjs;
+    if (previewItem) {
+      const pvSlot = getAccessorySlot(previewItem.category);
+      combined = [
+        ...savedObjs.filter((it) => getAccessorySlot(it.category) !== pvSlot),
+        previewItem,
+      ];
+    }
+
+    return combined.map((it) => ({
+      code: it.code,
+      title: it.title,
+      category: it.category,
+      icon_emoji: it.icon_emoji,
+      visual_key: it.visual_key,
+      color_hex: it.color_hex,
+      image_url: it.image_url,
+      fit_config: it.fit_config,
+    }));
+  }, [allItems, savedEquippedCodes, previewItem]);
+
+  const ownedItems = useMemo(() => allItems.filter((it) => it.owned), [allItems]);
+  const equippedItems = useMemo(
+    () => allItems.filter((it) => savedEquippedCodes.includes(it.code)),
+    [allItems, savedEquippedCodes]
+  );
+
+  const filteredItems = useMemo(() => {
+    const source = activeTab === 'collection' ? ownedItems : allItems;
+    const q = searchQuery.trim().toLowerCase();
+    return source.filter((it) => {
+      if (selectedCategory !== 'all') {
+        const matchCat =
+          selectedCategory === 'tshirt'
+            ? it.category === 'tshirt' || it.category === 'shirt'
+            : selectedCategory === 'accessory'
+              ? it.category === 'accessory' || it.category === 'extra'
+              : it.category === selectedCategory;
+        if (!matchCat) return false;
+      }
+      if (q) {
+        const hay = `${it.title} ${it.category} ${it.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
     });
-  }
+  }, [activeTab, allItems, ownedItems, selectedCategory, searchQuery]);
 
   async function handleConfirmBuy(item: ShopAccessoryItem) {
     if (!sessionToken || busyCode) return;
@@ -167,12 +236,16 @@ export function DinoShopPanel({
         body: JSON.stringify({ item_code: item.code }),
       });
       const body = await res.json().catch(() => null);
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (!res.ok) {
         setErrorMsg(
           body?.error?.message ||
             body?.detail ||
             t(
-              'Not enough Dino Coins! Complete learning activities or games to earn more.',
+              'Not enough Dino Coins! Complete learning lessons or games to earn more.',
               'போதிய டைனோ நாணயங்கள் இல்லை! மேலும் நாணயங்கள் பெற கற்றல் சுற்றுகளை முடியுங்கள்.'
             )
         );
@@ -181,12 +254,13 @@ export function DinoShopPanel({
       setPreviewItem(null);
       setCelebrateKey((k) => k + 1);
       setStatusMsg(
-        body?.message ||
-          t(`Unlocked & equipped ${item.title}!`, `${item.title} திறக்கப்பட்டு அணிவிக்கப்பட்டது!`)
+        t(`Unlocked & equipped ${item.title}!`, `${item.title} திறக்கப்பட்டு அணிவிக்கப்பட்டது!`)
       );
       await loadShop();
       await refreshProfile(apiUrl);
       onBalanceChanged?.();
+    } catch {
+      setErrorMsg(t('Network error while purchasing. Please retry.', 'வாங்கும் போது இணையப் பிழை ஏற்பட்டது.'));
     } finally {
       setBusyCode(null);
     }
@@ -197,18 +271,11 @@ export function DinoShopPanel({
     if (!item.owned) {
       setPreviewItem(item);
       setCelebrateKey((k) => k + 1);
-      setErrorMsg(
-        t(
-          `Buy ${item.title} with ${item.price_coins} Dino Coins to equip it permanently!`,
-          `${item.title} நிரந்தரமாக அணிய ${item.price_coins} நாணயங்கள் கொடுத்து வாங்குங்கள்!`
-        )
-      );
       return;
     }
     setErrorMsg(null);
     setStatusMsg(null);
     setPreviewItem(null);
-    applyDraftItem(item, equip);
     setCelebrateKey((k) => k + 1);
     setBusyCode(item.code);
     try {
@@ -221,8 +288,14 @@ export function DinoShopPanel({
         body: JSON.stringify({ item_code: item.code, equip }),
       });
       const body = await res.json().catch(() => null);
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (!res.ok) {
-        setErrorMsg(body?.error?.message || body?.detail || t('Could not update accessory.', 'மாற்ற முடியவில்லை.'));
+        setErrorMsg(
+          body?.error?.message || body?.detail || t('Could not update outfit.', 'உடையை மாற்ற முடியவில்லை.')
+        );
         await loadShop();
         return;
       }
@@ -237,170 +310,42 @@ export function DinoShopPanel({
             }
           : null
       );
-      setDraftEquippedCodes(body.equipped_codes || []);
       setStatusMsg(
         equip
-          ? t(`Leo is wearing ${item.title}!`, `லியோ ${item.title} அணிந்துள்ளார்!`)
+          ? t(`Leo is wearing ${item.title}! Outfit saved automatically.`, `லியோ ${item.title} அணிந்துள்ளார்!`)
           : t(`Removed ${item.title}.`, `${item.title} அகற்றப்பட்டது.`)
       );
       await refreshProfile(apiUrl);
       onBalanceChanged?.();
+    } catch {
+      setErrorMsg(t('Network error while updating outfit.', 'உடையை மாற்றும் போது பிழை.'));
     } finally {
       setBusyCode(null);
     }
   }
 
-  async function handleSaveLook() {
-    if (!sessionToken || savingLook) return;
-    setSavingLook(true);
+  function handleTryOnToggle(item: ShopAccessoryItem) {
     setErrorMsg(null);
     setStatusMsg(null);
-    try {
-      const res = await fetch(`${apiUrl}/student/games/shop/save-look`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ equipped_codes: draftEquippedCodes }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setErrorMsg(body?.detail || t('Could not save outfit.', 'உடையைச் சேமிக்க முடியவில்லை.'));
-        return;
-      }
-      setCatalog((prev) =>
-        prev
-          ? {
-              ...prev,
-              coins_balance: body.coins_balance,
-              equipped_codes: body.equipped_codes,
-              equipped_accessories: body.equipped_accessories,
-              items: body.items,
-            }
-          : null
-      );
-      setDraftEquippedCodes(body.equipped_codes || []);
-      setPreviewItem(null);
-      setCelebrateKey((k) => k + 1);
-      setStatusMsg(
-        t(
-          'Look saved! Leo will wear this outfit across your Dashboard & modules.',
-          'உங்கள் தோற்றம் சேமிக்கப்பட்டது!'
-        )
-      );
-      await refreshProfile(apiUrl);
-      onBalanceChanged?.();
-    } finally {
-      setSavingLook(false);
-    }
+    setPreviewItem((prev) => (prev?.code === item.code ? null : item));
+    setCelebrateKey((k) => k + 1);
   }
 
-  async function handleResetLook() {
-    if (!sessionToken || savingLook) return;
-    setSavingLook(true);
+  function handleInitiateBuy(item: ShopAccessoryItem) {
     setErrorMsg(null);
     setStatusMsg(null);
-    try {
-      const res = await fetch(`${apiUrl}/student/games/shop/reset-look`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${sessionToken}` },
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        setErrorMsg(body?.detail || t('Could not reset outfit.', 'மீட்டமைக்க முடியவில்லை.'));
-        return;
-      }
-      setCatalog((prev) =>
-        prev
-          ? {
-              ...prev,
-              coins_balance: body.coins_balance,
-              equipped_codes: [],
-              equipped_accessories: [],
-              items: body.items,
-            }
-          : null
-      );
-      setDraftEquippedCodes([]);
-      setPreviewItem(null);
-      setCelebrateKey((k) => k + 1);
-      setStatusMsg(
+    if (coins < item.price_coins) {
+      setPreviewItem(item);
+      setErrorMsg(
         t(
-          'Look reset! All your purchased items stay safely in My Collection.',
-          'தோற்றம் மீட்டமைக்கப்பட்டது! உங்கள் பொருட்கள் சேகரிப்பில் பத்திரமாக உள்ளன.'
+          `You need ${item.price_coins} Dino Coins for ${item.title} (current balance: ${coins}). Earn coins cleanly by completing lessons & games!`,
+          `${item.title} வாங்க ${item.price_coins} நாணயங்கள் தேவை (தற்போதைய இருப்பு: ${coins}).`
         )
       );
-      await refreshProfile(apiUrl);
-      onBalanceChanged?.();
-    } finally {
-      setSavingLook(false);
+      return;
     }
+    setConfirmBuyItem(item);
   }
-
-  const allItems = catalog?.items ?? [];
-  const coins = catalog?.coins_balance ?? student?.coinsBalance ?? 0;
-
-  // Build active outfit layered onto Leo: draft equipped items + any unowned Try On preview in its compatible slot
-  const activeStageAccessories = useMemo(() => {
-    const byCode = new Map(allItems.map((it) => [it.code, it]));
-    const draftObjs = draftEquippedCodes
-      .map((c) => byCode.get(c))
-      .filter((x): x is ShopAccessoryItem => Boolean(x));
-
-    let combined: ShopAccessoryItem[] = draftObjs;
-    if (previewItem) {
-      const pvSlot = getAccessorySlot(previewItem.category);
-      combined = [
-        ...draftObjs.filter((it) => getAccessorySlot(it.category) !== pvSlot),
-        previewItem,
-      ];
-    }
-
-    return combined.map((it) => ({
-      code: it.code,
-      title: it.title,
-      category: it.category,
-      icon_emoji: it.icon_emoji,
-      visual_key: it.visual_key,
-      color_hex: it.color_hex,
-      image_url: it.image_url,
-      fit_config: it.fit_config,
-    }));
-  }, [allItems, draftEquippedCodes, previewItem]);
-
-  const filteredShopItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return allItems.filter((it) => {
-      if (selectedCategory !== 'all') {
-        const matchCat =
-          selectedCategory === 'tshirt'
-            ? it.category === 'tshirt' || it.category === 'shirt'
-            : selectedCategory === 'accessory'
-              ? it.category === 'accessory' || it.category === 'extra'
-              : it.category === selectedCategory;
-        if (!matchCat) return false;
-      }
-      if (q) {
-        const hay = `${it.title} ${it.category} ${it.description}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [allItems, selectedCategory, searchQuery]);
-
-  const ownedItems = useMemo(() => allItems.filter((it) => it.owned), [allItems]);
-  const visibleCollectionItems = useMemo(
-    () =>
-      collectionFilter === 'equipped'
-        ? ownedItems.filter((it) => draftEquippedCodes.includes(it.code))
-        : ownedItems,
-    [ownedItems, collectionFilter, draftEquippedCodes]
-  );
-
-  const lvlInfo = levelProgressForXp(student?.totalXp ?? 0, student?.level ?? 1);
-  const activeCategoryLabel =
-    SHOP_CATEGORIES.find((c) => c.key === selectedCategory) || SHOP_CATEGORIES[0];
 
   if (loading && !catalog) {
     return (
@@ -413,124 +358,351 @@ export function DinoShopPanel({
     );
   }
 
-  return (
-    <View style={styles.shopRoot}>
-      {/* TOP WOODEN TITLE BANNER + MY DINO COINS WALLET PILL */}
-      <View style={[styles.topBannerBar, !isDesktopShop && styles.topBannerBarCol]}>
-        <View style={styles.woodenSignOuter}>
-          <View style={styles.woodenAwningPill}>
-            <Text style={styles.woodenAwningIcon}>🏪</Text>
-          </View>
-          <View>
-            <Text style={styles.woodenTitle}>{t('Dino Shop', 'டைனோ கடை')}</Text>
-            <Text style={styles.woodenSub}>{t('Dress Up Your Dino!', 'உங்கள் டைனோவை அலங்கரிக்கவும்!')}</Text>
-          </View>
-        </View>
+  const useStudioDressingRoom = Boolean(previewItem) || activeTab === 'wearing';
 
-        <View style={styles.walletPill}>
-          <View style={styles.coinGoldCircle}>
-            <Text style={styles.coinStarTxt}>★</Text>
-          </View>
-          <View>
-            <Text style={styles.walletCaption}>{t('My Dino Coins', 'என் நாணயங்கள்')}</Text>
-            <Text style={styles.walletValue}>{coins}</Text>
-          </View>
-          {onEarnCoins ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('Earn more Dino Coins', 'மேலும் நாணயங்கள் பெறுக')}
-              onPress={onEarnCoins}
-              style={({ pressed }) => [styles.plusCoinsBtn, pressed && { opacity: 0.85 }]}
-            >
-              <Text style={styles.plusCoinsTxt}>+</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
+  function renderStudioHeroStage() {
+    if (useStudioDressingRoom) {
+      // REFERENCE IMAGE 2: Warm Wardrobe Dressing Studio (Mirror + Oval Rug + Closet)
+      return (
+        <ImageBackground
+          source={wardrobeStudioBg}
+          style={[styles.studioHeroCard, isDesktopShop && styles.studioHeroDesktop]}
+          imageStyle={styles.heroBgRounded}
+          resizeMode="cover"
+        >
+          <View style={styles.studioTopRow}>
+            <View style={styles.woodSignCompact}>
+              <Image source={{ uri: SPROUT_LEAF_URI }} style={styles.woodSproutTiny} resizeMode="contain" />
+              <Image source={{ uri: SHOP_STALL_ICON_URI }} style={styles.woodStallCompact} resizeMode="contain" />
+              <View style={{ minWidth: 0, flexShrink: 1 }}>
+                <Text style={styles.woodTitleCompact} numberOfLines={1}>
+                  {t('Dino Shop', 'டைனோ கடை')}
+                </Text>
+                <Text style={styles.woodSubCompact} numberOfLines={1}>
+                  {t('Dress Up Your Dino!', 'உங்கள் டைனோவை அலங்கரிக்கவும்!')}
+                </Text>
+              </View>
+            </View>
 
-      {/* FRIENDLY FEEDBACK / PURCHASE CONFIRMATION BARS */}
-      {confirmBuyItem ? (
-        <View style={styles.confirmBanner}>
-          <View style={styles.confirmLeft}>
-            <DinoAccessoryThumbnail item={confirmBuyItem} apiUrl={apiUrl} size={42} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.confirmTitle}>
-                {t(
-                  `Buy "${confirmBuyItem.title}" for ${confirmBuyItem.price_coins} Dino Coins?`,
-                  `"${confirmBuyItem.title}" ${confirmBuyItem.price_coins} நாணயங்களுக்கு வாங்கவா?`
-                )}
-              </Text>
-              <Text style={styles.confirmSub}>
-                {t(
-                  `Balance after purchase: ${coins - confirmBuyItem.price_coins} Dino Coins`,
-                  `வாங்கிய பின் இருப்பு: ${coins - confirmBuyItem.price_coins} நாணயங்கள்`
-                )}
-              </Text>
+            <View style={styles.coinsPillCompact}>
+              <Image source={{ uri: GOLD_COIN_ICON_URI }} style={styles.coinImgSm} resizeMode="contain" />
+              <Text style={styles.coinsValCompact}>{coins.toLocaleString('en-IN')}</Text>
             </View>
           </View>
-          <View style={styles.confirmBtns}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setConfirmBuyItem(null)}
-              style={styles.confirmCancelBtn}
-            >
-              <Text style={styles.confirmCancelTxt}>{t('Cancel', 'ரத்து')}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void handleConfirmBuy(confirmBuyItem)}
-              style={styles.confirmOkBtn}
-            >
-              <Text style={styles.confirmOkTxt}>{t('Confirm Purchase', 'உறுதிசெய்')}</Text>
-            </Pressable>
+
+          <View style={styles.studioDinoCenter}>
+            <TalkingDinoAvatar
+              size={isDesktopShop ? 'xl' : 'lg'}
+              accessories={activeStageAccessories}
+              apiUrl={apiUrl}
+              celebrateKey={celebrateKey}
+              showControls={false}
+              showSpeechBubble={false}
+            />
+          </View>
+
+          {previewItem ? (
+            <View style={styles.previewActionStrip}>
+              <Text style={styles.previewStripLabel} numberOfLines={1}>
+                👁 {t('Trying:', 'முன்னோட்டம்:')} {previewItem.title}
+                {!previewItem.owned ? ` (${t('Not Owned', 'வாங்கவில்லை')})` : ''}
+              </Text>
+              <View style={styles.previewStripBtns}>
+                {!previewItem.owned ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busyCode === previewItem.code}
+                    onPress={() => handleInitiateBuy(previewItem)}
+                    style={({ pressed }) => [styles.previewBuyMini, pressed && { opacity: 0.88 }]}
+                  >
+                    <Text style={styles.previewBuyMiniTxt}>
+                      🛒 {t('Buy', 'வாங்கு')} ({previewItem.price_coins})
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busyCode === previewItem.code}
+                    onPress={() => void handleEquipToggle(previewItem, !savedEquippedCodes.includes(previewItem.code))}
+                    style={({ pressed }) => [styles.previewEquipMini, pressed && { opacity: 0.88 }]}
+                  >
+                    <Text style={styles.previewBuyMiniTxt}>
+                      {savedEquippedCodes.includes(previewItem.code)
+                        ? t('Unequip', 'கழற்று')
+                        : `✓ ${t('Equip', 'அணி')}`}
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setPreviewItem(null)}
+                  style={({ pressed }) => [styles.previewCancelMini, pressed && { opacity: 0.85 }]}
+                >
+                  <Text style={styles.previewCancelMiniTxt}>✕ {t('Cancel', 'ரத்து')}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+        </ImageBackground>
+      );
+    }
+
+    // REFERENCE IMAGE 1: Sunny Jungle Park Hero (3D Leo Left + Wooden Sign & Coins Pill Right)
+    return (
+      <ImageBackground
+        source={parkShopBg}
+        style={[styles.parkHeroCard, isDesktopShop && styles.parkHeroDesktop]}
+        imageStyle={styles.heroBgRounded}
+        resizeMode="cover"
+      >
+        <View style={[styles.parkHeroRow, isDesktopShop && styles.parkHeroRowDesktop]}>
+          <View style={styles.parkMascotLeft}>
+            <TalkingDinoAvatar
+              size={isDesktopShop ? 'xl' : 'lg'}
+              accessories={activeStageAccessories}
+              apiUrl={apiUrl}
+              celebrateKey={celebrateKey}
+              showControls={false}
+              showSpeechBubble={false}
+            />
+          </View>
+
+          <View style={[styles.parkRightCol, isDesktopShop && styles.parkRightColDesktop]}>
+            <View style={styles.woodSignWrap}>
+              <Image source={{ uri: SPROUT_LEAF_URI }} style={styles.woodSproutTop} resizeMode="contain" />
+              <View style={styles.woodSignPlank}>
+                <Image source={{ uri: SHOP_STALL_ICON_URI }} style={styles.woodStallBig} resizeMode="contain" />
+                <View style={{ minWidth: 0, flex: 1 }}>
+                  <Text style={[styles.woodTitleBig, isCompactPhone && { fontSize: 16 }]}>
+                    {t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.coinsWalletCard}>
+              <Image source={{ uri: GOLD_COIN_ICON_URI }} style={styles.coinImgBig} resizeMode="contain" />
+              <View style={{ minWidth: 0 }}>
+                <Text style={styles.coinsCaptionTxt}>{t('My Dino Coins', 'என் நாணயங்கள்')}</Text>
+                <Text style={[styles.coinsBigVal, isCompactPhone && { fontSize: 21 }]}>
+                  {coins.toLocaleString('en-IN')}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
-      ) : null}
+      </ImageBackground>
+    );
+  }
 
-      {errorMsg ? (
-        <View style={styles.alertAmberBanner}>
-          <Text style={styles.alertAmberTxt}>⚠️ {errorMsg}</Text>
-          {onEarnCoins ? (
-            <Pressable accessibilityRole="button" onPress={onEarnCoins} style={styles.earnLinkBtn}>
-              <Text style={styles.earnLinkTxt}>{t('Earn Coins →', 'நாணயங்கள் பெற →')}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-
-      {statusMsg ? (
-        <View style={styles.alertGreenBanner}>
-          <Text style={styles.alertGreenTxt}>🎉 {statusMsg}</Text>
-        </View>
-      ) : null}
-
-      {/* MAIN 2-COLUMN WORKSPACE: STICKY LEFT CHARACTER STAGE + FULL-WIDTH RESPONSIVE RIGHT CATALOG */}
-      <View style={[styles.workspaceRow, !isDesktopShop && styles.workspaceCol]}>
-        {/* LEFT STAGE: CATEGORIES RAIL + STANDING LEO ON PLATFORM + EQUIPPED ITEMS CARD */}
+  return (
+    <View style={styles.shopRoot}>
+      <View style={[styles.mainWorkspaceRow, isDesktopShop && styles.mainWorkspaceDesktop]}>
+        {/* STICKY HERO PREVIEW (Pins to top on mobile during Try On so student never scrolls up repeatedly!) */}
         <View
           style={[
-            styles.leftStageCol,
-            isDesktopShop
-              ? [
-                  styles.leftStageDesktop,
-                  isWideDesktopShop && styles.leftStageWideDesktop,
-                  Platform.OS === 'web'
-                    ? ({ position: 'sticky', top: 14, alignSelf: 'flex-start' } as any)
-                    : null,
-                ]
-              : styles.fullWidth,
+            styles.heroContainerCol,
+            isDesktopShop && styles.heroContainerDesktop,
+            Platform.OS === 'web' && (isDesktopShop || Boolean(previewItem))
+              ? ({ position: 'sticky', top: 4, zIndex: 25, alignSelf: 'flex-start' } as any)
+              : null,
           ]}
         >
-          <View style={[styles.dressingUpperRow, width < 520 && styles.dressingUpperCol]}>
-            {/* Vertical Categories Rail on Desktop/Tablet, Horizontal Scroll Strip on Compact Phone */}
-            <View style={[styles.categoriesRail, width < 520 && styles.categoriesHorizontal]}>
-              <ScrollView
-                horizontal={width < 520}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={[
-                  styles.catScrollInner,
-                  width < 520 && styles.catScrollRow,
+          {renderStudioHeroStage()}
+
+          {confirmBuyItem ? (
+            <View style={styles.confirmBanner}>
+              <View style={styles.confirmLeft}>
+                <DinoAccessoryThumbnail item={confirmBuyItem} apiUrl={apiUrl} size={42} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.confirmTitle}>
+                    {t(
+                      `Buy "${confirmBuyItem.title}" for ${confirmBuyItem.price_coins} Dino Coins?`,
+                      `"${confirmBuyItem.title}" ${confirmBuyItem.price_coins} நாணயங்களுக்கு வாங்கவா?`
+                    )}
+                  </Text>
+                  <Text style={styles.confirmSub}>
+                    {t(
+                      `Balance after purchase: ${coins - confirmBuyItem.price_coins} Dino Coins`,
+                      `வாங்கிய பின் இருப்பு: ${coins - confirmBuyItem.price_coins} நாணயங்கள்`
+                    )}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.confirmBtns}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setConfirmBuyItem(null)}
+                  style={styles.confirmCancelBtn}
+                >
+                  <Text style={styles.confirmCancelTxt}>{t('Cancel', 'ரத்து')}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void handleConfirmBuy(confirmBuyItem)}
+                  style={styles.confirmOkBtn}
+                >
+                  <Text style={styles.confirmOkTxt}>{t('Confirm Buy', 'உறுதிசெய்')}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {errorMsg ? (
+            <View style={styles.alertAmberBanner} accessibilityRole="alert">
+              <Text style={styles.alertAmberTxt}>⚠️ {errorMsg}</Text>
+              {onEarnCoins ? (
+                <Pressable accessibilityRole="button" onPress={onEarnCoins} style={styles.earnLinkBtn}>
+                  <Text style={styles.earnLinkTxt}>{t('Earn Coins →', 'நாணயம் பெற →')}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {statusMsg ? (
+            <View style={styles.alertGreenBanner} accessibilityRole="alert">
+              <Text style={styles.alertGreenTxt}>🎉 {statusMsg}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* CATALOG COLUMN: 3 TABS + SCROLLABLE CATEGORY ICONS + COMPACT PRODUCT GRID */}
+        <View style={[styles.catalogCol, isDesktopShop && styles.catalogColDesktop]}>
+          {/* 3-TAB NAVIGATION BAR matching Reference Images 1 & 2 */}
+          <View style={styles.tabsShell}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setActiveTab('shop')}
+              style={[styles.tabPillBtn, { flex: 0.8 }, activeTab === 'shop' && styles.tabPillBtnActive]}
+            >
+              <Text
+                style={[
+                  styles.tabPillTxt,
+                  isCompactPhone && { fontSize: 11.5 },
+                  activeTab === 'shop' && styles.tabPillTxtActive,
                 ]}
+                numberOfLines={1}
+              >
+                🛒 {t('Shop', 'கடை')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setPreviewItem(null);
+                setActiveTab('collection');
+              }}
+              style={[styles.tabPillBtn, { flex: 1.28 }, activeTab === 'collection' && styles.tabPillBtnActive]}
+            >
+              <Text
+                style={[
+                  styles.tabPillTxt,
+                  isCompactPhone && { fontSize: 11.5 },
+                  activeTab === 'collection' && styles.tabPillTxtActive,
+                ]}
+                numberOfLines={1}
+              >
+                🎁 {t('My Collection', 'என் சேகரிப்பு')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setPreviewItem(null);
+                setActiveTab('wearing');
+              }}
+              style={[styles.tabPillBtn, { flex: 1.05 }, activeTab === 'wearing' && styles.tabPillBtnActive]}
+            >
+              <Text
+                style={[
+                  styles.tabPillTxt,
+                  isCompactPhone && { fontSize: 11.5 },
+                  activeTab === 'wearing' && styles.tabPillTxtActive,
+                ]}
+                numberOfLines={1}
+              >
+                🧥 {t(`Wearing (${equippedItems.length})`, `அணி (${equippedItems.length})`)}
+              </Text>
+            </Pressable>
+          </View>
+
+          {activeTab === 'wearing' ? (
+            /* WEARING TAB: Live Slot Manager with Remove buttons */
+            <View style={styles.wearingPanel}>
+              <Text style={styles.sectionMiniHeading}>
+                🧥 {t('Currently Equipped Outfit Slots', 'தற்போது அணிந்துள்ள உடைகள்')}
+              </Text>
+              <View style={styles.wearingSlotsGrid}>
+                {WEARING_SLOTS.map((slotDef) => {
+                  const wornItem = equippedItems.find(
+                    (it) => getAccessorySlot(it.category) === slotDef.slot
+                  );
+                  return (
+                    <View
+                      key={slotDef.slot}
+                      style={[
+                        styles.wearingSlotCard,
+                        wornItem ? styles.wearingSlotCardFilled : styles.wearingSlotCardEmpty,
+                      ]}
+                    >
+                      <View style={styles.wearingSlotLeft}>
+                        <View style={[styles.wearingThumbBox, !wornItem && { opacity: 0.32 }]}>
+                          <DinoAccessoryThumbnail
+                            item={
+                              wornItem ?? {
+                                category: slotDef.cat,
+                                visual_key: slotDef.vkey,
+                              }
+                            }
+                            apiUrl={apiUrl}
+                            size={44}
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.wearingSlotType}>{t(slotDef.label, slotDef.tamil)}</Text>
+                          <Text style={styles.wearingSlotName} numberOfLines={1}>
+                            {wornItem ? wornItem.title : t('Empty Slot', 'காலியாக உள்ளது')}
+                          </Text>
+                        </View>
+                      </View>
+                      {wornItem ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busyCode === wornItem.code}
+                          onPress={() => void handleEquipToggle(wornItem, false)}
+                          style={({ pressed }) => [styles.removeSlotBtn, pressed && { opacity: 0.85 }]}
+                        >
+                          <Text style={styles.removeSlotBtnTxt}>
+                            {busyCode === wornItem.code ? '...' : t('Remove', 'நீக்கு')}
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setSelectedCategory(slotDef.cat);
+                            setActiveTab('shop');
+                          }}
+                          style={styles.browseSlotBtn}
+                        >
+                          <Text style={styles.browseSlotBtnTxt}>{t('Browse', 'பார்')}</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : (
+            /* SHOP & MY COLLECTION VIEW */
+            <View style={{ gap: 10 }}>
+              {/* Smooth Horizontally Scrollable Category Selector Row */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryScrollRow}
               >
                 {SHOP_CATEGORIES.map((cat) => {
                   const active = selectedCategory === cat.key;
@@ -540,22 +712,33 @@ export function DinoShopPanel({
                       accessibilityRole="button"
                       onPress={() => setSelectedCategory(cat.key)}
                       style={({ pressed }) => [
-                        styles.catPill,
-                        active && styles.catPillActive,
-                        pressed && { opacity: 0.88 },
+                        styles.catIconTile,
+                        active && styles.catIconTileActive,
+                        pressed && { opacity: 0.86 },
                       ]}
                     >
-                      <DinoAccessoryThumbnail
-                        item={{
-                          category: cat.key === 'all' ? 'tshirt' : cat.key,
-                          visual_key: cat.visual_key,
-                          color_hex: cat.color_hex,
-                        }}
-                        size={22}
-                      />
+                      <View style={[styles.catIconInner, active && styles.catIconInnerActive]}>
+                        {cat.key === 'all' ? (
+                          <View style={styles.allSquaresGrid}>
+                            <View style={[styles.allSqDot, { backgroundColor: active ? '#7C3AED' : '#9333EA' }]} />
+                            <View style={[styles.allSqDot, { backgroundColor: active ? '#7C3AED' : '#9333EA' }]} />
+                            <View style={[styles.allSqDot, { backgroundColor: active ? '#7C3AED' : '#9333EA' }]} />
+                            <View style={[styles.allSqDot, { backgroundColor: active ? '#7C3AED' : '#9333EA' }]} />
+                          </View>
+                        ) : (
+                          <DinoAccessoryThumbnail
+                            item={{
+                              category: cat.key,
+                              visual_key: cat.visual_key,
+                              color_hex: cat.color_hex,
+                            }}
+                            size={28}
+                          />
+                        )}
+                      </View>
                       <Text
                         numberOfLines={1}
-                        style={[styles.catPillTxt, active && styles.catPillTxtActive]}
+                        style={[styles.catTileLbl, active && styles.catTileLblActive]}
                       >
                         {t(cat.label, cat.tamil)}
                       </Text>
@@ -563,392 +746,180 @@ export function DinoShopPanel({
                   );
                 })}
               </ScrollView>
-            </View>
 
-            {/* Large Full-Body Standing Original Mascot on Stone Stage Platform */}
-            <View style={styles.mascotPlatformStage}>
-              <TalkingDinoAvatar
-                size={isDesktopShop ? '2xl' : 'xl'}
-                accessories={activeStageAccessories}
-                apiUrl={apiUrl}
-                celebrateKey={celebrateKey}
-                showControls={false}
-                showSpeechBubble={false}
-              />
-              <View style={styles.stonePedestal}>
-                <View style={styles.stonePedestalRim} />
-              </View>
-
-              {previewItem ? (
-                <View style={styles.previewTagRow}>
-                  <Text style={styles.previewTagTxt}>
-                    👁️ {t('Try On:', 'முன்னோட்டம்:')} {previewItem.title}
-                  </Text>
-                  <Pressable accessibilityRole="button" onPress={() => setPreviewItem(null)}>
-                    <Text style={styles.previewClearLink}>{t('Clear', 'நீக்கு')}</Text>
-                  </Pressable>
-                </View>
-              ) : null}
-            </View>
-          </View>
-
-          {/* EQUIPPED ITEMS PANEL + SAVE LOOK / RESET BUTTONS */}
-          <View style={styles.equippedCard}>
-            <Text style={styles.equippedTitle}>
-              ✨ {t('Equipped Items', 'அணிந்த பொருட்கள்')} ✨
-            </Text>
-
-            <View style={styles.equippedSlotsRow}>
-              {EQUIPPED_DISPLAY_SLOTS.map((slotDef) => {
-                const matchAcc = activeStageAccessories.find(
-                  (a) => getAccessorySlot(a.category) === slotDef.slot
-                );
-                const ownedObj = matchAcc
-                  ? allItems.find((it) => it.code === matchAcc.code)
-                  : undefined;
-                return (
-                  <Pressable
-                    key={slotDef.slot}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      if (ownedObj?.owned && draftEquippedCodes.includes(ownedObj.code)) {
-                        void handleEquipToggle(ownedObj, false);
-                      } else if (previewItem && previewItem.code === matchAcc?.code) {
-                        setPreviewItem(null);
-                      } else {
-                        setSelectedCategory(slotDef.placeholderCat);
-                      }
-                    }}
-                    style={[
-                      styles.equippedSlotBox,
-                      matchAcc ? styles.equippedSlotFilled : null,
-                    ]}
-                  >
-                    {matchAcc ? (
-                      <>
-                        <DinoAccessoryThumbnail item={matchAcc} apiUrl={apiUrl} size={36} />
-                        <Text numberOfLines={1} style={styles.equippedSlotLbl}>
-                          {matchAcc.title}
-                        </Text>
-                      </>
-                    ) : (
-                      <>
-                        <View style={{ opacity: 0.25 }}>
-                          <DinoAccessoryThumbnail
-                            item={{
-                              category: slotDef.placeholderCat,
-                              visual_key: slotDef.placeholderKey,
-                              color_hex: '#94A3B8',
-                            }}
-                            size={30}
-                          />
-                        </View>
-                        <Text numberOfLines={1} style={styles.equippedSlotEmptyLbl}>
-                          {t(slotDef.label, slotDef.tamil)}
-                        </Text>
-                      </>
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.lookActionsRow}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={savingLook}
-                onPress={() => void handleSaveLook()}
-                style={({ pressed }) => [
-                  styles.saveLookBtn,
-                  (savingLook || pressed) && { opacity: 0.85 },
-                ]}
-              >
-                <Text style={styles.saveLookTxt}>
-                  {savingLook ? t('Saving...', 'சேமிக்கிறது...') : `✓ ${t('Save Look', 'தோற்றத்தைச் சேமி')}`}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={savingLook}
-                onPress={() => void handleResetLook()}
-                style={({ pressed }) => [
-                  styles.resetLookBtn,
-                  (savingLook || pressed) && { opacity: 0.85 },
-                ]}
-              >
-                <Text style={styles.resetLookTxt}>↻ {t('Reset', 'மீட்டமை')}</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-
-        {/* RIGHT CATALOG + MY COLLECTION + MY LEVEL */}
-        <View style={[styles.rightCatalogCol, !isDesktopShop && styles.fullWidth]}>
-          {/* ALL ITEMS GRID CARD */}
-          <View style={styles.itemsPanelCard}>
-            <View style={styles.itemsHeaderRow}>
-              <Text style={styles.itemsHeading}>
-                {t(activeCategoryLabel.label, activeCategoryLabel.tamil)} {t('Items', 'பொருட்கள்')}
-              </Text>
-              <View style={styles.searchWrap}>
+              {/* Compact Search Bar */}
+              <View style={styles.searchBarShell}>
                 <Text style={styles.searchIcon}>🔍</Text>
                 <TextInput
                   style={styles.searchInput}
                   value={searchQuery}
                   onChangeText={setSearchQuery}
-                  placeholder={t('Search accessories...', 'பொருட்களைத் தேடு...')}
+                  placeholder={t('Search hats, glasses, outfits, shoes...', 'தொப்பி, கண்ணாடி, உடைகளைத் தேடு...')}
                   placeholderTextColor="#64748B"
                 />
+                {searchQuery.trim().length > 0 ? (
+                  <Pressable onPress={() => setSearchQuery('')} style={styles.clearSearchBtn}>
+                    <Text style={styles.clearSearchTxt}>✕</Text>
+                  </Pressable>
+                ) : null}
               </View>
-            </View>
 
-            {filteredShopItems.length === 0 ? (
-              <View style={styles.emptySearchBox}>
-                <Text style={styles.emptySearchTxt}>
-                  {t(
-                    'No accessories matched your search.',
-                    'தேடலுக்குப் பொருந்தும் பொருள் எதுவும் இல்லை.'
-                  )}
-                </Text>
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.cardsGrid,
-                  Platform.OS === 'web'
-                    ? ({
-                        display: 'grid',
-                        gridTemplateColumns: `repeat(${shopGridColumns}, minmax(0, 1fr))`,
-                        gap: 11,
-                        width: '100%',
-                        alignItems: 'stretch',
-                      } as any)
-                    : null,
-                ]}
-              >
-                {filteredShopItems.map((item) => {
-                  const isDraftEquipped = draftEquippedCodes.includes(item.code);
-                  const isPreviewing = previewItem?.code === item.code;
-                  const canAfford = coins >= item.price_coins;
-                  const nativeWidth =
-                    shopGridColumns === 4
-                      ? '23.8%'
-                      : shopGridColumns === 3
-                        ? '31.8%'
+              {/* Product Cards Grid */}
+              {filteredItems.length === 0 ? (
+                <View style={styles.emptyCardBox}>
+                  <Text style={styles.emptyCardTxt}>
+                    {activeTab === 'collection'
+                      ? t(
+                          'No purchased accessories in this category yet. Browse the Shop tab to unlock items with Dino Coins!',
+                          'இந்தப் பிரிவில் வாங்கிய பொருட்கள் இல்லை. கடையிலிருந்து நாணயங்கள் மூலம் வாங்கவும்!'
+                        )
+                      : t('No accessories matched your filter.', 'தேடலுக்குப் பொருந்தும் பொருள் இல்லை.')}
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.cardsGrid,
+                    Platform.OS === 'web'
+                      ? ({
+                          display: 'grid',
+                          gridTemplateColumns: `repeat(${shopGridColumns}, minmax(0, 1fr))`,
+                          gap: 10,
+                          width: '100%',
+                          alignItems: 'stretch',
+                        } as any)
+                      : null,
+                  ]}
+                >
+                  {filteredItems.map((item) => {
+                    const isEquipped = savedEquippedCodes.includes(item.code);
+                    const isPreviewing = previewItem?.code === item.code;
+                    const canAfford = coins >= item.price_coins;
+                    const nativeWidth =
+                      shopGridColumns === 3
+                        ? '31.6%'
                         : shopGridColumns === 2
-                          ? '48.2%'
+                          ? '48.4%'
                           : '100%';
 
-                  return (
-                    <View
-                      key={item.code}
-                      style={[
-                        styles.shopCard,
-                        Platform.OS === 'web' ? styles.shopCardWeb : { width: nativeWidth },
-                        (isDraftEquipped || isPreviewing) && styles.shopCardHighlighted,
-                      ]}
-                    >
-                      <View style={styles.thumbStage}>
-                        <DinoAccessoryThumbnail item={item} apiUrl={apiUrl} size={62} />
-                        {item.owned ? (
-                          <View style={styles.ownedCornerCheck}>
-                            <Text style={styles.ownedCornerTxt}>✓</Text>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      <Text numberOfLines={2} style={styles.cardItemTitle}>
-                        {item.title}
-                      </Text>
-
-                      <View style={styles.cardPriceRow}>
-                        <View style={styles.miniCoinDot}>
-                          <Text style={styles.miniCoinStar}>★</Text>
-                        </View>
-                        <Text style={styles.cardPriceTxt}>{item.price_coins}</Text>
-                      </View>
-
-                      <View style={styles.cardBtnsStack}>
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => {
-                            setPreviewItem(isPreviewing ? null : item);
-                            setCelebrateKey((k) => k + 1);
-                          }}
-                          style={({ pressed }) => [
-                            styles.tryOnBtn,
-                            isPreviewing && styles.tryOnBtnActive,
-                            pressed && { opacity: 0.85 },
-                          ]}
-                        >
-                          <Text style={[styles.tryOnTxt, isPreviewing && styles.tryOnTxtActive]}>
-                            👁️ {isPreviewing ? t('Stop Try', 'நிறுத்து') : t('Try On', 'அணிந்து பார்')}
-                          </Text>
-                        </Pressable>
-
-                        {item.owned ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={busyCode === item.code}
-                            onPress={() => void handleEquipToggle(item, !isDraftEquipped)}
-                            style={({ pressed }) => [
-                              isDraftEquipped ? styles.unequipBtn : styles.equipBtn,
-                              pressed && { opacity: 0.85 },
-                            ]}
-                          >
-                            <Text style={isDraftEquipped ? styles.unequipTxt : styles.equipTxt}>
-                              {busyCode === item.code
-                                ? '...'
-                                : isDraftEquipped
-                                  ? t('Unequip', 'கழற்று')
-                                  : `✓ ${t('Equip', 'அணி')}`}
-                            </Text>
-                          </Pressable>
-                        ) : (
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={busyCode === item.code}
-                            onPress={() => {
-                              setErrorMsg(null);
-                              setStatusMsg(null);
-                              if (!canAfford) {
-                                setPreviewItem(item);
-                                setErrorMsg(
-                                  t(
-                                    `You need ${item.price_coins} Dino Coins for ${item.title} (current balance: ${coins}). Complete lessons, quizzes, or games to earn coins!`,
-                                    `${item.title} வாங்க ${item.price_coins} நாணயங்கள் தேவை (உங்கள் இருப்பு: ${coins}).`
-                                  )
-                                );
-                                return;
-                              }
-                              setConfirmBuyItem(item);
-                            }}
-                            style={({ pressed }) => [
-                              styles.buyBtn,
-                              !canAfford && styles.buyBtnNeedCoins,
-                              pressed && { opacity: 0.88 },
-                            ]}
-                          >
-                            <Text style={styles.buyBtnTxt}>
-                              {busyCode === item.code ? '...' : `🛒 ${t('Buy', 'வாங்கு')}`}
-                            </Text>
-                          </Pressable>
-                        )}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-
-          {/* BOTTOM ROW: MY COLLECTION + MY LEVEL PROGRESS */}
-          <View style={[styles.bottomSplitRow, width < 680 && styles.bottomSplitCol]}>
-            <View style={[styles.collectionCard, width < 680 && styles.fullWidth]}>
-              <View style={styles.collectionHead}>
-                <Text style={styles.collectionTitle}>
-                  🎒 {t('My Collection', 'என் சேகரிப்பு')}{' '}
-                  <Text style={styles.collectionCount}>
-                    ({ownedItems.length} {t('Owned', 'உரிமை')})
-                  </Text>
-                </Text>
-                <View style={styles.colFilterRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setCollectionFilter('all')}
-                    style={[
-                      styles.colFilterBtn,
-                      collectionFilter === 'all' && styles.colFilterBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.colFilterTxt,
-                        collectionFilter === 'all' && styles.colFilterTxtActive,
-                      ]}
-                    >
-                      {t('All', 'அனைத்தும்')}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setCollectionFilter('equipped')}
-                    style={[
-                      styles.colFilterBtn,
-                      collectionFilter === 'equipped' && styles.colFilterBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.colFilterTxt,
-                        collectionFilter === 'equipped' && styles.colFilterTxtActive,
-                      ]}
-                    >
-                      {t('Wearing', 'அணிந்தவை')}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              {visibleCollectionItems.length === 0 ? (
-                <Text style={styles.collectionEmptyTxt}>
-                  {t(
-                    'Buy accessories above with Dino Coins to grow your wardrobe!',
-                    'உங்கள் அலமாரியை நிரப்ப மேலே உள்ள பொருட்களை வாங்குங்கள்!'
-                  )}
-                </Text>
-              ) : (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.collectionThumbsRow}
-                >
-                  {visibleCollectionItems.map((it) => {
-                    const wearing = draftEquippedCodes.includes(it.code);
                     return (
-                      <Pressable
-                        key={it.code}
-                        accessibilityRole="button"
-                        onPress={() => void handleEquipToggle(it, !wearing)}
+                      <View
+                        key={item.code}
                         style={[
-                          styles.collectionThumbBox,
-                          wearing && styles.collectionThumbActive,
+                          styles.productCard,
+                          Platform.OS === 'web' ? styles.productCardWeb : { width: nativeWidth },
+                          isEquipped && styles.productCardEquipped,
+                          isPreviewing && !isEquipped && styles.productCardPreviewing,
                         ]}
                       >
-                        <DinoAccessoryThumbnail item={it} apiUrl={apiUrl} size={40} />
-                        {wearing ? (
-                          <View style={styles.colGreenBadge}>
-                            <Text style={styles.colGreenCheck}>✓</Text>
+                        {isEquipped ? (
+                          <View style={styles.equippedCornerCheck}>
+                            <Text style={styles.equippedCornerTxt}>✓</Text>
                           </View>
                         ) : null}
-                      </Pressable>
+
+                        <View style={styles.productTopRow}>
+                          <View style={[styles.productThumbStage, isCompactPhone && { width: 54, height: 54 }]}>
+                            <DinoAccessoryThumbnail item={item} apiUrl={apiUrl} size={isCompactPhone ? 50 : 60} />
+                          </View>
+                          <View style={styles.productMetaCol}>
+                            <Text numberOfLines={3} style={[styles.productTitle, isCompactPhone && { fontSize: 12, lineHeight: 15.5 }]}>
+                              {item.title}
+                            </Text>
+                            <View style={styles.priceBadgeRow}>
+                              <Image source={{ uri: GOLD_COIN_ICON_URI }} style={styles.coinImgXs} resizeMode="contain" />
+                              <Text style={styles.productPriceTxt}>{item.price_coins}</Text>
+                              {item.owned && !isEquipped ? (
+                                <View style={styles.ownedMiniPill}>
+                                  <Text style={styles.ownedMiniTxt}>{t('Owned', 'உள்ளது')}</Text>
+                                </View>
+                              ) : null}
+                            </View>
+                          </View>
+                        </View>
+
+                        <View style={styles.productActionsRow}>
+                          {item.owned ? (
+                            isEquipped ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                disabled={busyCode === item.code}
+                                onPress={() => void handleEquipToggle(item, false)}
+                                style={({ pressed }) => [styles.equippedSolidBtn, pressed && { opacity: 0.88 }]}
+                              >
+                                <Text style={styles.equippedSolidTxt}>
+                                  {busyCode === item.code ? '...' : `✓ ${t('Equipped', 'அணிந்தது')}`}
+                                </Text>
+                              </Pressable>
+                            ) : (
+                              <>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={() => handleTryOnToggle(item)}
+                                  style={({ pressed }) => [
+                                    styles.tryOnPillBtn,
+                                    isPreviewing && styles.tryOnPillBtnActive,
+                                    pressed && { opacity: 0.85 },
+                                  ]}
+                                >
+                                  <Text numberOfLines={1} style={[styles.tryOnPillTxt, isCompactPhone && { fontSize: 11 }, isPreviewing && styles.tryOnPillTxtActive]}>
+                                    👁 {isPreviewing ? t('Stop', 'நிறுத்து') : t('Try On', 'பார்')}
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  disabled={busyCode === item.code}
+                                  onPress={() => void handleEquipToggle(item, true)}
+                                  style={({ pressed }) => [styles.equipGreenBtn, pressed && { opacity: 0.88 }]}
+                                >
+                                  <Text numberOfLines={1} style={[styles.equipGreenTxt, isCompactPhone && { fontSize: 11 }]}>
+                                    {busyCode === item.code ? '...' : `✓ ${t('Equip', 'அணி')}`}
+                                  </Text>
+                                </Pressable>
+                              </>
+                            )
+                          ) : (
+                            <>
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={() => handleTryOnToggle(item)}
+                                style={({ pressed }) => [
+                                  styles.tryOnPillBtn,
+                                  { flex: 0.92 },
+                                  isPreviewing && styles.tryOnPillBtnActive,
+                                  pressed && { opacity: 0.85 },
+                                ]}
+                              >
+                                <Text numberOfLines={1} style={[styles.tryOnPillTxt, isCompactPhone && { fontSize: 11 }, isPreviewing && styles.tryOnPillTxtActive]}>
+                                  👁 {isPreviewing ? t('Stop', 'நிறுத்து') : t('Try On', 'பார்')}
+                                </Text>
+                              </Pressable>
+
+                              <Pressable
+                                accessibilityRole="button"
+                                disabled={busyCode === item.code}
+                                onPress={() => handleInitiateBuy(item)}
+                                style={({ pressed }) => [
+                                  styles.buyPurpleBtn,
+                                  { flex: 1.08 },
+                                  !canAfford && styles.buyPurpleBtnLocked,
+                                  pressed && { opacity: 0.88 },
+                                ]}
+                              >
+                                <Text numberOfLines={1} style={[styles.buyPurpleTxt, isCompactPhone && { fontSize: 10.8 }]}>
+                                  {busyCode === item.code ? '...' : `🛒 ${t('Buy', 'வாங்கு')}`}
+                                </Text>
+                              </Pressable>
+                            </>
+                          )}
+                        </View>
+                      </View>
                     );
                   })}
-                </ScrollView>
+                </View>
               )}
             </View>
-
-            <View style={[styles.levelCard, width < 680 && styles.fullWidth]}>
-              <View style={styles.levelHeadRow}>
-                <View style={styles.levelStarBadge}>
-                  <Text style={styles.levelStarTxt}>★</Text>
-                </View>
-                <View>
-                  <Text style={styles.levelCap}>{t('My Level', 'என் நிலை')}</Text>
-                  <Text style={styles.levelTitleVal}>
-                    {t(`Level ${student?.level ?? 1}`, `நிலை ${student?.level ?? 1}`)}
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.xpFractionTxt}>
-                XP: {lvlInfo.inLvl} / {lvlInfo.perLevel} ({student?.totalXp ?? 0} {t('total', 'மொத்தம்')})
-              </Text>
-              <View style={styles.xpTrack}>
-                <View style={[styles.xpFill, { width: `${lvlInfo.pct}%` }]} />
-              </View>
-            </View>
-          </View>
+          )}
         </View>
       </View>
     </View>
@@ -957,12 +928,13 @@ export function DinoShopPanel({
 
 const styles = StyleSheet.create({
   shopRoot: {
-    gap: 14,
     width: '100%',
     minWidth: 0,
+    gap: 10,
+    paddingBottom: Platform.OS === 'web' ? ('max(56px, env(safe-area-inset-bottom, 56px))' as any) : 56,
   },
   loadingStage: {
-    paddingVertical: 48,
+    paddingVertical: 56,
     alignItems: 'center',
     gap: 10,
   },
@@ -971,56 +943,112 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#14532D',
   },
-  topBannerBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 12,
+  mainWorkspaceRow: {
+    flexDirection: 'column',
+    gap: 10,
+    width: '100%',
   },
-  topBannerBarCol: {
-    justifyContent: 'center',
-  },
-  woodenSignOuter: {
+  mainWorkspaceDesktop: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#92400E',
-    borderWidth: 3,
-    borderColor: '#451A03',
-    borderRadius: radii.xl,
-    paddingHorizontal: 18,
+    alignItems: 'flex-start',
+    gap: 16,
+  },
+  heroContainerCol: {
+    width: '100%',
+    gap: 8,
+  },
+  heroContainerDesktop: {
+    width: 390,
+    flexShrink: 0,
+  },
+  heroBgRounded: {
+    borderRadius: 20,
+    width: '100%',
+    height: '100%',
+  },
+
+  // Reference Image 1: Sunny Park Shop Hero
+  parkHeroCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 10,
     paddingVertical: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
     shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
-  woodenAwningPill: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: '#FEF3C7',
+  parkHeroDesktop: {
+    paddingVertical: 14,
+  },
+  parkHeroRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#F59E0B',
+    gap: 8,
   },
-  woodenAwningIcon: {
-    fontSize: 22,
+  parkHeroRowDesktop: {
+    flexDirection: 'column',
+    gap: 10,
   },
-  woodenTitle: {
-    fontSize: 22,
+  parkMascotLeft: {
+    flexShrink: 0,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+  },
+  parkRightCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 8,
+    alignItems: 'stretch',
+  },
+  parkRightColDesktop: {
+    width: '100%',
+    flex: 0,
+  },
+  woodSignWrap: {
+    position: 'relative',
+    paddingTop: 8,
+  },
+  woodSproutTop: {
+    position: 'absolute',
+    top: -1,
+    left: 20,
+    width: 24,
+    height: 20,
+    zIndex: 3,
+  },
+  woodSignPlank: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#9A5421',
+    borderWidth: 2.5,
+    borderColor: '#5B2E0D',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 3,
+  },
+  woodStallBig: {
+    width: 34,
+    height: 34,
+    flexShrink: 0,
+  },
+  woodTitleBig: {
+    fontSize: 17.5,
     fontWeight: '900',
-    color: '#FDE047',
-    letterSpacing: 0.3,
+    color: '#FFFBEB',
+    lineHeight: 21,
   },
-  woodenSub: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#FEF3C7',
-  },
-  walletPill: {
+  coinsWalletCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -1028,80 +1056,206 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#FDE047',
     borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  coinGoldCircle: {
+  coinImgBig: {
     width: 34,
     height: 34,
-    borderRadius: 999,
-    backgroundColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#B45309',
+    flexShrink: 0,
   },
-  coinStarTxt: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: '#FEF9C3',
-  },
-  walletCaption: {
+  coinsCaptionTxt: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#854D0E',
+    color: '#713F12',
   },
-  walletValue: {
-    fontSize: 19,
+  coinsBigVal: {
+    fontSize: 22,
     fontWeight: '900',
-    color: '#451A03',
-    lineHeight: 22,
+    color: '#1E293B',
+    lineHeight: 25,
   },
-  plusCoinsBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 999,
-    backgroundColor: '#16A34A',
+
+  // Reference Image 2: Wardrobe Dressing Studio Hero
+  studioHeroCard: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: '#99F6E4',
+    backgroundColor: '#CCFBF1',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 10,
+    gap: 4,
+    minHeight: 236,
+    justifyContent: 'space-between',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  studioHeroDesktop: {
+    padding: 14,
+  },
+  studioTopRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
-  plusCoinsTxt: {
-    fontSize: 18,
+  woodSignCompact: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#9A5421',
+    borderWidth: 2,
+    borderColor: '#5B2E0D',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flex: 1,
+    minWidth: 0,
+  },
+  woodSproutTiny: {
+    position: 'absolute',
+    top: -10,
+    right: 14,
+    width: 20,
+    height: 16,
+  },
+  woodStallCompact: {
+    width: 26,
+    height: 26,
+    flexShrink: 0,
+  },
+  woodTitleCompact: {
+    fontSize: 14.5,
     fontWeight: '900',
     color: '#FFFFFF',
-    lineHeight: 20,
+    lineHeight: 17,
   },
-  confirmBanner: {
-    backgroundColor: '#ECFDF5',
+  woodSubCompact: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#FEF3C7',
+    lineHeight: 13,
+  },
+  coinsPillCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FEFCE8',
     borderWidth: 2,
-    borderColor: '#16A34A',
-    borderRadius: radii.lg,
-    padding: 12,
+    borderColor: '#FDE047',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flexShrink: 0,
+  },
+  coinImgSm: {
+    width: 24,
+    height: 24,
+  },
+  coinsValCompact: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#1E293B',
+  },
+  studioDinoCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 2,
+  },
+  previewActionStrip: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  previewStripLabel: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#14532D',
+    flex: 1,
+    minWidth: 110,
+  },
+  previewStripBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  previewBuyMini: {
+    backgroundColor: '#7C3AED',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  previewEquipMini: {
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  previewBuyMiniTxt: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+  previewCancelMini: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  previewCancelMiniTxt: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#334155',
+  },
+
+  // Alerts / Purchase Confirm
+  confirmBanner: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 2,
+    borderColor: '#16A34A',
+    borderRadius: 16,
+    padding: 10,
+    gap: 8,
   },
   confirmLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    flex: 1,
-    minWidth: 200,
   },
   confirmTitle: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '900',
     color: '#065F46',
   },
   confirmSub: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
     color: '#047857',
   },
   confirmBtns: {
     flexDirection: 'row',
+    justifyContent: 'flex-end',
     gap: 8,
   },
   confirmCancelBtn: {
@@ -1110,627 +1264,466 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: 999,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
-  confirmCancelTxt: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#334155',
-  },
+  confirmCancelTxt: { fontSize: 12.5, fontWeight: '800', color: '#334155' },
   confirmOkBtn: {
     backgroundColor: '#16A34A',
     borderRadius: 999,
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
-  confirmOkTxt: {
-    fontSize: 13,
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
+  confirmOkTxt: { fontSize: 12.5, fontWeight: '900', color: '#FFFFFF' },
   alertAmberBanner: {
     backgroundColor: '#FEF3C7',
     borderWidth: 1.5,
     borderColor: '#F59E0B',
-    borderRadius: radii.md,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  alertAmberTxt: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#92400E',
-    flex: 1,
-  },
+  alertAmberTxt: { fontSize: 12, fontWeight: '800', color: '#78350F', flex: 1 },
   earnLinkBtn: {
     backgroundColor: '#16A34A',
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  earnLinkTxt: {
-    fontSize: 12.5,
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
+  earnLinkTxt: { fontSize: 11.5, fontWeight: '900', color: '#FFFFFF' },
   alertGreenBanner: {
     backgroundColor: '#DCFCE7',
     borderWidth: 1.5,
     borderColor: '#22C55E',
-    borderRadius: radii.md,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
-  alertGreenTxt: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#14532D',
-  },
-  workspaceRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 16,
-    width: '100%',
-  },
-  workspaceCol: {
-    flexDirection: 'column',
-  },
-  fullWidth: {
-    width: '100%',
-  },
-  leftStageCol: {
-    width: '100%',
+  alertGreenTxt: { fontSize: 12.5, fontWeight: '900', color: '#14532D' },
+
+  // Right Catalog Column
+  catalogCol: {
+    flex: 1,
+    minWidth: 0,
     gap: 10,
   },
-  leftStageDesktop: {
-    width: 392,
-    flexShrink: 0,
+  catalogColDesktop: {
+    flex: 1,
   },
-  leftStageWideDesktop: {
-    width: 422,
-  },
-  dressingUpperRow: {
+
+  // 3-Tab Pill Bar matching Reference 1 & 2
+  tabsShell: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.44)',
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.82)',
-    padding: 10,
-  },
-  dressingUpperCol: {
-    flexDirection: 'column-reverse',
-  },
-  categoriesRail: {
-    width: 112,
-    maxHeight: 374,
-  },
-  categoriesHorizontal: {
-    width: '100%',
-    maxHeight: 60,
-  },
-  catScrollInner: {
-    gap: 5,
-    paddingBottom: 2,
-  },
-  catScrollRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  catPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    backgroundColor: '#FEFCE8',
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    paddingHorizontal: 8,
-    paddingVertical: 4.5,
+    borderColor: '#FDE68A',
+    padding: 4,
+    gap: 5,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  catPillActive: {
-    backgroundColor: '#16A34A',
-    borderColor: '#15803D',
-  },
-  catPillTxt: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#14532D',
-    flexShrink: 1,
-  },
-  catPillTxtActive: {
-    color: '#FFFFFF',
-  },
-  mascotPlatformStage: {
+  tabPillBtn: {
     flex: 1,
+    minWidth: 0,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 2,
-    minWidth: 0,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  stonePedestal: {
-    width: 214,
-    height: 22,
-    borderRadius: 999,
-    backgroundColor: '#D6B88D',
-    borderWidth: 2,
-    borderColor: '#926C3B',
-    marginTop: -6,
-    zIndex: 0,
-    justifyContent: 'flex-start',
-    overflow: 'hidden',
+  tabPillBtnActive: {
+    backgroundColor: '#7C3AED',
+    borderColor: '#6D28D9',
   },
-  stonePedestalRim: {
-    width: '100%',
-    height: 8,
-    backgroundColor: '#F3E1C0',
-  },
-  previewTagRow: {
-    marginTop: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1.5,
-    borderColor: '#22C55E',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  previewTagTxt: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    color: '#065F46',
-  },
-  previewClearLink: {
-    fontSize: 11.5,
-    fontWeight: '900',
-    color: '#DC2626',
-  },
-  equippedCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    padding: 12,
-    gap: 10,
-  },
-  equippedTitle: {
-    fontSize: 14,
+  tabPillTxt: {
+    fontSize: 12.5,
     fontWeight: '900',
     color: '#1E293B',
-    textAlign: 'center',
   },
-  equippedSlotsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  equippedSlotBox: {
-    width: '18.5%',
-    minWidth: 52,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderStyle: 'dashed',
-    borderRadius: 12,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    gap: 3,
-  },
-  equippedSlotFilled: {
-    backgroundColor: '#ECFDF5',
-    borderColor: '#22C55E',
-    borderStyle: 'solid',
-  },
-  equippedSlotLbl: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#065F46',
-  },
-  equippedSlotEmptyLbl: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#94A3B8',
-  },
-  lookActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  saveLookBtn: {
-    flex: 1,
-    backgroundColor: '#16A34A',
-    borderRadius: 999,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  saveLookTxt: {
-    fontSize: 14,
-    fontWeight: '900',
+  tabPillTxtActive: {
     color: '#FFFFFF',
   },
-  resetLookBtn: {
-    flex: 1,
-    backgroundColor: '#F1F5F9',
+
+  // Scrollable Category Square Tiles matching Reference 1 & 2
+  categoryScrollRow: {
+    gap: 7,
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+  },
+  catIconTile: {
+    minWidth: 68,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    borderRadius: 999,
-    paddingVertical: 10,
+    borderColor: '#E2E8F0',
+    paddingVertical: 6,
+    paddingHorizontal: 8,
     alignItems: 'center',
+    gap: 3,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1,
   },
-  resetLookTxt: {
-    fontSize: 14,
-    fontWeight: '900',
-    color: '#1E293B',
+  catIconTileActive: {
+    borderColor: '#7C3AED',
+    borderWidth: 2,
+    backgroundColor: '#F5F3FF',
   },
-  rightCatalogCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 12,
+  catIconInner: {
+    width: 34,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  itemsPanelCard: {
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    padding: 14,
-    gap: 12,
+  catIconInnerActive: {
+    backgroundColor: '#EDE9FE',
   },
-  itemsHeaderRow: {
+  allSquaresGrid: {
+    width: 18,
+    height: 18,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 3,
+    alignContent: 'center',
+    justifyContent: 'center',
   },
-  itemsHeading: {
-    fontSize: 17,
+  allSqDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+  },
+  catTileLbl: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#334155',
+    textAlign: 'center',
+  },
+  catTileLblActive: {
+    color: '#5B21B6',
     fontWeight: '900',
-    color: '#0F172A',
   },
-  searchWrap: {
+
+  searchBarShell: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 999,
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    borderRadius: 999,
     paddingHorizontal: 12,
-    minWidth: 140,
-    maxWidth: 260,
-    flexShrink: 1,
-    height: 36,
+    paddingVertical: 6,
+    gap: 6,
   },
-  searchIcon: {
-    fontSize: 13,
-  },
+  searchIcon: { fontSize: 13 },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13,
     fontWeight: '700',
     color: '#0F172A',
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
-  emptySearchBox: {
-    paddingVertical: 28,
-    alignItems: 'center',
+  clearSearchBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
   },
-  emptySearchTxt: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#64748B',
-  },
+  clearSearchTxt: { fontSize: 12, fontWeight: '900', color: '#64748B' },
+
+  // Product Cards Grid matching Reference Images 1 & 2
   cardsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
     width: '100%',
   },
-  shopCard: {
+  productCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: radii.lg,
+    borderRadius: 18,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
     padding: 10,
-    alignItems: 'center',
+    gap: 8,
     justifyContent: 'space-between',
-    gap: 6,
+    position: 'relative',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 5,
+    elevation: 2,
   },
-  shopCardWeb: {
+  productCardWeb: {
     width: '100%',
-    height: '100%',
+    minWidth: 0,
   },
-  shopCardHighlighted: {
+  productCardEquipped: {
     borderColor: '#22C55E',
-    backgroundColor: '#F0FDF4',
+    borderWidth: 2,
+    backgroundColor: '#F7FEF9',
+  },
+  productCardPreviewing: {
+    borderColor: '#7C3AED',
     borderWidth: 2,
   },
-  thumbStage: {
-    width: '100%',
-    height: 70,
-    borderRadius: 12,
+  equippedCornerCheck: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#16A34A',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+  },
+  equippedCornerTxt: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  productTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  productThumbStage: {
+    width: 68,
+    height: 68,
+    borderRadius: 14,
     backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
+    flexShrink: 0,
   },
-  ownedCornerCheck: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 18,
-    height: 18,
-    borderRadius: 999,
-    backgroundColor: '#16A34A',
-    alignItems: 'center',
-    justifyContent: 'center',
+  productMetaCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
   },
-  ownedCornerTxt: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  cardItemTitle: {
-    fontSize: 12.5,
-    lineHeight: 16,
+  productTitle: {
+    fontSize: 13.5,
     fontWeight: '900',
     color: '#0F172A',
-    textAlign: 'center',
-    minHeight: 32,
+    lineHeight: 17,
   },
-  cardPriceRow: {
+  priceBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexWrap: 'wrap',
   },
-  miniCoinDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 999,
-    backgroundColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
+  coinImgXs: {
+    width: 18,
+    height: 18,
   },
-  miniCoinStar: {
-    fontSize: 9.5,
-    fontWeight: '900',
-    color: '#FEF9C3',
-  },
-  cardPriceTxt: {
-    fontSize: 12.5,
+  productPriceTxt: {
+    fontSize: 15,
     fontWeight: '900',
     color: '#B45309',
   },
-  cardBtnsStack: {
-    width: '100%',
-    gap: 4,
-    marginTop: 2,
+  ownedMiniPill: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    marginLeft: 2,
   },
-  tryOnBtn: {
-    width: '100%',
+  ownedMiniTxt: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: '#15803D',
+  },
+  productActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tryOnPillBtn: {
+    flex: 1,
+    minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#86EFAC',
+    borderColor: '#4ADE80',
     borderRadius: 999,
-    paddingVertical: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  tryOnBtnActive: {
+  tryOnPillBtnActive: {
     backgroundColor: '#DCFCE7',
     borderColor: '#16A34A',
   },
-  tryOnTxt: {
-    fontSize: 11,
-    fontWeight: '800',
+  tryOnPillTxt: {
+    fontSize: 11.5,
+    fontWeight: '900',
     color: '#15803D',
   },
-  tryOnTxtActive: {
+  tryOnPillTxtActive: {
     color: '#14532D',
-    fontWeight: '900',
   },
-  buyBtn: {
-    width: '100%',
-    backgroundColor: '#6D28D9',
+  buyPurpleBtn: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: '#7C3AED',
     borderRadius: 999,
-    paddingVertical: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  buyBtnNeedCoins: {
-    backgroundColor: '#64748B',
+  buyPurpleBtnLocked: {
+    backgroundColor: '#7C3AED',
+    opacity: 0.72,
   },
-  buyBtnTxt: {
-    fontSize: 11.5,
+  buyPurpleTxt: {
+    fontSize: 12,
     fontWeight: '900',
     color: '#FFFFFF',
   },
-  equipBtn: {
+  equipGreenBtn: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingVertical: 7,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  equipGreenTxt: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#FFFFFF',
+  },
+  equippedSolidBtn: {
     width: '100%',
     backgroundColor: '#16A34A',
     borderRadius: 999,
-    paddingVertical: 6,
+    paddingVertical: 7,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  equipTxt: {
-    fontSize: 11.5,
+  equippedSolidTxt: {
+    fontSize: 12.5,
     fontWeight: '900',
     color: '#FFFFFF',
   },
-  unequipBtn: {
-    width: '100%',
-    backgroundColor: '#E2E8F0',
-    borderRadius: 999,
-    paddingVertical: 6,
+
+  emptyCardBox: {
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderRadius: 18,
+    padding: 22,
     alignItems: 'center',
   },
-  unequipTxt: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    color: '#1E293B',
+  emptyCardTxt: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#475569',
+    textAlign: 'center',
   },
-  bottomSplitRow: {
-    flexDirection: 'row',
-    gap: 12,
-    alignItems: 'stretch',
-  },
-  bottomSplitCol: {
-    flexDirection: 'column',
-  },
-  collectionCard: {
-    flex: 1.4,
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: radii.xl,
+
+  // Wearing Tab Slots Panel
+  wearingPanel: {
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 20,
     borderWidth: 1.5,
-    borderColor: '#DCFCE7',
+    borderColor: '#BBF7D0',
     padding: 12,
-    gap: 8,
-    minWidth: 0,
+    gap: 10,
   },
-  collectionHead: {
+  sectionMiniHeading: {
+    fontSize: 14.5,
+    fontWeight: '900',
+    color: '#14532D',
+  },
+  wearingSlotsGrid: {
+    gap: 8,
+  },
+  wearingSlotCard: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    padding: 8,
   },
-  collectionTitle: {
+  wearingSlotCardFilled: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#4ADE80',
+  },
+  wearingSlotCardEmpty: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+  },
+  wearingSlotLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  wearingThumbBox: {
+    width: 50,
+    height: 50,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  wearingSlotType: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+  },
+  wearingSlotName: {
     fontSize: 13.5,
     fontWeight: '900',
     color: '#0F172A',
   },
-  collectionCount: {
+  removeSlotBtn: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#EF4444',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  removeSlotBtnTxt: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#64748B',
-  },
-  colFilterRow: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  colFilterBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: '#F1F5F9',
-  },
-  colFilterBtnActive: {
-    backgroundColor: '#16A34A',
-  },
-  colFilterTxt: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#334155',
-  },
-  colFilterTxtActive: {
-    color: '#FFFFFF',
-  },
-  collectionEmptyTxt: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  collectionThumbsRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  collectionThumbBox: {
-    width: 56,
-    height: 56,
-    borderRadius: 14,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  collectionThumbActive: {
-    borderColor: '#16A34A',
-    backgroundColor: '#ECFDF5',
-    borderWidth: 2,
-  },
-  colGreenBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    width: 17,
-    height: 17,
-    borderRadius: 999,
-    backgroundColor: '#16A34A',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-  },
-  colGreenCheck: {
-    fontSize: 10,
     fontWeight: '900',
-    color: '#FFFFFF',
+    color: '#B91C1C',
   },
-  levelCard: {
-    flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: radii.xl,
-    borderWidth: 1.5,
-    borderColor: '#DCFCE7',
-    padding: 12,
-    justifyContent: 'center',
-    gap: 6,
-    minWidth: 185,
-  },
-  levelHeadRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  levelStarBadge: {
-    width: 34,
-    height: 34,
+  browseSlotBtn: {
+    backgroundColor: '#EDE9FE',
     borderRadius: 999,
-    backgroundColor: '#FACC15',
-    borderWidth: 2,
-    borderColor: '#D97706',
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
-  levelStarTxt: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: '#78350F',
-  },
-  levelCap: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#64748B',
-  },
-  levelTitleVal: {
-    fontSize: 15,
-    fontWeight: '900',
-    color: '#0F172A',
-  },
-  xpFractionTxt: {
+  browseSlotBtnTxt: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#334155',
-  },
-  xpTrack: {
-    width: '100%',
-    height: 10,
-    borderRadius: 999,
-    backgroundColor: '#E2E8F0',
-    overflow: 'hidden',
-  },
-  xpFill: {
-    height: '100%',
-    borderRadius: 999,
-    backgroundColor: '#22C55E',
+    color: '#6D28D9',
   },
 });

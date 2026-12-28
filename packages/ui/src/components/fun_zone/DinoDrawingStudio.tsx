@@ -143,7 +143,14 @@ export function DinoDrawingStudio({
   const [artworks, setArtworks] = useState<ArtworkItem[]>(
     () => cachedInit?.artworks ?? [],
   );
-  const [viewMode, setViewMode] = useState<'rounds' | 'activity'>('rounds');
+  const [viewMode, setViewMode] = useState<'rounds' | 'activity' | 'free_draw'>('rounds');
+  const [redrawFresh, setRedrawFresh] = useState(false);
+  const [saveFailedRetry, setSaveFailedRetry] = useState(false);
+  const [freeDrawTitle, setFreeDrawTitle] = useState('My Dino Drawing');
+  const [viewSavedArt, setViewSavedArt] = useState<{
+    template: DrawingTemplateItem;
+    artwork: ArtworkItem;
+  } | null>(null);
   const [activeCode, setActiveCode] = useState<string>(() => {
     const tpls = cachedInit?.templates || [];
     const nextPlay = tpls.find((t) => t.unlocked && !t.completed) || tpls[0];
@@ -151,10 +158,12 @@ export function DinoDrawingStudio({
   });
 
   useRegisterBackStep(
-    viewMode === 'activity',
-    `drawing-activity-${activeCode || 'round'}`,
+    viewMode === 'activity' || viewMode === 'free_draw',
+    `drawing-${viewMode}-${activeCode || 'canvas'}`,
     () => {
       if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+      setSaveFailedRetry(false);
+      setRedrawFresh(false);
       setViewMode('rounds');
     },
   );
@@ -368,13 +377,15 @@ export function DinoDrawingStudio({
     interiorTotalRef.current = interior;
   }, []);
 
-  // Load crisp SVG outline (+ any previously saved student artwork for completed rounds)
+  // Load crisp SVG outline (+ clean blank canvas when Redrawing or in Free Drawing mode)
   useEffect(() => {
-    if (viewMode !== 'activity' || !activeTemplate || Platform.OS !== 'web') return;
+    if ((viewMode !== 'activity' && viewMode !== 'free_draw') || Platform.OS !== 'web') return;
+    if (viewMode === 'activity' && !activeTemplate) return;
     let cancelled = false;
     setCelebration(null);
     setFeedbackBanner(null);
     setConfirmReset(false);
+    setSaveFailedRetry(false);
 
     const pCvs = paintCanvasRef.current;
     if (pCvs) {
@@ -387,28 +398,6 @@ export function DinoDrawingStudio({
         historyIdxRef.current = 0;
         setCanUndo(false);
         setCanRedo(false);
-
-        const savedArt = artworks.find(
-          (a) =>
-            a.template_code === activeTemplate.code &&
-            a.canvas_data &&
-            a.canvas_data.startsWith('data:image'),
-        );
-        if (savedArt && savedArt.canvas_data) {
-          const artImg = new window.Image();
-          artImg.onload = () => {
-            if (cancelled) return;
-            pCtx.fillStyle = '#FFFFFF';
-            pCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-            pCtx.drawImage(artImg, 0, 0, CANVAS_W, CANVAS_H);
-            const loadedSnap = pCtx.getImageData(0, 0, CANVAS_W, CANVAS_H);
-            historyRef.current = [loadedSnap];
-            historyIdxRef.current = 0;
-            setCanUndo(false);
-            setCanRedo(false);
-          };
-          artImg.src = savedArt.canvas_data;
-        }
       }
     }
 
@@ -417,6 +406,15 @@ export function DinoDrawingStudio({
     const tCtx = tCvs.getContext('2d', { willReadFrequently: true });
     if (!tCtx) return;
     tCtx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+    if (viewMode === 'free_draw') {
+      outlineMaskRef.current = null;
+      exteriorMaskRef.current = null;
+      interiorTotalRef.current = CANVAS_W * CANVAS_H;
+      return () => {
+        cancelled = true;
+      };
+    }
 
     const outlineImg = new window.Image();
     outlineImg.crossOrigin = 'anonymous';
@@ -442,9 +440,9 @@ export function DinoDrawingStudio({
     return () => {
       cancelled = true;
     };
-  }, [viewMode, activeTemplate, activeTemplateKey, computeTemplateRegions, artworks]);
+  }, [viewMode, activeTemplate, activeTemplateKey, computeTemplateRegions, redrawFresh]);
 
-  const openRound = (item: DrawingTemplateItem) => {
+  const openRound = (item: DrawingTemplateItem, isRedraw = false) => {
     if (!item.unlocked) {
       setFeedbackBanner({
         kind: 'warn',
@@ -456,8 +454,19 @@ export function DinoDrawingStudio({
     }
     if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
     setFeedbackBanner(null);
+    setSaveFailedRetry(false);
+    setRedrawFresh(isRedraw);
     setActiveCode(item.code);
     setViewMode('activity');
+  };
+
+  const openFreeDrawing = () => {
+    if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+    setFeedbackBanner(null);
+    setSaveFailedRetry(false);
+    setTool('brush');
+    setFreeDrawTitle(isTamil ? 'என் புதிய ஓவியம்' : `Free Drawing ${artworks.length + 1}`);
+    setViewMode('free_draw');
   };
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -646,14 +655,13 @@ export function DinoDrawingStudio({
     setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
   };
 
-  const handleSaveToGallery = async () => {
-    if (!activeTemplate || !sessionToken || savingGallery) return;
+  const handleSaveFreeDrawingToGallery = async () => {
+    if (!sessionToken || savingGallery) return;
     setSavingGallery(true);
     setFeedbackBanner(null);
     try {
       const compositeData = buildCompositeDataUrl();
       if (!compositeData) return;
-      const existingArt = artworks.find((a) => a.template_code === activeTemplate.code);
       const res = await fetch(`${apiUrl}/student/fun-zone/drawing/artworks`, {
         method: 'POST',
         headers: {
@@ -661,10 +669,9 @@ export function DinoDrawingStudio({
           Authorization: `Bearer ${sessionToken}`,
         },
         body: JSON.stringify({
-          artwork_id: existingArt?.id ?? null,
-          title: activeTemplate.title,
-          mode: 'colouring',
-          template_code: activeTemplate.code,
+          title: freeDrawTitle.trim() || 'Free Drawing',
+          mode: 'free_draw',
+          template_code: null,
           canvas_data: compositeData,
           thumbnail_url: compositeData,
         }),
@@ -681,15 +688,20 @@ export function DinoDrawingStudio({
         setFeedbackBanner({
           kind: 'ok',
           text:
-            data.message ||
+            data.reward?.message ||
             (isTamil ? 'உங்கள் ஓவியக் கூடத்தில் சேமிக்கப்பட்டது!' : 'Saved cleanly to My Art Gallery!'),
         });
       } else {
         setFeedbackBanner({
           kind: 'warn',
-          text: data?.detail || (isTamil ? 'சேமிக்க முடியவில்லை.' : 'Could not save artwork right now.'),
+          text: data?.detail || (isTamil ? 'சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.' : 'Could not save artwork right now. Your drawing is preserved.'),
         });
       }
+    } catch {
+      setFeedbackBanner({
+        kind: 'warn',
+        text: isTamil ? 'இணைய பிழை. மீண்டும் முயற்சிக்கவும்.' : 'Network error. Your drawing is safe — tap Retry to save.',
+      });
     } finally {
       setSavingGallery(false);
     }
@@ -814,6 +826,7 @@ export function DinoDrawingStudio({
     }
 
     setSaving(true);
+    setSaveFailedRetry(false);
     setFeedbackBanner(null);
     try {
       const compositeData = buildCompositeDataUrl();
@@ -840,13 +853,16 @@ export function DinoDrawingStudio({
         handleUnauthorized();
         return;
       }
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        setSaveFailedRetry(true);
         setFeedbackBanner({
           kind: 'warn',
           text:
             data?.detail ||
-            (isTamil ? 'சேமிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்.' : 'Could not save right now.'),
+            (isTamil
+              ? 'ஓவியம் சேமிக்க முடியவில்லை. உங்கள் படம் பாதுகாப்பாக உள்ளது — மீண்டும் முயற்சிக்கவும்.'
+              : 'Could not save artwork right now. Your artwork is preserved — tap Retry.'),
         });
         return;
       }
@@ -865,6 +881,7 @@ export function DinoDrawingStudio({
       drawingCatalogCache.delete(cacheKey);
       onCoinsChanged?.();
       await loadCatalog();
+      setRedrawFresh(false);
       setCelebration({
         score: data.score,
         xp: data.reward?.xp_earned || 0,
@@ -876,12 +893,15 @@ export function DinoDrawingStudio({
         autoAdvanceTimerRef.current = setTimeout(() => {
           setCelebration(null);
           setActiveCode(data.next_round_code);
-        }, 1600);
+        }, 1250);
       }
     } catch {
+      setSaveFailedRetry(true);
       setFeedbackBanner({
         kind: 'warn',
-        text: isTamil ? 'இணைய பிழை. மீண்டும் முயற்சிக்கவும்.' : 'Network error. Please retry.',
+        text: isTamil
+          ? 'இணைய பிழை — உங்கள் ஓவியம் பாதுகாக்கப்பட்டுள்ளது. மீண்டும் முயற்சிக்கவும்.'
+          : 'Network error — your artwork is safely preserved. Tap Retry to save and continue.',
       });
     } finally {
       setSaving(false);
@@ -987,13 +1007,28 @@ export function DinoDrawingStudio({
                   (isTamil ? `${titleText} வண்ணம் தீட்டவும்.` : `Draw and colour a cute ${item.title.toLowerCase()}.`);
                 const theme = ROUND_CARD_THEMES[idx % ROUND_CARD_THEMES.length];
                 const tplKey = resolveDrawingTemplateKey(item);
-                const thumbUri = getColouringThumbUri(tplKey);
+                const savedArt = artworks.find(
+                  (a) =>
+                    a.template_code === item.code &&
+                    (a.mode === 'colouring' || !a.mode) &&
+                    Boolean(a.thumbnail_url || a.canvas_data),
+                );
+                const thumbUri =
+                  item.completed && savedArt
+                    ? savedArt.thumbnail_url || savedArt.canvas_data || getColouringThumbUri(tplKey)
+                    : getColouringThumbUri(tplKey);
 
                 return (
                   <Pressable
                     key={item.code}
                     accessibilityRole="button"
-                    onPress={() => openRound(item)}
+                    onPress={() => {
+                      if (item.completed && savedArt) {
+                        setViewSavedArt({ template: item, artwork: savedArt });
+                      } else {
+                        openRound(item, false);
+                      }
+                    }}
                     style={({ pressed }) => [
                       styles.roundCard,
                       { backgroundColor: theme.bg, borderColor: theme.border },
@@ -1001,7 +1036,7 @@ export function DinoDrawingStudio({
                       pressed && styles.cardPressed,
                     ]}
                   >
-                    {/* Matching Coloured Cartoon Thumbnail on Left */}
+                    {/* Saved artwork thumbnail when completed, otherwise template thumbnail */}
                     <View
                       style={[
                         styles.roundThumbBox,
@@ -1036,7 +1071,7 @@ export function DinoDrawingStudio({
                       </View>
                     </View>
 
-                    {/* Right Action Column: Completed+Redraw OR Orange Start OR Locked */}
+                    {/* Right Action Column: Completed + View + Redraw OR Orange Start OR Locked */}
                     <View style={styles.roundRightAction}>
                       {!item.unlocked ? (
                         <View style={styles.lockedActionPill}>
@@ -1049,10 +1084,35 @@ export function DinoDrawingStudio({
                           <View style={styles.completedGreenBadge}>
                             <Text style={styles.completedGreenTxt}>✓ {isTamil ? 'முடிந்தது' : 'Completed'}</Text>
                           </View>
-                          <View style={[styles.redrawPurpleBtn, isTightPhone && { minWidth: 74, paddingHorizontal: 9 }]}>
-                            <Text style={styles.redrawPurpleTxt}>
-                              ▶ {isTamil ? 'மீண்டும் வரை' : 'Redraw'}
-                            </Text>
+                          <View style={styles.completedBtnsRow}>
+                            {savedArt ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={isTamil ? 'படம் பார்' : 'View saved artwork'}
+                                onPress={(e) => {
+                                  e.stopPropagation?.();
+                                  setViewSavedArt({ template: item, artwork: savedArt });
+                                }}
+                                style={[styles.viewSavedBtn, isTightPhone && { paddingHorizontal: 8 }]}
+                              >
+                                <Text style={styles.viewSavedTxt}>
+                                  👁 {isTamil ? 'பார்' : 'View'}
+                                </Text>
+                              </Pressable>
+                            ) : null}
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={isTamil ? 'மீண்டும் வரை' : 'Redraw template'}
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                openRound(item, true);
+                              }}
+                              style={[styles.redrawPurpleBtn, isTightPhone && { minWidth: 64, paddingHorizontal: 9 }]}
+                            >
+                              <Text style={styles.redrawPurpleTxt}>
+                                ↻ {isTamil ? 'மீண்டும்' : 'Redraw'}
+                              </Text>
+                            </Pressable>
                           </View>
                         </View>
                       ) : (
@@ -1068,8 +1128,17 @@ export function DinoDrawingStudio({
               })}
             </View>
 
-            {/* Compact Gallery & Back Footer Links */}
+            {/* Compact Gallery, Free Drawing & Back Footer Links */}
             <View style={styles.footerQuickRow}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={openFreeDrawing}
+                style={styles.freeDrawOpenBtn}
+              >
+                <Text style={styles.freeDrawOpenTxt}>
+                  🎨 {isTamil ? 'சுதந்திர ஓவியம்' : 'Free Drawing'}
+                </Text>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setGalleryOpen(true)}
@@ -1093,6 +1162,52 @@ export function DinoDrawingStudio({
             </View>
           </View>
         )}
+
+        {/* Saved Artwork Viewer Modal (for View button on completed rounds) */}
+        <Modal
+          visible={Boolean(viewSavedArt)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setViewSavedArt(null)}
+        >
+          <View style={styles.galleryBackdrop}>
+            <View style={styles.galleryCard}>
+              <View style={styles.galleryHdrRow}>
+                <Text style={styles.galleryTitle}>
+                  🖼️ {viewSavedArt ? (isTamil && viewSavedArt.template.title_ta ? viewSavedArt.template.title_ta : viewSavedArt.template.title) : ''}
+                </Text>
+                <Pressable onPress={() => setViewSavedArt(null)} style={styles.galleryClosePill}>
+                  <Text style={styles.galleryCloseTxt}>✕</Text>
+                </Pressable>
+              </View>
+              {viewSavedArt ? (
+                <View style={{ gap: 10, alignItems: 'center' }}>
+                  <Image
+                    source={{ uri: viewSavedArt.artwork.canvas_data || viewSavedArt.artwork.thumbnail_url || '' }}
+                    style={{ width: '100%', height: 260, backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1.5, borderColor: '#E2E8F0' }}
+                    resizeMode="contain"
+                  />
+                  <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <View style={styles.scoreGoldPill}>
+                      <Text style={styles.scoreGoldTxt}>⭐ {viewSavedArt.template.best_score || 0} / 100</Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        const tpl = viewSavedArt.template;
+                        setViewSavedArt(null);
+                        openRound(tpl, true);
+                      }}
+                      style={styles.redrawPurpleBtn}
+                    >
+                      <Text style={styles.redrawPurpleTxt}>↻ {isTamil ? 'மீண்டும் வரை' : 'Redraw'}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </Modal>
 
         {/* My Art Gallery Modal */}
         <Modal
@@ -1142,13 +1257,16 @@ export function DinoDrawingStudio({
     );
   }
 
-  // ── REFERENCE IMAGE 2: ACTUAL INTERACTIVE DRAWING ACTIVITY PAGE ────────────
+  // ── REFERENCE IMAGE 2: INTERACTIVE DRAWING ACTIVITY & FREE DRAW PAGE ───────
+  const isFreeDraw = viewMode === 'free_draw';
   const roundIdx = activeTemplate?.round_number || 1;
-  const roundTitle = activeTemplate
-    ? isTamil && activeTemplate.title_ta
-      ? activeTemplate.title_ta
-      : activeTemplate.title
-    : 'Happy Baby Dino';
+  const roundTitle = isFreeDraw
+    ? isTamil ? 'சுதந்திர ஓவியம்' : 'Free Drawing Studio'
+    : activeTemplate
+      ? isTamil && activeTemplate.title_ta
+        ? activeTemplate.title_ta
+        : activeTemplate.title
+      : 'Happy Baby Dino';
 
   return (
     <View style={styles.activityRoot}>
@@ -1159,6 +1277,8 @@ export function DinoDrawingStudio({
           accessibilityLabel={isTamil ? 'சுற்றுகளுக்குத் திரும்பு' : 'Back to Rounds'}
           onPress={() => {
             if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+            setSaveFailedRetry(false);
+            setRedrawFresh(false);
             setViewMode('rounds');
           }}
           style={styles.activityMascotBtn}
@@ -1168,16 +1288,20 @@ export function DinoDrawingStudio({
 
         <View style={styles.activityWoodCol}>
           <WoodenTitleBoard
-            topBadge={isTamil ? `சுற்று ${roundIdx}` : `Round ${roundIdx}`}
+            topBadge={isFreeDraw ? (isTamil ? 'சுதந்திரம்' : 'Free Canvas') : (isTamil ? `சுற்று ${roundIdx}` : `Round ${roundIdx}`)}
             title={roundTitle}
             compact={isCompact}
           />
           <View style={styles.lookInstructionPill}>
             <Text style={styles.lookInstructionTxt}>
               🖌️{' '}
-              {isTamil
-                ? 'படத்தைப் பார்த்து அதேபோல் வண்ணம் தீட்டுங்கள்!'
-                : 'Look at the picture and colour the same!'}
+              {isFreeDraw
+                ? isTamil
+                  ? 'உங்கள் கற்பனைக்கேற்ப அழகாக வரையுங்கள்!'
+                  : 'Draw anything you imagine on your canvas!'
+                : isTamil
+                  ? 'படத்தைப் பார்த்து அதேபோல் வண்ணம் தீட்டுங்கள்!'
+                  : 'Look at the picture and colour the same!'}
             </Text>
           </View>
         </View>
@@ -1194,21 +1318,23 @@ export function DinoDrawingStudio({
         </View>
       ) : null}
 
-      {/* Coloured Reference Picture Card at the Top */}
-      <View style={styles.referenceFrameCard}>
-        <View style={styles.refTabBadge}>
-          <Text style={styles.refTabBadgeTxt} numberOfLines={1}>
-            {isTamil ? 'மாதிரி படம்' : 'Reference Picture'}
-          </Text>
+      {/* Coloured Reference Picture Card at the Top (guided colouring rounds only) */}
+      {!isFreeDraw ? (
+        <View style={styles.referenceFrameCard}>
+          <View style={styles.refTabBadge}>
+            <Text style={styles.refTabBadgeTxt} numberOfLines={1}>
+              {isTamil ? 'மாதிரி படம்' : 'Reference Picture'}
+            </Text>
+          </View>
+          {activeTemplate ? (
+            <Image
+              source={{ uri: getColouringReferenceUri(activeTemplateKey) }}
+              style={[styles.referenceBigImg, !isCompact && styles.referenceBigImgWide]}
+              resizeMode="contain"
+            />
+          ) : null}
         </View>
-        {activeTemplate ? (
-          <Image
-            source={{ uri: getColouringReferenceUri(activeTemplateKey) }}
-            style={[styles.referenceBigImg, !isCompact && styles.referenceBigImgWide]}
-            resizeMode="contain"
-          />
-        ) : null}
-      </View>
+      ) : null}
 
       {/* Binder Clips + Large Interactive B&W Colouring Canvas Directly Below */}
       <View style={styles.canvasOuterWrap}>
@@ -1275,10 +1401,14 @@ export function DinoDrawingStudio({
             </Text>
           )}
 
-          {/* Celebration Overlay after Done & Next passes validation */}
+          {/* Celebration Overlay after Next passes validation & auto-saves (handles Final Round cleanly) */}
           {celebration ? (
             <View style={styles.celebrationOverlay}>
-              <Text style={styles.celebTitle}>🎉 {isTamil ? 'அருமை!' : 'Awesome Job!'}</Text>
+              <Text style={styles.celebTitle}>
+                {celebration.nextCode
+                  ? `🎉 ${isTamil ? 'அருமை! சேமிக்கப்பட்டது!' : 'Awesome Job & Saved!'}`
+                  : `🏆 ${isTamil ? 'அனைத்து சுற்றுகளும் முடிந்தன!' : 'All Drawing Rounds Completed!'}`}
+              </Text>
               <Text style={styles.celebScore}>
                 ⭐ {isTamil ? 'மதிப்பெண்' : 'Score'}: {celebration.score}/100
               </Text>
@@ -1290,10 +1420,10 @@ export function DinoDrawingStudio({
                 <Text style={styles.celebRepeatNote}>
                   {isTamil
                     ? 'ஓவியம் சேமிக்கப்பட்டது! (முதல் முறை மட்டுமே நாணயம்)'
-                    : 'Artwork updated! Rewards are awarded once per round.'}
+                    : 'Artwork updated in My Art Gallery! Rewards are awarded once per round.'}
                 </Text>
               )}
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {celebration.nextCode ? (
                   <Pressable
                     accessibilityRole="button"
@@ -1309,18 +1439,33 @@ export function DinoDrawingStudio({
                     </Text>
                   </Pressable>
                 ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setCelebration(null);
-                      setViewMode('rounds');
-                    }}
-                    style={styles.celebNextBtn}
-                  >
-                    <Text style={styles.celebNextTxt}>
-                      {isTamil ? 'அனைத்து சுற்றுகள்' : 'All Rounds'}
-                    </Text>
-                  </Pressable>
+                  <>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setCelebration(null);
+                        setViewMode('rounds');
+                        setGalleryOpen(true);
+                      }}
+                      style={styles.celebNextBtn}
+                    >
+                      <Text style={styles.celebNextTxt}>
+                        🖼️ {isTamil ? 'ஓவியக் கூடம்' : 'View Gallery'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setCelebration(null);
+                        setViewMode('rounds');
+                      }}
+                      style={[styles.celebNextBtn, { backgroundColor: '#7C3AED' }]}
+                    >
+                      <Text style={styles.celebNextTxt}>
+                        {isTamil ? 'அனைத்து சுற்றுகள்' : 'All Rounds'}
+                      </Text>
+                    </Pressable>
+                  </>
                 )}
               </View>
             </View>
@@ -1472,46 +1617,58 @@ export function DinoDrawingStudio({
         </View>
       </View>
 
-      {/* Primary Green "Done & Next" CTA + Save & Gallery Row */}
+      {/* Primary Action: Free Drawing uses Save Artwork; Guided Colouring uses Auto-Save "Next" */}
       <View style={styles.activityFooterActions}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void handleFinishRound()}
-          disabled={saving}
-          style={({ pressed }) => [styles.doneNextBigBtn, pressed && { opacity: 0.9 }]}
-        >
-          {saving ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Text style={styles.doneNextBigTxt}>
-              ✓ {isTamil ? 'முடி & அடுத்தது' : 'Done & Next'}
-            </Text>
-          )}
-        </Pressable>
-
-        <View style={styles.activitySecondaryRow}>
+        {isFreeDraw ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => void handleSaveToGallery()}
+            onPress={() => void handleSaveFreeDrawingToGallery()}
             disabled={savingGallery}
-            style={styles.saveArtworkBtn}
+            style={({ pressed }) => [styles.doneNextBigBtn, pressed && { opacity: 0.9 }]}
           >
-            <Text style={styles.saveArtworkTxt}>
-              {savingGallery
-                ? isTamil
-                  ? 'சேமிக்கிறது...'
-                  : 'Saving...'
-                : `💾 ${isTamil ? 'ஓவியம் சேமி' : 'Save Artwork'}`}
-            </Text>
+            {savingGallery ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.doneNextBigTxt}>
+                💾 {isTamil ? 'ஓவியத்தைச் சேமி' : 'Save Artwork'}
+              </Text>
+            )}
           </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void handleFinishRound()}
+            disabled={saving}
+            style={({ pressed }) => [
+              styles.doneNextBigBtn,
+              saveFailedRetry && { backgroundColor: '#EA580C', borderColor: '#FB923C' },
+              pressed && { opacity: 0.9 },
+            ]}
+          >
+            {saving ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.doneNextBigTxt}>
+                {saveFailedRetry
+                  ? isTamil
+                    ? '↻ மீண்டும் சேமி & அடுத்தது'
+                    : '↻ Retry Save & Next'
+                  : isTamil
+                    ? 'அடுத்தது ➜'
+                    : 'Next ➜'}
+              </Text>
+            )}
+          </Pressable>
+        )}
 
+        <View style={styles.activitySecondaryRow}>
           <Pressable
             accessibilityRole="button"
             onPress={() => setGalleryOpen(true)}
             style={styles.galleryOpenBtn}
           >
             <Text style={styles.galleryOpenTxt}>
-              🖼️ {isTamil ? 'என் கூடம்' : 'My Art Gallery'} ({artworks.length})
+              🖼️ {isTamil ? 'என் ஓவியக் கூடம்' : 'My Art Gallery'} ({artworks.length})
             </Text>
           </Pressable>
         </View>
@@ -1571,7 +1728,7 @@ const styles = StyleSheet.create({
     maxWidth: 780,
     alignSelf: 'center',
     gap: 10,
-    paddingBottom: Platform.OS === 'web' ? ('max(24px, env(safe-area-inset-bottom, 24px))' as any) : 24,
+    paddingBottom: Platform.OS === 'web' ? ('max(64px, env(safe-area-inset-bottom, 64px))' as any) : 64,
   },
   bannerWrapper: {
     width: '100%',
@@ -1780,6 +1937,17 @@ const styles = StyleSheet.create({
   scoreGoldTxt: { fontSize: 11.5, fontWeight: '900', color: '#92400E' },
   roundRightAction: { flexShrink: 0, justifyContent: 'center', alignItems: 'flex-end' },
   completedActionCol: { alignItems: 'flex-end', gap: 5 },
+  completedBtnsRow: { flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' },
+  viewSavedBtn: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    alignItems: 'center',
+  },
+  viewSavedTxt: { color: '#1D4ED8', fontSize: 11.5, fontWeight: '900' },
   completedGreenBadge: {
     backgroundColor: '#DCFCE7',
     borderRadius: 999,
@@ -1794,13 +1962,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: '#A855F7',
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    minWidth: 88,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    minWidth: 76,
     alignItems: 'center',
     elevation: 2,
   },
-  redrawPurpleTxt: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '900' },
+  redrawPurpleTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   startOrangePill: {
     backgroundColor: '#F97316',
     borderRadius: 999,
@@ -1831,6 +1999,15 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingTop: 2,
   },
+  freeDrawOpenBtn: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: '#F59E0B',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  freeDrawOpenTxt: { fontSize: 12.5, fontWeight: '900', color: '#92400E' },
   galleryOpenBtn: {
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
@@ -2168,7 +2345,7 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: 8,
     alignItems: 'center',
-    paddingBottom: Platform.OS === 'web' ? ('max(24px, env(safe-area-inset-bottom, 24px))' as any) : 24,
+    paddingBottom: Platform.OS === 'web' ? ('max(64px, env(safe-area-inset-bottom, 64px))' as any) : 64,
   },
   activitySecondaryRow: {
     flexDirection: 'row',

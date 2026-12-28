@@ -112,8 +112,8 @@ interface LegacyLedgerRow {
   student_name: string;
   course_name: string;
   batch_name: string | null;
-  razorpay_order_id: string | null;
-  razorpay_payment_id: string | null;
+  external_order_ref: string | null;
+  external_payment_ref: string | null;
   amount_inr: number;
   enrollment_mode: string;
   payment_verified: boolean;

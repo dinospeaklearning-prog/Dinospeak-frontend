@@ -54,7 +54,6 @@ export interface PaymentConfigDto {
   online_unavailable_reason: string | null;
   payment_instructions: string;
   receipt_footer_note: string;
-  razorpay_disabled: boolean;
 }
 
 export interface CouponValidateDto {

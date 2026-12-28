@@ -420,7 +420,7 @@ export function DinoAdminCoursesPanel({
     if (payBatchFilter !== 'all' && p.batch_allocation_status !== payBatchFilter) return false;
     if (paySearch.trim()) {
       const q = paySearch.trim().toLowerCase();
-      const hay = `${p.student_name} ${p.student_code} ${p.email} ${p.course_name} ${p.transaction_reference || ''} ${p.razorpay_order_id || ''}`.toLowerCase();
+      const hay = `${p.student_name} ${p.student_code} ${p.email} ${p.course_name} ${p.transaction_reference || ''} ${p.external_order_ref || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1009,7 +1009,7 @@ export function DinoAdminCoursesPanel({
             <Text style={styles.formTitle}>💳 Direct UPI QR, Offline Payment & Legacy Ledger Status</Text>
             <Text style={styles.itemSub}>
               {payConfig?.status_message ||
-                'Razorpay gateway is disabled. Course payments use Direct UPI QR, Offline entry & Manual Admin Verification (see Payment Management in sidebar).'}
+                'Course payments use Direct UPI QR, Offline entry & Manual Admin Verification (see Payment Management in sidebar).'}
             </Text>
             <View style={styles.formRow}>
               <View style={[styles.badgePill, payConfig?.online_upi_ready ? styles.badgeGreen : styles.badgeAmber]}>
@@ -1020,11 +1020,6 @@ export function DinoAdminCoursesPanel({
               <View style={[styles.badgePill, payConfig?.offline_payment_enabled !== false ? styles.badgeGreen : styles.badgeAmber]}>
                 <Text style={styles.badgeTxt}>
                   OFFLINE SUBMISSIONS: {payConfig?.offline_payment_enabled !== false ? 'ENABLED' : 'DISABLED'}
-                </Text>
-              </View>
-              <View style={[styles.badgePill, styles.badgeAmber]}>
-                <Text style={styles.badgeTxt}>
-                  RAZORPAY: DISABLED (HISTORICAL PRESERVED)
                 </Text>
               </View>
             </View>
@@ -1093,13 +1088,13 @@ export function DinoAdminCoursesPanel({
                       {p.student_name} ({p.student_code}) • {p.course_name} • Fee: ₹{p.course_fee}
                     </Text>
                     <Text style={styles.itemSub}>
-                      Enrollment Mode: {p.enrollment_mode === 'manual_unpaid' ? 'Unpaid / Manual Enrollment' : 'Online Razorpay'} • Batch:{' '}
+                      Enrollment Mode: {p.enrollment_mode === 'manual_unpaid' ? 'Unpaid / Manual Enrollment' : 'UPI / Verified'} • Batch:{' '}
                       {p.batch_name ? `${p.batch_name} (${p.batch_code})` : 'Waiting for Batch'}
                     </Text>
                     <Text style={styles.itemSub}>
                       Payment: {p.payment_status.toUpperCase()} • Verification: {p.verification_status.toUpperCase()} • Refund: {p.refund_status.toUpperCase()}
                       {p.transaction_reference ? ` • Ref: ${p.transaction_reference}` : ''}
-                      {p.razorpay_order_id ? ` • Order: ${p.razorpay_order_id}` : ''}
+                      {p.external_order_ref ? ` • Order: ${p.external_order_ref}` : ''}
                       {p.payment_date ? ` • Paid At: ${new Date(p.payment_date).toLocaleString()}` : ''}
                     </Text>
                   </View>

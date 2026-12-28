@@ -2122,7 +2122,7 @@ export function DinoStudentDashboardView({
                 <Text style={styles.hamburgerIcon}>☰</Text>
               </Pressable>
 
-              {(!isDesktopLayout && (width >= 450 || activeView !== 'dashboard')) || activeView === 'profile' ? (
+              {(!isDesktopLayout && (width >= 450 || (activeView !== 'dashboard' && activeView !== 'shop'))) || activeView === 'profile' || activeView === 'shop' ? (
                 <Text style={[styles.mobileBrandTitle, width < 480 && { fontSize: 16 }]}>
                   <Text style={styles.brandDino}>Dino</Text>
                   <Text style={styles.brandSpeak}>Speak</Text>
@@ -2135,7 +2135,7 @@ export function DinoStudentDashboardView({
                     {width >= 355 ? '🏠 ' : ''}{t('Dashboard', 'முகப்பு')}
                   </Text>
                 </View>
-              ) : activeView === 'profile' ? null : (
+              ) : activeView === 'profile' || activeView === 'shop' ? null : (
                 <View style={styles.subpageHeaderGroup}>
                   <Pressable
                     accessibilityRole="button"
@@ -2165,9 +2165,7 @@ export function DinoStudentDashboardView({
                   {width >= 680 ? (
                     <View style={styles.headerPageTitlePill}>
                       <Text numberOfLines={1} style={styles.headerPageTitleTxt}>
-                        {activeView === 'shop'
-                          ? t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')
-                          : activeView === 'badges'
+                        {activeView === 'badges'
                             ? t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')
                             : activeView === 'progress'
                               ? t('My Learning Journey', 'என் கற்றல் பயணம்')
@@ -2247,10 +2245,11 @@ export function DinoStudentDashboardView({
             </View>
           </View>
 
-          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, drawing, tracing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
+          {/* Adaptive Mobile Subpage Title Strip (Omitted for module, fun_zone, shop, drawing, tracing, storytelling, rhymes & active live classroom whose views render title cleanly) */}
           {width < 680 &&
           activeView !== 'dashboard' &&
           activeView !== 'profile' &&
+          activeView !== 'shop' &&
           activeView !== 'module' &&
           activeView !== 'fun_zone' &&
           activeView !== 'fun_drawing' &&
@@ -2265,9 +2264,7 @@ export function DinoStudentDashboardView({
           activeView !== 'academy_homework' ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
-                {activeView === 'shop'
-                  ? `🛍️ ${t('Dino Shop & Outfit Studio', 'டைனோ கடை & உடைகள்')}`
-                  : activeView === 'badges'
+                {activeView === 'badges'
                     ? `🏆 ${t('My Badges & Achievements', 'பதக்கங்கள் & சாதனைகள்')}`
                     : activeView === 'progress'
                       ? `🧭 ${t('My Learning Journey', 'என் கற்றல் பயணம்')}`
@@ -3045,7 +3042,7 @@ export function DinoStudentDashboardView({
                 </View>
               ) : null}
 
-              {/* VIEW 4: REWARDS & ACCESSORIES SHOP (Reference-matched Dino Shop Stage) */}
+              {/* VIEW 4: REWARDS & ACCESSORIES SHOP (Reference-matched Dino Shop & Outfit Studio) */}
               {activeView === 'shop' ? (
                 <View style={styles.viewStack}>
                   <DinoShopPanel
@@ -3053,20 +3050,7 @@ export function DinoStudentDashboardView({
                     onBalanceChanged={() => {
                       void refreshProfile(apiUrl);
                     }}
-                    onEarnCoins={() => {
-                      setActiveView('dashboard');
-                      setActiveModule(null);
-                    }}
                   />
-                  {onNavigateRewards || onNavigateGames ? (
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <DinoButton
-                        label={t('🏆 Open Badges & Adventure World', '🏆 பதக்கங்கள் & சாகச உலகம்')}
-                        variant="secondary"
-                        onPress={onNavigateRewards ?? onNavigateGames}
-                      />
-                    </View>
-                  ) : null}
                 </View>
               ) : null}
 
