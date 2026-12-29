@@ -13,6 +13,7 @@ import {
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { radii, spacing } from '../theme/tokens';
+import { useAchievementEngine } from './achievements/DinoAchievementContext';
 import { AdventureBadgeItem, AdventureMilestoneItem } from './DinoAdventureBadgesView';
 import {
   ADVENTURE_PROPS,
@@ -144,6 +145,7 @@ export function DinoAdventureMapView({
 }: DinoAdventureMapViewProps) {
   const { isMobile, width } = useResponsive();
   const { t } = useLanguage();
+  const achEngine = useAchievementEngine();
 
   const initialWorld = Math.min(
     Math.max(1, mapData.worlds.length || 10),
@@ -399,6 +401,26 @@ export function DinoAdventureMapView({
                   ★ {world.total_stars_earned}/{world.max_stars}
                 </Text>
               </View>
+              {world.published_rounds_count > 0 &&
+              world.completed_rounds_count >= world.published_rounds_count &&
+              achEngine?.achievements.some((a) => a.achievement_key === `world_complete:${world.world_number}`) ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => achEngine.openAchievementByKey(`world_complete:${world.world_number}`)}
+                  style={{
+                    backgroundColor: '#FACC15',
+                    borderRadius: 999,
+                    borderWidth: 1.5,
+                    borderColor: '#FEF08A',
+                    paddingHorizontal: 10,
+                    paddingVertical: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: 11.5, fontWeight: '900', color: '#451A03' }}>
+                    📤 {t('Share World Trophy', 'பகிர்')}
+                  </Text>
+                </Pressable>
+              ) : null}
               {hasUnpublishedOnly ? (
                 <View style={styles.comingSoonBannerPill}>
                   <Text style={styles.comingSoonBannerText}>🔒 {t('Coming Soon', 'விரைவில் வரும்')}</Text>
@@ -879,6 +901,30 @@ export function DinoAdventureMapView({
                 🏆 {t('Badges', 'பதக்கங்கள்')} ({mapData.unlocked_badges_count}/{mapData.total_badges_count})
               </Text>
             </Pressable>
+            {mapData.completed_rounds_count >= 100 &&
+            achEngine?.achievements.some((a) => a.achievement_key === 'ultimate_adventure:100') ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => achEngine.openAchievementByKey('ultimate_adventure:100')}
+                style={({ pressed }) => [
+                  {
+                    backgroundColor: '#FACC15',
+                    borderRadius: 16,
+                    borderWidth: 2,
+                    borderColor: '#FEF08A',
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  },
+                  pressed && { transform: [{ translateY: 2 }, { scale: 0.98 }] },
+                ]}
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#451A03' }} numberOfLines={1}>
+                  👑 {t('Share Champion Card', 'சாம்பியன் அட்டை')}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
 
           {/* Illustrated Horizontal World Selection Carousel with Arrow Controls */}

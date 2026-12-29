@@ -12,6 +12,12 @@ export default function RootHtml({ children }: PropsWithChildren) {
           content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content, shrink-to-fit=no"
         />
         <title>DinoSpeak</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@600;700;800;900&display=swap"
+        />
         <ScrollViewStyleReset />
         <style id="dinospeak-mobile-viewport">{`
           html, body {

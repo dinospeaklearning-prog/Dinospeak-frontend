@@ -17,6 +17,10 @@ import dinoBuddy from '../../assets/dino-buddy.webp';
 import dinoTeacherLaptop from '../../assets/dino-teacher-laptop.webp';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useAdBusyGuard } from '../ads/DinoAdvertisementContext';
+import {
+  useAchievementEngine,
+  useCelebrationPauseGuard,
+} from '../achievements/DinoAchievementContext';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { radii } from '../../theme/tokens';
@@ -292,7 +296,9 @@ export function DinoLiveClassroomStage({
   const [confirmRemovePeer, setConfirmRemovePeer] = useState<LiveParticipantEntry | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [endReason, setEndReason] = useState('');
+  const achEngine = useAchievementEngine();
   useAdBusyGuard('live_classroom_stage', role === 'student' && (phase === 'live' || phase === 'lobby'));
+  useCelebrationPauseGuard('live_classroom_stage', role === 'student' && (phase === 'live' || phase === 'lobby'));
 
   // Device, Camera Selection & Real Media Verification states
   const [camSupported, setCamSupported] = useState(Platform.OS === 'web');
@@ -636,6 +642,7 @@ export function DinoLiveClassroomStage({
   // Auto-return student smoothly after "Class Has Ended" screen
   useEffect(() => {
     if (phase === 'ended' && role === 'student') {
+      void achEngine?.syncAndCelebrateNewAchievements();
       autoReturnTimerRef.current = setTimeout(() => {
         onExitClassroom(true);
       }, 4500);

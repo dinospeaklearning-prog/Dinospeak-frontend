@@ -15,6 +15,7 @@ import {
 import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useLanguage } from '../theme/LanguageContext';
 import { useStudentAuth } from '../theme/StudentAuthContext';
+import { useAchievementEngine, useCelebrationPauseGuard } from './achievements/DinoAchievementContext';
 import { accentTones, AccentTone, colors, radii, spacing } from '../theme/tokens';
 import { ADVENTURE_PROPS, getWorldVisual } from './DinoAdventureArtwork';
 import { DinoBadge } from './DinoBadge';
@@ -190,6 +191,8 @@ export function DinoAdventureGameplayModal({
 }: DinoAdventureGameplayModalProps) {
   const { t } = useLanguage();
   const { sessionToken } = useStudentAuth();
+  const achEngine = useAchievementEngine();
+  useCelebrationPauseGuard('adventure_round_active', Boolean(visible && !submitResult));
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [showHint, setShowHint] = useState(false);
@@ -238,6 +241,7 @@ export function DinoAdventureGameplayModal({
 
   useEffect(() => {
     if (submitResult?.passed) {
+      void achEngine?.syncAndCelebrateNewAchievements();
       playSuccessChime(soundEnabled);
       if (animationsEnabled) {
         celebrateScale.setValue(0.88);

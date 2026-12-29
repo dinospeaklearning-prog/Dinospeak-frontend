@@ -15,6 +15,7 @@ import funzoneForestBanner from '../assets/funzone-forest-banner.webp';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { colors } from '../theme/tokens';
+import { useAchievementEngine } from './achievements/DinoAchievementContext';
 import { DinoCircularProgressRing } from './DinoCircularProgressRing';
 import { svgToDataUri } from './fun_zone/FunZoneShared';
 
@@ -197,7 +198,8 @@ export function DinoLearningJourneyPanel({
   onSelectModule,
 }: DinoLearningJourneyPanelProps) {
   const { width } = useResponsive();
-  const { t } = useLanguage();
+  const { mode: lang, t } = useLanguage();
+  const achEngine = useAchievementEngine();
   const [showAllBadges, setShowAllBadges] = useState(false);
 
   const floatAnim = useRef(new Animated.Value(0)).current;
@@ -682,6 +684,61 @@ export function DinoLearningJourneyPanel({
                 </View>
               );
             })}
+          </View>
+        </View>
+      ) : null}
+
+      {/* Verified Shareable Achievements Strip (Only when student has earned eligible milestones) */}
+      {achEngine && achEngine.achievements.length > 0 ? (
+        <View style={[styles.surfaceCard, webShadow]}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <Text style={styles.cardHeadingTxt}>
+              🌟 {t('Shareable Achievement Cards', 'பகிரக்கூடிய சாதனை அட்டைகள்')} ({achEngine.achievements.length})
+            </Text>
+          </View>
+          <View style={{ gap: 8 }}>
+            {achEngine.achievements.slice(0, 8).map((ach) => (
+              <View
+                key={ach.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  backgroundColor: '#FFFBEB',
+                  borderRadius: 14,
+                  borderWidth: 1.5,
+                  borderColor: '#FDE047',
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: '900', color: '#14532D' }}>
+                    🏆 {lang === 'ta' ? ach.title_ta || ach.title_en : ach.title_en}
+                  </Text>
+                  <Text numberOfLines={1} style={{ fontSize: 11.5, fontWeight: '700', color: '#78350F', marginTop: 2 }}>
+                    {lang === 'ta' ? ach.description_ta || ach.description_en : ach.description_en}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => achEngine.openSharePreview(ach)}
+                  style={{
+                    backgroundColor: '#FACC15',
+                    borderRadius: 999,
+                    borderWidth: 1.5,
+                    borderColor: '#CA8A04',
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '900', color: '#451A03' }}>
+                    📤 {t('Share', 'பகிர்')}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
           </View>
         </View>
       ) : null}

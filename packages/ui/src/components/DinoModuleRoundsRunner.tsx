@@ -12,6 +12,10 @@ import {
 import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useResponsive } from '../hooks/useResponsive';
 import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
+import {
+  useAchievementEngine,
+  useCelebrationPauseGuard,
+} from './achievements/DinoAchievementContext';
 import { useLanguage } from '../theme/LanguageContext';
 import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
@@ -128,7 +132,9 @@ export function DinoModuleRoundsRunner({
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
+  const achEngine = useAchievementEngine();
   useAdBusyGuard('module_round_active', Boolean(activeRound && !submitResult));
+  useCelebrationPauseGuard('module_round_active', Boolean(activeRound && !submitResult));
   const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
 
   useRegisterBackStep(
@@ -347,6 +353,9 @@ export function DinoModuleRoundsRunner({
       await loadRounds();
       await refreshProfile(apiUrl);
       onProgressUpdated?.();
+      if ((data as SubmitResult)?.passed) {
+        void achEngine?.syncAndCelebrateNewAchievements();
+      }
     } catch {
       setError(t('Could not submit round. Check connection.', 'சமர்ப்பிக்க முடியவில்லை.'));
     } finally {
@@ -565,6 +574,26 @@ export function DinoModuleRoundsRunner({
                     '🏆 வெளியிடப்பட்ட அனைத்து சுற்றுகளையும் முடித்துவிட்டீர்கள்!'
                   )}
                 </Text>
+                {achEngine?.achievements.some((a) => a.achievement_key === `module_master:${moduleKey}`) ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => achEngine.openAchievementByKey(`module_master:${moduleKey}`)}
+                    style={{
+                      marginTop: 8,
+                      alignSelf: 'flex-start',
+                      backgroundColor: '#FACC15',
+                      borderRadius: 999,
+                      borderWidth: 1.5,
+                      borderColor: '#CA8A04',
+                      paddingHorizontal: 14,
+                      paddingVertical: 7,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#451A03' }}>
+                      📤 {t('Share Module Master Card', 'சாதனை அட்டையைப் பகிரவும்')}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
 

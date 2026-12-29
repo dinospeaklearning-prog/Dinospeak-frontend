@@ -4,6 +4,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View
 import dinoTeacherLaptop from '../../assets/dino-teacher-laptop.webp';
 import { useLanguage } from '../../theme/LanguageContext';
 import { radii } from '../../theme/tokens';
+import { useAchievementEngine } from '../achievements/DinoAchievementContext';
 import {
   LiveLeaderboardEntryOut,
   LiveQuizStateOut,
@@ -19,7 +20,8 @@ function LeaderboardBlock({
   entries: LiveLeaderboardEntryOut[];
   selfStudentId?: number;
 }) {
-  const { t } = useLanguage();
+  const { mode: lang, t } = useLanguage();
+  const achEngine = useAchievementEngine();
   if (!entries.length) {
     return (
       <View style={styles.emptyCard}>
@@ -95,7 +97,8 @@ export function DinoLiveQuizPanel({
   onQuizUpdated,
   onSessionExpired,
 }: DinoLiveQuizPanelProps) {
-  const { t } = useLanguage();
+  const { mode: lang, t } = useLanguage();
+  const achEngine = useAchievementEngine();
   const [availableQuizzes, setAvailableQuizzes] = useState<TeacherAssignmentOut[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [selectedQuizId, setSelectedQuizId] = useState<number | null>(null);
@@ -126,6 +129,12 @@ export function DinoLiveQuizPanel({
     setSelectedOpt(liveQuiz?.self_selected_index ?? null);
     setErrorMsg(null);
   }, [liveQuiz?.live_quiz_id, liveQuiz?.current_question_index, liveQuiz?.self_selected_index]);
+
+  useEffect(() => {
+    if (role === 'student' && liveQuiz?.status === 'completed') {
+      void achEngine?.syncAndCelebrateNewAchievements();
+    }
+  }, [role, liveQuiz?.status, liveQuiz?.live_quiz_id]);
 
   const loadTeacherQuizzes = useCallback(async () => {
     if (role !== 'teacher') return;
@@ -542,6 +551,53 @@ export function DinoLiveQuizPanel({
           {(role === 'teacher' || liveQuiz.question_status === 'revealed' || liveQuiz.status === 'completed') ? (
             <LeaderboardBlock entries={liveQuiz.leaderboard} selfStudentId={selfStudentId} />
           ) : null}
+
+          {role === 'student' && liveQuiz.status === 'completed' && achEngine ? (() => {
+            const matchedQuizAchs = achEngine.achievements.filter(
+              (a) =>
+                a.achievement_key === `live_quiz_full:${liveQuiz.live_quiz_id}` ||
+                a.achievement_key === `live_quiz_rank:${liveQuiz.live_quiz_id}`
+            );
+            if (matchedQuizAchs.length === 0) return null;
+            return (
+              <View
+                style={{
+                  backgroundColor: '#FFFBEB',
+                  borderRadius: 16,
+                  borderWidth: 2,
+                  borderColor: '#FACC15',
+                  padding: 12,
+                  gap: 8,
+                  marginTop: 8,
+                }}
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#78350F' }}>
+                  🌟 {t('Quiz Achievement Unlocked! Share with Family:', 'வினாடி-வினா சாதனை திறக்கப்பட்டது!')}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {matchedQuizAchs.map((qa) => (
+                    <Pressable
+                      key={qa.id}
+                      accessibilityRole="button"
+                      onPress={() => achEngine.openSharePreview(qa)}
+                      style={{
+                        backgroundColor: '#FACC15',
+                        borderRadius: 999,
+                        borderWidth: 1.5,
+                        borderColor: '#CA8A04',
+                        paddingHorizontal: 14,
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#451A03' }}>
+                        📤 {lang === 'ta' ? qa.title_ta || qa.title_en : qa.title_en}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            );
+          })() : null}
         </View>
       ) : null}
     </ScrollView>
@@ -571,7 +627,8 @@ export function DinoLiveCompletionScreen({
   onReturnAcademy: () => void;
   onViewResults?: () => void;
 }) {
-  const { t } = useLanguage();
+  const { mode: lang, t } = useLanguage();
+  const achEngine = useAchievementEngine();
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<StudentCompletionResultOut | null>(null);
   const [autoSec, setAutoSec] = useState(4);

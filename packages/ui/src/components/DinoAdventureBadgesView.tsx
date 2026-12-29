@@ -13,6 +13,7 @@ import {
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { radii, spacing } from '../theme/tokens';
+import { useAchievementEngine } from './achievements/DinoAchievementContext';
 import { ADVENTURE_PROPS } from './DinoAdventureArtwork';
 
 export interface AdventureBadgeItem {
@@ -161,6 +162,7 @@ export function DinoAdventureBadgesView({
 }: DinoAdventureBadgesViewProps) {
   const { isDesktop, isTablet } = useResponsive();
   const { t } = useLanguage();
+  const achEngine = useAchievementEngine();
   const collectionPct = Math.round((unlockedCount / Math.max(1, totalCount)) * 100);
   const keyMilestones = milestones.filter((m) => m.milestone_round <= 20 || m.claimed);
 
@@ -311,11 +313,43 @@ export function DinoAdventureBadgesView({
 
                 {/* Compact Unlock Metadata / Progress Pill */}
                 {b.unlocked ? (
-                  <View style={styles.earnedPill}>
-                    <Text style={styles.earnedPillText}>
-                      ✓ +{b.points_value} XP
-                      {b.awarded_at ? ` • ${new Date(b.awarded_at).toLocaleDateString()}` : ''}
-                    </Text>
+                  <View style={{ alignItems: 'center', gap: 5 }}>
+                    <View style={styles.earnedPill}>
+                      <Text style={styles.earnedPillText}>
+                        ✓ +{b.points_value} XP
+                        {b.awarded_at ? ` • ${new Date(b.awarded_at).toLocaleDateString()}` : ''}
+                      </Text>
+                    </View>
+                    {achEngine &&
+                    achEngine.achievements.some(
+                      (a) =>
+                        a.achievement_key === `badge:${b.code}` ||
+                        (b.code === 'ULTIMATE_DINO_LEGEND' && a.category === 'ultimate_adventure')
+                    ) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          const target =
+                            achEngine.achievements.find((a) => a.achievement_key === `badge:${b.code}`) ||
+                            achEngine.achievements.find(
+                              (a) => b.code === 'ULTIMATE_DINO_LEGEND' && a.category === 'ultimate_adventure'
+                            );
+                          if (target) achEngine.openSharePreview(target);
+                        }}
+                        style={{
+                          backgroundColor: '#FACC15',
+                          borderRadius: 999,
+                          borderWidth: 1.5,
+                          borderColor: '#FEF08A',
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '900', color: '#451A03' }}>
+                          📤 {t('Share Card', 'பகிர்')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 ) : (
                   <View style={styles.unlockProgressBox}>

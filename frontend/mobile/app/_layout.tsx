@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   AdminAuthProvider,
   colors,
+  DinoAchievementProvider,
   DinoAdvertisementProvider,
   LanguageProvider,
   StudentAuthProvider,
@@ -22,13 +23,15 @@ export default function RootLayout() {
               apiUrl={API_URL}
               onNavigateInternal={(routePath) => router.push(routePath as never)}
             >
-              <StatusBar style="dark" />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: colors.background },
-                }}
-              />
+              <DinoAchievementProvider apiUrl={API_URL}>
+                <StatusBar style="dark" />
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: colors.background },
+                  }}
+                />
+              </DinoAchievementProvider>
             </DinoAdvertisementProvider>
           </StudentAuthProvider>
         </AdminAuthProvider>

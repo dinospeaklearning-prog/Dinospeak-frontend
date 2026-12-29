@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { useLanguage } from '../theme/LanguageContext';
 import { cardShadow, radii } from '../theme/tokens';
 import { DinoButton } from './DinoButton';
+import { useAchievementEngine } from './achievements/DinoAchievementContext';
 import type { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
 
 export interface DinoModuleRoundSelectorProps {
@@ -63,10 +64,16 @@ export function DinoModuleRoundSelector({
   compactLimit = 6,
 }: DinoModuleRoundSelectorProps) {
   const { t } = useLanguage();
+  const achEngine = useAchievementEngine();
   const [allOpen, setAllOpen] = useState(false);
 
   const publishedTotal = rounds.length;
   const completedCount = rounds.filter((r) => r.status === 'completed').length;
+  const moduleKey = rounds[0]?.module_key;
+  const moduleMasterAch =
+    completedCount >= publishedTotal && publishedTotal > 0 && moduleKey
+      ? achEngine?.achievements.find((a) => a.achievement_key === `module_master:${moduleKey}`)
+      : undefined;
   const nextAvailableNum =
     rounds.find((r) => r.status === 'unlocked')?.round_number ??
     activeRoundNumber ??
@@ -100,6 +107,31 @@ export function DinoModuleRoundSelector({
           </Text>
         </Pressable>
       </View>
+
+      {moduleMasterAch ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => achEngine?.openSharePreview(moduleMasterAch)}
+          style={{
+            backgroundColor: '#FFFBEB',
+            borderRadius: 14,
+            borderWidth: 1.5,
+            borderColor: '#FACC15',
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#78350F', flex: 1 }}>
+            🏆 {t(`${moduleTitleEn} Completed!`, `${moduleTitleTa} முடிந்தது!`)}
+          </Text>
+          <Text style={{ fontSize: 12, fontWeight: '900', color: '#B45309' }}>
+            📤 {t('Share Card', 'பகிர்')}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <View style={styles.listStack}>
         {visibleRounds.map((r) => {

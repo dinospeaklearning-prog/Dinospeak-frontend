@@ -12,6 +12,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
+import { useAchievementEngine } from '../achievements/DinoAchievementContext';
 import {
   CourseItemForPay,
   downloadAuthenticatedBinary,
@@ -111,6 +112,7 @@ export function DinoStudentCoursesModule({
   const isCompact = width < 520;
   const { t, isTamil } = useLanguage();
   const { sessionToken } = useStudentAuth();
+  const achEngine = useAchievementEngine();
 
   const [courses, setCourses] = useState<CourseItemForPay[]>([]);
   const [myCourses, setMyCourses] = useState<MyCourseItem[]>([]);
@@ -772,6 +774,32 @@ export function DinoStudentCoursesModule({
                             <Text style={styles.infoChipVal}>{mc.course_progress_percent}%</Text>
                           </View>
                         </View>
+
+                        {(() => {
+                          const completedCourseAch = achEngine?.achievements.find((a) =>
+                            a.achievement_key.startsWith(`course_complete:${mc.course_id}:`)
+                          );
+                          if (!completedCourseAch) return null;
+                          return (
+                            <Pressable
+                              accessibilityRole="button"
+                              onPress={() => achEngine?.openSharePreview(completedCourseAch)}
+                              style={{
+                                backgroundColor: '#FEF3C7',
+                                borderRadius: 14,
+                                borderWidth: 1.5,
+                                borderColor: '#F59E0B',
+                                paddingHorizontal: 14,
+                                paddingVertical: 10,
+                                alignItems: 'center',
+                              }}
+                            >
+                              <Text style={{ fontSize: 13, fontWeight: '900', color: '#78350F' }}>
+                                🎓 {t('Course Completed! Share Achievement Card', 'பாடநெறி முடிந்தது! சாதனை அட்டையைப் பகிரவும்')}
+                              </Text>
+                            </Pressable>
+                          );
+                        })()}
 
                         <View style={{ gap: 10 }}>
                           {mc.lessons.length === 0 ? (
