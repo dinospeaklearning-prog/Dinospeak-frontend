@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useLanguage } from '../../theme/LanguageContext';
@@ -34,12 +35,13 @@ export function resolvePrivacyDisplayName(
   firstName: string,
   fullName: string,
   customNickname: string,
-  lang: 'en' | 'ta'
+  _lang: 'en' | 'ta'
 ): string {
   const cleanFirst = (firstName || '').trim() || 'Champion';
   const cleanFull = (fullName || '').trim() || cleanFirst;
   if (mode === 'hidden') {
-    return lang === 'ta' ? 'டினோஸ்பீக் சாம்பியன்' : 'DinoSpeak Champion';
+    // Omitted cleanly from the card when Hide Name is selected
+    return '';
   }
   if (mode === 'nickname') {
     return (customNickname || '').trim().slice(0, 32) || cleanFirst;
@@ -59,10 +61,11 @@ export function DinoAchievementShareModal({
   onClose,
 }: DinoAchievementShareModalProps) {
   const { mode: lang, t } = useLanguage();
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
   useAdBusyGuard('achievement_share_preview_modal', Boolean(visible && achievement));
 
-  // Privacy-safe default: First Name only!
-  const [nameMode, setNameMode] = useState<PrivacyNameMode>('first_name');
+  // Privacy-preserving school-safe default: Hide Name!
+  const [nameMode, setNameMode] = useState<PrivacyNameMode>('hidden');
   const [nickname, setNickname] = useState('');
   const [rendering, setRendering] = useState(false);
   const [rendered, setRendered] = useState<RenderedAchievementCard | null>(null);
@@ -73,6 +76,18 @@ export function DinoAchievementShareModal({
     () => resolvePrivacyDisplayName(nameMode, studentFirstName, studentFullName, nickname, lang),
     [nameMode, studentFirstName, studentFullName, nickname, lang]
   );
+
+  // Proportional 9:16 card preview sizing so mobile buttons are NEVER pushed off-screen
+  const previewDims = useMemo(() => {
+    const isSmall = winHeight < 760 || winWidth < 520;
+    const maxH = isSmall
+      ? Math.max(200, Math.min(325, Math.round(winHeight * 0.39)))
+      : Math.max(280, Math.min(430, Math.round(winHeight * 0.48)));
+    const wFromH = Math.round((maxH * 9) / 16);
+    const maxW = Math.min(wFromH, Math.max(120, winWidth - 64));
+    const h = Math.round((maxW * 16) / 9);
+    return { width: maxW, height: h };
+  }, [winWidth, winHeight]);
 
   const generatePreview = useCallback(async () => {
     if (!visible || !achievement) return;
@@ -139,7 +154,8 @@ export function DinoAchievementShareModal({
   async function handleSystemShare(preferredTarget: 'system' | 'whatsapp' | 'instagram') {
     if (!achievement) return;
     setGuideBox(null);
-    const shareMessage = `${titleLabel} — ${effectiveDisplayName} (${lang === 'ta' ? achievement.description_ta || achievement.description_en : achievement.description_en})`;
+    const shareTitle = effectiveDisplayName ? `${titleLabel} — ${effectiveDisplayName}` : titleLabel;
+    const shareMessage = `${shareTitle} (${lang === 'ta' ? achievement.description_ta || achievement.description_en : achievement.description_en})`;
 
     if (Platform.OS !== 'web') {
       try {
@@ -163,34 +179,26 @@ export function DinoAchievementShareModal({
         });
         onShareLogged?.(achievement.id, preferredTarget, nameMode);
         setStatusNotice(
-          t('Share sheet opened! Choose WhatsApp or any app to post your achievement.', 'பகிர்வுப் பட்டியல் திறக்கப்பட்டது! WhatsApp அல்லது விரும்பிய செயலியைத் தேர்ந்தெடுக்கவும்.')
+          t('Share sheet opened! Pick WhatsApp or another app to share your card.', 'பகிர்வுப் பட்டியல் திறக்கப்பட்டது!')
         );
         return;
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
-        // Fall through to Save Image + truthful manual guide
       }
     }
 
-    // Fallback when direct file sharing or Instagram Story sheet isn't directly supported
     const saved = triggerDownloadImage();
     onShareLogged?.(achievement.id, preferredTarget, nameMode);
     if (preferredTarget === 'whatsapp' || preferredTarget === 'instagram') {
       setGuideBox(preferredTarget);
       setStatusNotice(
         saved
-          ? t(
-              '1080×1920 image saved! Follow the steps below to post on your status/story.',
-              '1080×1920 படம் சேமிக்கப்பட்டது! கீழே உள்ள எளிய வழிமுறைகளைப் பின்பற்றவும்.'
-            )
-          : t('Please save the image first using Save Image below.', 'கீழே உள்ள Save Image பொத்தானை அழுத்தி சேமிக்கவும்.')
+          ? t('1080×1920 PNG saved! Follow the steps below to post.', '1080×1920 படம் சேமிக்கப்பட்டது!')
+          : t('Tap Save Image (PNG) below to download your card.', 'Save Image பொத்தானை அழுத்தவும்.')
       );
     } else if (saved) {
       setStatusNotice(
-        t(
-          'High-resolution 1080×1920 card saved to Downloads! You can share it anywhere.',
-          'உயர்தர 1080×1920 அட்டை பதிவிறக்கப்பட்டது!'
-        )
+        t('1080×1920 PNG saved to Downloads! Ready to share.', '1080×1920 படம் பதிவிறக்கப்பட்டது!')
       );
     }
   }
@@ -203,14 +211,12 @@ export function DinoAchievementShareModal({
     if (saved) {
       setStatusNotice(
         t(
-          `Saved ${rendered?.filename || 'card'} (${rendered?.width || 1080}×${rendered?.height || 1920} PNG). Ready for WhatsApp Status & Instagram Stories!`,
-          `உயர்தர படம் (${rendered?.width || 1080}×${rendered?.height || 1920} PNG) சேமிக்கப்பட்டது!`
+          `Saved ${rendered?.filename || 'card'} (${rendered?.width || 1080}×${rendered?.height || 1920} PNG). Ready for WhatsApp Status & Instagram Story!`,
+          `படம் (${rendered?.width || 1080}×${rendered?.height || 1920} PNG) சேமிக்கப்பட்டது!`
         )
       );
     } else {
-      setStatusNotice(
-        t('Use the Share button to save or export this card on your device.', 'உங்கள் சாதனத்தில் சேமிக்க Share பொத்தானைப் பயன்படுத்தவும்.')
-      );
+      setStatusNotice(t('Use Share to export on this device.', 'பகிர் பொத்தானைப் பயன்படுத்தவும்.'));
     }
   }
 
@@ -218,14 +224,14 @@ export function DinoAchievementShareModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.modalCard}>
-          {/* Header */}
+          {/* Fixed Compact Header */}
           <View style={styles.headerRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.headerTitle}>
-                🌟 {t('Share Achievement Card', 'சாதனை அட்டைப் பகிர்வு')}
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                🌟 {titleLabel}
               </Text>
-              <Text style={styles.headerSub}>
-                {t('High-Resolution 1080 × 1920 (9:16 Status & Story Ready)', 'உயர்தர 1080 × 1920 (WhatsApp Status / IG Story)')}
+              <Text style={styles.headerSub} numberOfLines={1}>
+                {t('1080 × 1920 PNG • WhatsApp Status & Story Ready', '1080 × 1920 PNG • பகிர்வு அட்டை')}
               </Text>
             </View>
             <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeBtn}>
@@ -233,19 +239,23 @@ export function DinoAchievementShareModal({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
-            {/* Privacy-Friendly Student Name Controls (Requirement 10) */}
-            <View style={styles.privacyCard}>
-              <Text style={styles.privacyTitle}>
-                🛡️ {t('Privacy-Safe Name Display (Optional Sharing)', 'தனியுரிமைப் பெயர் தேர்வு')}
+          {/* Flexible Middle Area: Compact Name Privacy Bar + Proportional 9:16 Card Preview */}
+          <ScrollView
+            style={styles.middleScroll}
+            contentContainerStyle={styles.scrollBody}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.privacyBar}>
+              <Text style={styles.privacyLabel}>
+                🛡️ {t('Name on Card:', 'அட்டையில் பெயர்:')}
               </Text>
               <View style={styles.modePillsRow}>
                 {(
                   [
+                    { key: 'hidden', en: 'Hide Name', ta: 'மறை' },
                     { key: 'first_name', en: 'First Name', ta: 'முதல் பெயர்' },
                     { key: 'nickname', en: 'Nickname', ta: 'செல்லப்பெயர்' },
                     { key: 'full_name', en: 'Full Name', ta: 'முழு பெயர்' },
-                    { key: 'hidden', en: 'Hide Name', ta: 'பெயர் மறை' },
                   ] as Array<{ key: PrivacyNameMode; en: string; ta: string }>
                 ).map((opt) => {
                   const active = nameMode === opt.key;
@@ -274,22 +284,15 @@ export function DinoAchievementShareModal({
                   style={styles.nickInput}
                 />
               ) : null}
-
-              <Text style={styles.privacyHint}>
-                {t('Card displays:', 'அட்டையில் தோன்றும் பெயர்:')}{' '}
-                <Text style={{ fontWeight: '900', color: '#14532D' }}>{effectiveDisplayName}</Text>
-                {' • '}
-                {t('No email, phone or ID included.', 'தொலைபேசி எண்/மின்னஞ்சல் இல்லை.')}
-              </Text>
             </View>
 
-            {/* Actual Generated 1080×1920 Portrait Image Preview */}
-            <View style={styles.previewFrame}>
+            {/* Full 9:16 Generated Award Preview (Never cropped!) */}
+            <View style={[styles.previewFrame, { width: previewDims.width, height: previewDims.height }]}>
               {rendering ? (
                 <View style={styles.loadingState}>
                   <ActivityIndicator size="large" color="#16A34A" />
                   <Text style={styles.loadingTxt}>
-                    {t('Generating 1080×1920 Award Card...', '1080×1920 சாதனை அட்டை உருவாக்கப்படுகிறது...')}
+                    {t('Generating 1080×1920 Card...', '1080×1920 அட்டை உருவாக்கப்படுகிறது...')}
                   </Text>
                 </View>
               ) : rendered?.dataUrl ? (
@@ -301,7 +304,6 @@ export function DinoAchievementShareModal({
               ) : (
                 <View style={styles.loadingState}>
                   <Text style={styles.fallbackTitle}>{titleLabel}</Text>
-                  <Text style={styles.fallbackSub}>{effectiveDisplayName}</Text>
                 </View>
               )}
             </View>
@@ -316,72 +318,67 @@ export function DinoAchievementShareModal({
               <View style={styles.guideBox}>
                 <Text style={styles.guideTitle}>
                   {guideBox === 'whatsapp'
-                    ? `💬 ${t('How to post on WhatsApp Status', 'WhatsApp Status-ல் பகிரும் முறை')}`
-                    : `📸 ${t('How to post on Instagram Stories', 'Instagram Story-ல் பகிரும் முறை')}`}
+                    ? `💬 ${t('WhatsApp Status Steps', 'WhatsApp Status வழிமுறை')}`
+                    : `📸 ${t('Instagram Story Steps', 'Instagram Story வழிமுறை')}`}
                 </Text>
                 <Text style={styles.guideBody}>
                   {guideBox === 'whatsapp'
                     ? t(
-                        '1. Your 9:16 card is saved in Downloads/Gallery.\n2. Open WhatsApp → Updates → My Status.\n3. Pick the saved DinoSpeak image and tap Send!',
-                        '1. 9:16 படம் உங்கள் சாதனத்தில் சேமிக்கப்பட்டது.\n2. WhatsApp → Updates → My Status திறக்கவும்.\n3. சேமித்த படத்தைத் தேர்ந்தெடுத்து அனுப்பவும்!'
+                        '1. Saved in Downloads/Photos.\n2. Open WhatsApp → Updates → My Status → Pick image!',
+                        '1. Downloads-ல் சேமிக்கப்பட்டது.\n2. WhatsApp → Updates → My Status → படத்தைத் தேர்ந்தெடுக்கவும்!'
                       )
                     : t(
-                        '1. Your 9:16 card is saved in Downloads/Photos.\n2. Open Instagram → + Create → Story.\n3. Select the saved DinoSpeak achievement card and post!',
-                        '1. 9:16 படம் உங்கள் சாதனத்தில் சேமிக்கப்பட்டது.\n2. Instagram → + Story திறக்கவும்.\n3. சேமித்த சாதனை அட்டையைத் தேர்ந்தெடுத்துப் பகிரவும்!'
+                        '1. Saved in Downloads/Photos.\n2. Open Instagram → + Create → Story → Select saved card!',
+                        '1. Downloads-ல் சேமிக்கப்பட்டது.\n2. Instagram → + Story → சேமித்த படத்தைத் தேர்ந்தெடுக்கவும்!'
                       )}
                 </Text>
               </View>
             ) : null}
+          </ScrollView>
 
-            {/* Sharing Buttons */}
-            <View style={styles.actionsGrid}>
+          {/* Sticky Bottom Action Bar (Guaranteed visible & unclipped on all phones!) */}
+          <View style={styles.stickyFooter}>
+            <View style={styles.rowTwo}>
               <Pressable
                 accessibilityRole="button"
                 disabled={rendering}
                 onPress={() => void handleSystemShare('system')}
                 style={[styles.btnShareMain, rendering && { opacity: 0.6 }]}
               >
-                <Text style={styles.btnWhiteTxt}>
-                  📤 {t('Share Achievement', 'சாதனை பகிர்க')}
-                </Text>
+                <Text style={styles.btnWhiteTxt}>📤 {t('Share Achievement', 'பகிர்க')}</Text>
               </Pressable>
-
-              <View style={styles.rowTwo}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={rendering}
-                  onPress={() => void handleSystemShare('whatsapp')}
-                  style={[styles.btnWa, rendering && { opacity: 0.6 }]}
-                >
-                  <Text style={styles.btnWhiteTxt}>💬 WhatsApp Status</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={rendering}
-                  onPress={() => void handleSystemShare('instagram')}
-                  style={[styles.btnIg, rendering && { opacity: 0.6 }]}
-                >
-                  <Text style={styles.btnWhiteTxt}>📸 Instagram Story</Text>
-                </Pressable>
-              </View>
-
-              <View style={styles.rowTwo}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={rendering}
-                  onPress={handleSaveImageOnly}
-                  style={[styles.btnSave, rendering && { opacity: 0.6 }]}
-                >
-                  <Text style={styles.btnDarkTxt}>
-                    ⬇️ {t('Save Image (PNG)', 'படம் சேமிக்க (PNG)')}
-                  </Text>
-                </Pressable>
-                <Pressable accessibilityRole="button" onPress={onClose} style={styles.btnCancel}>
-                  <Text style={styles.btnDarkTxt}>{t('Close', 'மூடு')}</Text>
-                </Pressable>
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                disabled={rendering}
+                onPress={handleSaveImageOnly}
+                style={[styles.btnSave, rendering && { opacity: 0.6 }]}
+              >
+                <Text style={styles.btnDarkTxt}>⬇️ {t('Save PNG', 'சேமி (PNG)')}</Text>
+              </Pressable>
             </View>
-          </ScrollView>
+
+            <View style={styles.rowTwo}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={rendering}
+                onPress={() => void handleSystemShare('whatsapp')}
+                style={[styles.btnWa, rendering && { opacity: 0.6 }]}
+              >
+                <Text style={styles.btnWhiteTxt}>💬 WhatsApp</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={rendering}
+                onPress={() => void handleSystemShare('instagram')}
+                style={[styles.btnIg, rendering && { opacity: 0.6 }]}
+              >
+                <Text style={styles.btnWhiteTxt}>📸 Instagram</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={onClose} style={styles.btnCancel}>
+                <Text style={styles.btnDarkTxt}>{t('Close', 'மூடு')}</Text>
+              </Pressable>
+            </View>
+          </View>
         </View>
       </View>
     </Modal>
@@ -394,87 +391,94 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(2, 6, 23, 0.82)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 12,
+    padding: 10,
   },
   modalCard: {
     width: '100%',
-    maxWidth: 500,
+    maxWidth: 480,
     maxHeight: Platform.OS === 'web' ? ('94dvh' as any) : '94%',
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    borderWidth: 2.5,
+    borderRadius: 22,
+    borderWidth: 2,
     borderColor: '#FACC15',
     overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     backgroundColor: '#064E3B',
   },
   headerTitle: {
-    fontSize: 16.5,
+    fontSize: 15,
     fontWeight: '900',
     color: '#FEF08A',
   },
   headerSub: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
     color: '#A7F3D0',
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: 'rgba(255,255,255,0.18)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   closeBtnTxt: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '900',
     color: '#FFFFFF',
   },
+  middleScroll: {
+    flexShrink: 1,
+  },
   scrollBody: {
-    padding: 14,
-    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
     alignItems: 'center',
   },
-  privacyCard: {
+  privacyBar: {
     width: '100%',
     backgroundColor: '#F0FDF4',
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderRadius: 12,
+    borderWidth: 1,
     borderColor: '#86EFAC',
-    padding: 11,
-    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 6,
   },
-  privacyTitle: {
-    fontSize: 13,
+  privacyLabel: {
+    fontSize: 11.5,
     fontWeight: '900',
     color: '#14532D',
   },
   modePillsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 5,
   },
   modePill: {
     borderRadius: 999,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: '#BBF7D0',
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   modePillActive: {
     backgroundColor: '#16A34A',
     borderColor: '#15803D',
   },
   modePillTxt: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '800',
     color: '#166534',
   },
@@ -482,28 +486,21 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   nickInput: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: '#86EFAC',
-    borderRadius: 10,
+    borderRadius: 8,
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    fontSize: 13,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    fontSize: 12.5,
     fontWeight: '700',
     color: '#0F172A',
   },
-  privacyHint: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#166534',
-  },
   previewFrame: {
-    width: 248,
-    height: 440,
-    borderRadius: 20,
+    borderRadius: 16,
     backgroundColor: '#022C22',
-    borderWidth: 2,
-    borderColor: '#FDE047',
+    borderWidth: 1.5,
+    borderColor: '#FACC15',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -513,37 +510,32 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   loadingState: {
-    padding: 20,
+    padding: 16,
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   loadingTxt: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '800',
     color: '#ECFDF5',
     textAlign: 'center',
   },
   fallbackTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '900',
     color: '#FDE047',
     textAlign: 'center',
   },
-  fallbackSub: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
   noticeBanner: {
     width: '100%',
     backgroundColor: '#EFF6FF',
-    borderRadius: 12,
-    borderWidth: 1.5,
+    borderRadius: 10,
+    borderWidth: 1,
     borderColor: '#93C5FD',
-    padding: 10,
+    padding: 8,
   },
   noticeTxt: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
     color: '#1E3A8A',
     textAlign: 'center',
@@ -551,77 +543,85 @@ const styles = StyleSheet.create({
   guideBox: {
     width: '100%',
     backgroundColor: '#FFFBEB',
-    borderRadius: 14,
-    borderWidth: 1.5,
+    borderRadius: 10,
+    borderWidth: 1,
     borderColor: '#FCD34D',
-    padding: 11,
-    gap: 4,
+    padding: 8,
+    gap: 3,
   },
   guideTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '900',
     color: '#92400E',
   },
   guideBody: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     color: '#78350F',
-    lineHeight: 18,
+    lineHeight: 16,
   },
-  actionsGrid: {
-    width: '100%',
-    gap: 8,
+  stickyFooter: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: Platform.OS === 'web' ? ('max(12px, env(safe-area-inset-bottom, 12px))' as any) : 12,
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    gap: 7,
   },
   rowTwo: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 7,
   },
   btnShareMain: {
-    width: '100%',
+    flex: 1.3,
     backgroundColor: '#7C3AED',
-    borderRadius: 14,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 10,
     alignItems: 'center',
-  },
-  btnWa: {
-    flex: 1,
-    backgroundColor: '#16A34A',
-    borderRadius: 13,
-    paddingVertical: 11,
-    alignItems: 'center',
-  },
-  btnIg: {
-    flex: 1,
-    backgroundColor: '#DB2777',
-    borderRadius: 13,
-    paddingVertical: 11,
-    alignItems: 'center',
+    justifyContent: 'center',
   },
   btnSave: {
-    flex: 1.3,
+    flex: 0.9,
     backgroundColor: '#FEF3C7',
-    borderRadius: 13,
+    borderRadius: 12,
     borderWidth: 1.5,
     borderColor: '#F59E0B',
     paddingVertical: 10,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnWa: {
+    flex: 1,
+    backgroundColor: '#16A34A',
+    borderRadius: 11,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnIg: {
+    flex: 1,
+    backgroundColor: '#DB2777',
+    borderRadius: 11,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   btnCancel: {
-    flex: 0.7,
-    backgroundColor: '#F1F5F9',
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    paddingVertical: 10,
+    flex: 0.75,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 11,
+    paddingVertical: 9,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   btnWhiteTxt: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '900',
     color: '#FFFFFF',
   },
   btnDarkTxt: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '900',
     color: '#1E293B',
   },

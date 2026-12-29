@@ -60,36 +60,73 @@ function roundRectPath(
   ctx.closePath();
 }
 
-function drawStar(
+function drawGoldStar3D(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
-  spikes: number,
   outerR: number,
-  innerR: number,
-  fillStyle: string,
-  strokeStyle?: string,
-  lineWidth = 2
+  innerR: number
 ) {
-  let rot = (Math.PI / 2) * 3;
-  const step = Math.PI / spikes;
   ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+  let rot = (Math.PI / 2) * 3;
+  const step = Math.PI / 5;
   ctx.beginPath();
   ctx.moveTo(cx, cy - outerR);
-  for (let i = 0; i < spikes; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
     rot += step;
     ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
     rot += step;
   }
   ctx.closePath();
-  ctx.fillStyle = fillStyle;
+  const grad = ctx.createLinearGradient(cx, cy - outerR, cx, cy + outerR);
+  grad.addColorStop(0, '#FEF9C3');
+  grad.addColorStop(0.45, '#FACC15');
+  grad.addColorStop(1, '#D97706');
+  ctx.fillStyle = grad;
   ctx.fill();
-  if (strokeStyle) {
-    ctx.strokeStyle = strokeStyle;
-    ctx.lineWidth = lineWidth;
-    ctx.stroke();
-  }
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#92400E';
+  ctx.lineWidth = Math.max(1.8, outerR * 0.1);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawDinoCoin3D(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.38)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
+
+  const rimGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+  rimGrad.addColorStop(0, '#FEF08A');
+  rimGrad.addColorStop(0.5, '#F59E0B');
+  rimGrad.addColorStop(1, '#B45309');
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = rimGrad;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#78350F';
+  ctx.stroke();
+
+  const innerGrad = ctx.createLinearGradient(cx, cy - radius * 0.72, cx, cy + radius * 0.72);
+  innerGrad.addColorStop(0, '#FDE047');
+  innerGrad.addColorStop(1, '#D97706');
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.76, 0, Math.PI * 2);
+  ctx.fillStyle = innerGrad;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#FEF08A';
+  ctx.stroke();
+
+  // Inner stamped star crest
+  drawGoldStar3D(ctx, cx, cy, radius * 0.46, radius * 0.21);
   ctx.restore();
 }
 
@@ -104,47 +141,177 @@ function drawSparkle4(
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(cx, cy - size);
-  ctx.quadraticCurveTo(cx + size * 0.16, cy - size * 0.16, cx + size, cy);
-  ctx.quadraticCurveTo(cx + size * 0.16, cy + size * 0.16, cx, cy + size);
-  ctx.quadraticCurveTo(cx - size * 0.16, cy + size * 0.16, cx - size, cy);
-  ctx.quadraticCurveTo(cx - size * 0.16, cy - size * 0.16, cx, cy - size);
+  ctx.quadraticCurveTo(cx + size * 0.14, cy - size * 0.14, cx + size, cy);
+  ctx.quadraticCurveTo(cx + size * 0.14, cy + size * 0.14, cx, cy + size);
+  ctx.quadraticCurveTo(cx - size * 0.14, cy + size * 0.14, cx - size, cy);
+  ctx.quadraticCurveTo(cx - size * 0.14, cy - size * 0.14, cx, cy - size);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
 }
 
-function drawLaurelSprig(
+/** Graceful curved golden laurel branch with pointed symmetrical leaf blades (matches reference!) */
+function drawOrnamentalLaurel(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
+  baseX: number,
+  baseY: number,
   dir: 1 | -1,
   scale = 1
 ) {
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(baseX, baseY);
   ctx.scale(dir * scale, scale);
-  ctx.fillStyle = '#FACC15';
-  ctx.strokeStyle = '#92400E';
-  ctx.lineWidth = 1.6;
-  const leaves = [
-    { x: 0, y: 0, a: -0.4 },
-    { x: 14, y: -14, a: -0.55 },
-    { x: 24, y: -32, a: -0.75 },
-    { x: 28, y: -52, a: -0.95 },
-    { x: -12, y: -16, a: -0.2 },
-    { x: -4, y: -36, a: -0.4 },
-    { x: 8, y: -56, a: -0.6 },
-  ];
-  for (const lf of leaves) {
+
+  // Curved golden stem
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(22, -48, 8, -108);
+  ctx.strokeStyle = '#F59E0B';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  const drawPointedLeaf = (x: number, y: number, angle: number, len: number, wid: number) => {
     ctx.save();
-    ctx.translate(lf.x, lf.y);
-    ctx.rotate(lf.a);
+    ctx.translate(x, y);
+    ctx.rotate(angle);
     ctx.beginPath();
-    ctx.ellipse(0, 0, 12, 6, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * 0.45, -wid, len, 0);
+    ctx.quadraticCurveTo(len * 0.45, wid, 0, 0);
+    ctx.closePath();
+    const lg = ctx.createLinearGradient(0, -wid, len, wid);
+    lg.addColorStop(0, '#FEF08A');
+    lg.addColorStop(0.55, '#FACC15');
+    lg.addColorStop(1, '#B45309');
+    ctx.fillStyle = lg;
     ctx.fill();
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = 1.4;
     ctx.stroke();
     ctx.restore();
+  };
+
+  const pairs = [
+    { sx: 6, sy: -14, a1: -0.95, a2: 0.15, len: 26, wid: 7 },
+    { sx: 11, sy: -34, a1: -1.1, a2: 0.05, len: 28, wid: 7.5 },
+    { sx: 13, sy: -56, a1: -1.25, a2: -0.1, len: 27, wid: 7 },
+    { sx: 12, sy: -78, a1: -1.42, a2: -0.25, len: 24, wid: 6.5 },
+    { sx: 9, sy: -98, a1: -1.65, a2: -0.45, len: 20, wid: 5.5 },
+  ];
+  for (const p of pairs) {
+    drawPointedLeaf(p.sx, p.sy, p.a1, p.len, p.wid);
+    drawPointedLeaf(p.sx, p.sy, p.a2, p.len * 0.88, p.wid * 0.9);
   }
+  drawPointedLeaf(8, -108, -1.4, 22, 6);
+  ctx.restore();
+}
+
+/** Lush jungle leaf cluster for corner decoration */
+function drawCornerFoliage(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  const paintLeaf = (
+    x: number,
+    y: number,
+    angle: number,
+    len: number,
+    wid: number,
+    cTop: string,
+    cBot: string
+  ) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * 0.45, -wid, len, 0);
+    ctx.quadraticCurveTo(len * 0.45, wid, 0, 0);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, cTop);
+    g.addColorStop(1, cBot);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20, 83, 45, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // Top-left & top-right subtle canopy leaves
+  paintLeaf(-12, 24, 0.35, 130, 34, '#15803D', '#4ADE80');
+  paintLeaf(-10, 74, 0.75, 100, 26, '#166534', '#22C55E');
+  paintLeaf(W + 12, 24, Math.PI - 0.35, 130, 34, '#15803D', '#4ADE80');
+  paintLeaf(W + 10, 74, Math.PI - 0.75, 100, 26, '#166534', '#22C55E');
+
+  // Bottom-left & bottom-right rich framing leaves
+  paintLeaf(-16, H + 12, -0.58, 220, 52, '#14532D', '#22C55E');
+  paintLeaf(-16, H - 18, -0.22, 165, 38, '#15803D', '#4ADE80');
+  paintLeaf(68, H + 18, -1.05, 155, 36, '#166534', '#22C55E');
+
+  paintLeaf(W + 16, H + 12, Math.PI + 0.58, 220, 52, '#14532D', '#22C55E');
+  paintLeaf(W + 16, H - 18, Math.PI + 0.22, 165, 38, '#15803D', '#4ADE80');
+  paintLeaf(W - 68, H + 18, Math.PI + 1.05, 155, 36, '#166534', '#22C55E');
+}
+
+function drawConfettiPieces(ctx: CanvasRenderingContext2D, W: number) {
+  const pieces = [
+    { x: 105, y: 270, w: 24, h: 11, a: 0.45, c: '#FACC15' },
+    { x: 965, y: 285, w: 22, h: 11, a: -0.52, c: '#EC4899' },
+    { x: 75, y: 490, w: 20, h: 10, a: -0.35, c: '#38BDF8' },
+    { x: 1000, y: 480, w: 22, h: 10, a: 0.62, c: '#A855F7' },
+    { x: 92, y: 760, w: 20, h: 10, a: 0.25, c: '#F472B6' },
+    { x: 985, y: 785, w: 22, h: 10, a: -0.45, c: '#4ADE80' },
+    { x: 84, y: 1295, w: 18, h: 9, a: 0.72, c: '#FACC15' },
+    { x: 992, y: 1310, w: 18, h: 9, a: -0.65, c: '#38BDF8' },
+    { x: 115, y: 1620, w: 22, h: 10, a: -0.4, c: '#EC4899' },
+    { x: 965, y: 1635, w: 22, h: 10, a: 0.48, c: '#FACC15' },
+  ];
+  for (const p of pieces) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.a);
+    roundRectPath(ctx, -p.w / 2, -p.h / 2, p.w, p.h, 3);
+    ctx.fillStyle = p.c;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawCrownCrest(ctx: CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.beginPath();
+  ctx.moveTo(-26, 12);
+  ctx.lineTo(-32, -10);
+  ctx.lineTo(-14, 0);
+  ctx.lineTo(0, -18);
+  ctx.lineTo(14, 0);
+  ctx.lineTo(32, -10);
+  ctx.lineTo(26, 12);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, -18, 0, 12);
+  g.addColorStop(0, '#FEF9C3');
+  g.addColorStop(0.5, '#FACC15');
+  g.addColorStop(1, '#B45309');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = '#78350F';
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  // Ruby & sapphire crown jewels
+  ctx.beginPath();
+  ctx.arc(0, 1, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#EF4444';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-16, 4, 3.2, 0, Math.PI * 2);
+  ctx.fillStyle = '#3B82F6';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(16, 4, 3.2, 0, Math.PI * 2);
+  ctx.fillStyle = '#3B82F6';
+  ctx.fill();
   ctx.restore();
 }
 
@@ -171,7 +338,6 @@ function wrapTextLines(
   if (lines.length < maxLines) {
     lines.push(current);
   } else if (lines.length === maxLines) {
-    // Fit trailing ellipsis if truncated
     let last = lines[maxLines - 1];
     while (last.length > 4 && ctx.measureText(`${last}…`).width > maxWidth) {
       last = last.slice(0, -1);
@@ -218,24 +384,21 @@ export function formatAchievementDate(iso?: string | null, lang: 'en' | 'ta' = '
 
 function drawDinoSpeakHeader(ctx: CanvasRenderingContext2D, W: number) {
   ctx.save();
-  // Cute grad cap badge above O/S
-  ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-
-  ctx.font = `900 76px ${FONT_STACK}`;
+  ctx.font = `900 84px ${FONT_STACK}`;
   const dinoW = ctx.measureText('Dino').width;
   const speakW = ctx.measureText('Speak').width;
   const totalW = dinoW + speakW;
   const startX = W / 2 - totalW / 2;
   const logoY = 66;
 
-  // White outline halo
+  // Glossy white thick outline + soft shadow
   ctx.lineJoin = 'round';
   ctx.strokeStyle = '#FFFFFF';
-  ctx.lineWidth = 14;
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetY = 4;
+  ctx.lineWidth = 16;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.52)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 5;
   ctx.textAlign = 'left';
   ctx.strokeText('Dino', startX, logoY);
   ctx.strokeText('Speak', startX + dinoW, logoY);
@@ -243,42 +406,66 @@ function drawDinoSpeakHeader(ctx: CanvasRenderingContext2D, W: number) {
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  const dinoGrad = ctx.createLinearGradient(0, logoY - 34, 0, logoY + 34);
+  const dinoGrad = ctx.createLinearGradient(0, logoY - 38, 0, logoY + 38);
   dinoGrad.addColorStop(0, '#4ADE80');
+  dinoGrad.addColorStop(0.55, '#22C55E');
   dinoGrad.addColorStop(1, '#15803D');
   ctx.fillStyle = dinoGrad;
   ctx.fillText('Dino', startX, logoY);
 
-  const speakGrad = ctx.createLinearGradient(0, logoY - 34, 0, logoY + 34);
-  speakGrad.addColorStop(0, '#FDBA74');
-  speakGrad.addColorStop(0.5, '#F97316');
+  const speakGrad = ctx.createLinearGradient(0, logoY - 38, 0, logoY + 38);
+  speakGrad.addColorStop(0, '#FDE047');
+  speakGrad.addColorStop(0.45, '#F97316');
   speakGrad.addColorStop(1, '#C2410C');
   ctx.fillStyle = speakGrad;
   ctx.fillText('Speak', startX + dinoW, logoY);
 
-  // "Learn • Practice • Play" cream pill
-  const tagText = 'Learn • Practice • Play';
-  const pillW = 368;
+  // Cute mini grad cap perched neatly on "Speak"
+  ctx.save();
+  ctx.translate(startX + totalW - 22, logoY - 36);
+  ctx.rotate(0.18);
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, -14);
+  ctx.lineTo(26, -3);
+  ctx.lineTo(0, 8);
+  ctx.lineTo(-26, -3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#FACC15';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(19, 0);
+  ctx.lineTo(23, 15);
+  ctx.stroke();
+  ctx.restore();
+
+  // "Learn • Practice • Play" cream capsule
+  const pillW = 400;
   const pillH = 38;
   const pillX = (W - pillW) / 2;
   const pillY = 114;
   roundRectPath(ctx, pillX, pillY, pillW, pillH, 19);
   ctx.fillStyle = '#FEFCE8';
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.8;
   ctx.strokeStyle = '#FACC15';
   ctx.stroke();
 
   ctx.textAlign = 'center';
-  ctx.font = `800 22px ${FONT_STACK}`;
+  ctx.font = `900 22px ${FONT_STACK}`;
   ctx.fillStyle = '#14532D';
-  ctx.fillText(tagText, W / 2, pillY + pillH / 2 + 1);
+  ctx.fillText('Learn • Practice • Play', W / 2, pillY + pillH / 2 + 1);
   ctx.restore();
 }
 
 /**
- * Generates an actual 1080 × 1920 portrait (9:16) PNG image for WhatsApp Status / Instagram Stories.
- * Strictly NEVER draws website URLs, Vercel branding, external links, app controls, or private PII.
+ * Generates an actual 1080 × 1920 portrait (9:16) digital award PNG suitable for WhatsApp Status & Instagram Stories.
+ * Seamless edge-to-edge 3D scene composition matching the 3 approved references.
+ * Strictly NEVER draws website URLs, Vercel branding, external links, app UI controls, or private PII.
  */
 export async function renderAchievementShareCardPng(
   achievement: StudentAchievementItem,
@@ -295,14 +482,7 @@ export async function renderAchievementShareCardPng(
   const filename = `DinoSpeak_${safeFileSlug}_1080x1920.png`;
 
   if (Platform.OS !== 'web' || typeof document === 'undefined') {
-    return {
-      dataUrl: '',
-      blob: null,
-      file: null,
-      width: W,
-      height: H,
-      filename,
-    };
+    return { dataUrl: '', blob: null, file: null, width: W, height: H, filename };
   }
 
   const canvas = document.createElement('canvas');
@@ -313,159 +493,144 @@ export async function renderAchievementShareCardPng(
     return { dataUrl: '', blob: null, file: null, width: W, height: H, filename };
   }
 
-  // Ensure fonts ready when supported
   if (typeof document !== 'undefined' && (document as any).fonts?.ready) {
     try {
       await (document as any).fonts.ready;
     } catch {
-      // continue
+      // continue cleanly
     }
   }
 
-  // 1. Base rich gradient background
+  const trimmedName = (options.displayName || '').trim();
+  const hasXp = Number(achievement.xp_earned || 0) > 0;
+  const hasCoins = Number(achievement.coins_earned || 0) > 0;
+  const hasRewards = hasXp || hasCoins;
+
+  // Dynamic vertical flow: when optional Name or Rewards are omitted, expand the 3D scene naturally
+  // so more of the full character & props show and zero empty gap appears in the lower poster!
+  const sceneHeight =
+    1080 + (hasRewards ? 0 : 120) + (trimmedName.length > 0 ? 0 : 72);
+  const plaqueY = sceneHeight - 154;
+
+  // 1. Rich Multi-Stop Base Background Gradient
   const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
   bgGrad.addColorStop(0, theme.bgTop);
-  bgGrad.addColorStop(0.52, theme.bgMid);
+  bgGrad.addColorStop(0.55, theme.bgMid);
   bgGrad.addColorStop(1, theme.bgBottom);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle celebratory sunburst rays in upper hero stage
-  ctx.save();
-  ctx.translate(W / 2, 595);
-  for (let i = 0; i < 16; i += 1) {
-    ctx.rotate((Math.PI * 2) / 16);
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(-42, -560);
-    ctx.lineTo(42, -560);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(254, 240, 138, 0.06)';
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // 2. Load & paint cute 3D baby dino artwork inside lush framed hero stage
+  // 2. Seamless Full-Bleed Upper-Half 3D Scene (NO rectangular border frame!)
   const artUri = resolveAssetUri(theme.artworkAsset);
   const heroImg = await loadHtmlImage(artUri);
-  const artTop = 212;
-  const artHeight = 778;
-  const artSideMargin = 48;
-  const artWidth = W - artSideMargin * 2;
-
-  ctx.save();
-  roundRectPath(ctx, artSideMargin, artTop, artWidth, artHeight, 44);
-  ctx.clip();
 
   if (heroImg && heroImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, sceneHeight);
+    ctx.clip();
+
     const imgAspect = heroImg.naturalWidth / heroImg.naturalHeight;
-    const boxAspect = artWidth / artHeight;
-    let drawW = artWidth;
-    let drawH = artHeight;
-    let drawX = artSideMargin;
-    let drawY = artTop;
-    const cropBias =
-      achievement.category === 'ultimate_adventure' ||
-      achievement.category === 'world_complete'
-        ? 0.46
-        : achievement.category === 'course_complete'
-          ? 0.22
-          : 0.36;
+    const boxAspect = W / sceneHeight;
+    let drawW = W;
+    let drawH = sceneHeight;
+    let drawX = 0;
+    let drawY = 0;
+
     if (imgAspect > boxAspect) {
-      drawH = artHeight;
+      drawH = sceneHeight;
       drawW = drawH * imgAspect;
-      drawX = artSideMargin - (drawW - artWidth) / 2;
+      drawX = -(drawW - W) / 2;
     } else {
-      drawW = artWidth;
+      drawW = W;
       drawH = drawW / imgAspect;
-      drawY = artTop - Math.max(0, (drawH - artHeight) * cropBias);
+      drawY = -Math.max(0, (drawH - sceneHeight) * theme.artFocusY);
     }
     ctx.drawImage(heroImg, drawX, drawY, drawW, drawH);
+
+    // Top atmospheric fade so DinoSpeak logo & ribbon shine clearly
+    const topFade = ctx.createLinearGradient(0, 0, 0, 210);
+    topFade.addColorStop(0, `${theme.bgTop}F2`);
+    topFade.addColorStop(0.55, `${theme.bgTop}88`);
+    topFade.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = topFade;
+    ctx.fillRect(0, 0, W, 210);
+
+    // Smooth bottom mist blend melting scene seamlessly into lower purple/emerald award pedestal!
+    const botFade = ctx.createLinearGradient(0, sceneHeight - 320, 0, sceneHeight);
+    botFade.addColorStop(0, 'rgba(0,0,0,0)');
+    botFade.addColorStop(0.55, `${theme.bgMid}CC`);
+    botFade.addColorStop(1, theme.bgMid);
+    ctx.fillStyle = botFade;
+    ctx.fillRect(0, sceneHeight - 320, W, 320);
+    ctx.restore();
   }
 
-  // Soft top & bottom gradient feathering inside art window so ribbons pop cleanly
-  const topScrim = ctx.createLinearGradient(0, artTop, 0, artTop + 130);
-  topScrim.addColorStop(0, `${theme.bgTop}E6`);
-  topScrim.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = topScrim;
-  ctx.fillRect(artSideMargin, artTop, artWidth, 130);
+  // Luminous magical ambient spotlight in lower section
+  const lowerGlow = ctx.createRadialGradient(W / 2, 1340, 60, W / 2, 1340, 560);
+  lowerGlow.addColorStop(0, 'rgba(250, 204, 21, 0.14)');
+  lowerGlow.addColorStop(0.55, 'rgba(139, 92, 246, 0.10)');
+  lowerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = lowerGlow;
+  ctx.fillRect(0, 880, W, H - 880);
 
-  const botScrim = ctx.createLinearGradient(0, artTop + artHeight - 170, 0, artTop + artHeight);
-  botScrim.addColorStop(0, 'rgba(0,0,0,0)');
-  botScrim.addColorStop(1, `${theme.bgBottom}F2`);
-  ctx.fillStyle = botScrim;
-  ctx.fillRect(artSideMargin, artTop + artHeight - 170, artWidth, 170);
-  ctx.restore();
-
-  // Outer gold portrait frame around hero illustration
-  ctx.save();
-  const frameGrad = ctx.createLinearGradient(0, artTop, W, artTop + artHeight);
-  frameGrad.addColorStop(0, theme.frameGoldLight);
-  frameGrad.addColorStop(0.5, theme.plaqueBorder);
-  frameGrad.addColorStop(1, theme.frameGoldDark);
-  roundRectPath(ctx, artSideMargin, artTop, artWidth, artHeight, 44);
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = frameGrad;
-  ctx.stroke();
-  ctx.restore();
-
-  // 3. Dynamic achievement crest overlay on hero (Rank #1/#2/#3 or Streak Days or Level Milestone)
+  // 3. Dynamic Floating Crest Overlay on Hero (Streak Days / Rank Medal / Level Badge)
   if (achievement.category === 'streak_milestone' && achievement.streak_days) {
     ctx.save();
-    const cx = W - 185;
-    const cy = 435;
-    const badgeGrad = ctx.createLinearGradient(cx - 75, cy - 85, cx + 75, cy + 85);
-    badgeGrad.addColorStop(0, '#FFFBEB');
-    badgeGrad.addColorStop(1, '#FDE047');
+    const cx = W - 156;
+    const cy = 415;
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 16;
+    ctx.shadowBlur = 18;
+    const bg = ctx.createLinearGradient(cx - 75, cy - 85, cx + 75, cy + 85);
+    bg.addColorStop(0, '#FFFBEB');
+    bg.addColorStop(1, '#FACC15');
     ctx.beginPath();
-    ctx.arc(cx, cy, 86, 0, Math.PI * 2);
-    ctx.fillStyle = badgeGrad;
+    ctx.arc(cx, cy, 82, 0, Math.PI * 2);
+    ctx.fillStyle = bg;
     ctx.fill();
+    ctx.shadowBlur = 0;
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#D97706';
     ctx.stroke();
-    ctx.shadowBlur = 0;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `900 54px ${FONT_STACK}`;
     ctx.fillStyle = '#9A3412';
     ctx.fillText(`${achievement.streak_days}`, cx, cy - 12);
-    ctx.font = `900 24px ${FONT_STACK}`;
-    ctx.fillStyle = '#6D28D9';
-    ctx.fillText(lang === 'ta' ? 'நாட்கள்' : 'DAYS', cx, cy + 34);
+    ctx.font = `900 22px ${FONT_STACK}`;
+    ctx.fillStyle = '#5B21B6';
+    ctx.fillText(lang === 'ta' ? 'நாட்கள்' : 'DAYS', cx, cy + 32);
     ctx.restore();
   } else if (achievement.category === 'live_quiz_top_three' && achievement.rank_position) {
     ctx.save();
-    const cx = W - 180;
+    const cx = W - 156;
     const cy = 385;
     const rankNum = achievement.rank_position;
-    const medalFill = rankNum === 1 ? '#FACC15' : rankNum === 2 ? '#E2E8F0' : '#FB923C';
-    const medalStroke = rankNum === 1 ? '#B45309' : rankNum === 2 ? '#475569' : '#9A3412';
+    const fill = rankNum === 1 ? '#FACC15' : rankNum === 2 ? '#E2E8F0' : '#FB923C';
+    const stroke = rankNum === 1 ? '#B45309' : rankNum === 2 ? '#475569' : '#9A3412';
     ctx.shadowColor = 'rgba(0,0,0,0.5)';
     ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.arc(cx, cy, 78, 0, Math.PI * 2);
-    ctx.fillStyle = medalFill;
+    ctx.fillStyle = fill;
     ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = medalStroke;
-    ctx.stroke();
     ctx.shadowBlur = 0;
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 50px ${FONT_STACK}`;
-    ctx.fillStyle = '#1E293B';
-    ctx.fillText(`#${rankNum}`, cx, cy - 6);
-    ctx.font = `900 20px ${FONT_STACK}`;
-    ctx.fillText(lang === 'ta' ? 'இடம்' : 'RANK', cx, cy + 34);
+    ctx.font = `900 48px ${FONT_STACK}`;
+    ctx.fillStyle = '#0F172A';
+    ctx.fillText(`#${rankNum}`, cx, cy - 8);
+    ctx.font = `900 19px ${FONT_STACK}`;
+    ctx.fillText(lang === 'ta' ? 'இடம்' : 'RANK', cx, cy + 32);
     ctx.restore();
   } else if (achievement.category === 'level_milestone' && achievement.level_number) {
     ctx.save();
-    const cx = W - 180;
+    const cx = W - 156;
     const cy = 385;
     ctx.shadowColor = 'rgba(0,0,0,0.5)';
     ctx.shadowBlur = 18;
@@ -473,213 +638,282 @@ export async function renderAchievementShareCardPng(
     ctx.arc(cx, cy, 78, 0, Math.PI * 2);
     ctx.fillStyle = '#FACC15';
     ctx.fill();
+    ctx.shadowBlur = 0;
     ctx.lineWidth = 6;
     ctx.strokeStyle = '#6D28D9';
     ctx.stroke();
-    ctx.shadowBlur = 0;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 20px ${FONT_STACK}`;
+    ctx.font = `900 19px ${FONT_STACK}`;
     ctx.fillStyle = '#4C1D95';
     ctx.fillText('LEVEL', cx, cy - 28);
-    ctx.font = `900 52px ${FONT_STACK}`;
+    ctx.font = `900 50px ${FONT_STACK}`;
     ctx.fillText(`${achievement.level_number}`, cx, cy + 16);
     ctx.restore();
   }
 
-  // 4. Scattered golden stars & sparkling confetti accents
-  const stars = [
-    { x: 96, y: 295, r: 24 },
-    { x: 984, y: 315, r: 22 },
-    { x: 112, y: 740, r: 20 },
-    { x: 968, y: 730, r: 24 },
-    { x: 95, y: 1445, r: 16 },
-    { x: 985, y: 1460, r: 16 },
-  ];
-  for (const st of stars) {
-    drawStar(ctx, st.x, st.y, 5, st.r, st.r * 0.45, '#FACC15', '#B45309', 2);
-  }
-  const sparkles = [
-    { x: 170, y: 195, s: 18 },
-    { x: 910, y: 195, s: 18 },
-    { x: 82, y: 1180, s: 16 },
-    { x: 998, y: 1180, s: 16 },
-    { x: 145, y: 1690, s: 16 },
-    { x: 935, y: 1690, s: 16 },
-  ];
-  for (const sp of sparkles) {
-    drawSparkle4(ctx, sp.x, sp.y, sp.s, '#FEF08A');
-  }
+  // 4. Celebratory Confetti, Stars & Sparkles + Foliage
+  drawCornerFoliage(ctx, W, H);
+  drawConfettiPieces(ctx, W);
+  drawGoldStar3D(ctx, 88, 315, 22, 10);
+  drawGoldStar3D(ctx, W - 88, 315, 22, 10);
+  drawGoldStar3D(ctx, 94, 710, 18, 8);
+  drawGoldStar3D(ctx, W - 94, 700, 20, 9);
+  drawSparkle4(ctx, 182, 146, 15, '#FEF08A');
+  drawSparkle4(ctx, W - 182, 146, 15, '#FEF08A');
+  drawSparkle4(ctx, 64, 1185, 16, '#FEF08A');
+  drawSparkle4(ctx, W - 64, 1185, 16, '#FEF08A');
+  drawSparkle4(ctx, 128, 1690, 14, '#FDE047');
+  drawSparkle4(ctx, W - 128, 1690, 14, '#FDE047');
 
-  // 5. Top DinoSpeak Logo + Tagline
+  // 5. Top DinoSpeak Brand Logo & Tagline
   drawDinoSpeakHeader(ctx, W);
 
-  // 6. Curved Metallic "Achievement Unlocked!" Ribbon
+  // 6. Sculpted Folded-Tail Ribbon ("Achievement Unlocked!")
   const topRibW = 790;
-  const topRibH = 68;
+  const topRibH = 66;
   const topRibX = (W - topRibW) / 2;
-  const topRibY = 172;
+  const topRibY = 166;
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-  ctx.shadowBlur = 16;
-  ctx.shadowOffsetY = 5;
-  const topRibGrad = ctx.createLinearGradient(topRibX, topRibY, topRibX, topRibY + topRibH);
-  topRibGrad.addColorStop(0, theme.topRibbonBgTop);
-  topRibGrad.addColorStop(1, theme.topRibbonBgBottom);
-  roundRectPath(ctx, topRibX, topRibY, topRibW, topRibH, 34);
-  ctx.fillStyle = topRibGrad;
+  // Ribbon swallowtail ends left/right
+  ctx.fillStyle = theme.frameGoldDark;
+  ctx.beginPath();
+  ctx.moveTo(topRibX - 38, topRibY + 14);
+  ctx.lineTo(topRibX + 20, topRibY + 14);
+  ctx.lineTo(topRibX + 20, topRibY + topRibH + 8);
+  ctx.lineTo(topRibX - 38, topRibY + topRibH + 8);
+  ctx.lineTo(topRibX - 18, topRibY + topRibH / 2 + 11);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(topRibX + topRibW + 38, topRibY + 14);
+  ctx.lineTo(topRibX + topRibW - 20, topRibY + 14);
+  ctx.lineTo(topRibX + topRibW - 20, topRibY + topRibH + 8);
+  ctx.lineTo(topRibX + topRibW + 38, topRibY + topRibH + 8);
+  ctx.lineTo(topRibX + topRibW + 18, topRibY + topRibH / 2 + 11);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowColor = 'rgba(0,0,0,0.48)';
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetY = 4;
+  const trGrad = ctx.createLinearGradient(topRibX, topRibY, topRibX, topRibY + topRibH);
+  trGrad.addColorStop(0, theme.topRibbonBgTop);
+  trGrad.addColorStop(1, theme.topRibbonBgBottom);
+  roundRectPath(ctx, topRibX, topRibY, topRibW, topRibH, 33);
+  ctx.fillStyle = trGrad;
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.lineWidth = 4;
   ctx.strokeStyle = theme.frameGoldLight;
   ctx.stroke();
 
+  const topBannerLabel = lang === 'ta' ? '✨ சாதனை திறக்கப்பட்டது! ✨' : '✨ Achievement Unlocked! ✨';
+  const topFontSz = fitFontSize(ctx, topBannerLabel, 34, 24, topRibW - 70);
+  ctx.font = `900 ${topFontSz}px ${FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const topBannerLabel =
-    lang === 'ta' ? '✨ சாதனை திறக்கப்பட்டது! ✨' : '✨ Achievement Unlocked! ✨';
-  const topFontSz = fitFontSize(ctx, topBannerLabel, 34, 24, topRibW - 60);
-  ctx.font = `900 ${topFontSz}px ${FONT_STACK}`;
   ctx.fillStyle = '#FEF08A';
   ctx.fillText(topBannerLabel, W / 2, topRibY + topRibH / 2 + 1);
   ctx.restore();
 
-  // 7. Grand Ornamental Achievement Title Plaque (Y = 930..1120)
-  const plaqueW = 920;
-  const plaqueH = 168;
+  // 7. Grand Ornamental Golden Award Title Shield/Plaque
+  const plaqueW = 910;
+  const plaqueH = 166;
   const plaqueX = (W - plaqueW) / 2;
-  const plaqueY = 936;
+
+  // Flanking folded golden ribbon wings behind main plaque
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 22;
+  ctx.fillStyle = theme.frameGoldDark;
+  ctx.beginPath();
+  ctx.moveTo(plaqueX - 54, plaqueY + 28);
+  ctx.lineTo(plaqueX + 20, plaqueY + 28);
+  ctx.lineTo(plaqueX + 20, plaqueY + plaqueH - 18);
+  ctx.lineTo(plaqueX - 54, plaqueY + plaqueH - 18);
+  ctx.lineTo(plaqueX - 30, plaqueY + plaqueH / 2 + 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(plaqueX + plaqueW + 54, plaqueY + 28);
+  ctx.lineTo(plaqueX + plaqueW - 20, plaqueY + 28);
+  ctx.lineTo(plaqueX + plaqueW - 20, plaqueY + plaqueH - 18);
+  ctx.lineTo(plaqueX + plaqueW + 54, plaqueY + plaqueH - 18);
+  ctx.lineTo(plaqueX + plaqueW + 30, plaqueY + plaqueH / 2 + 5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowColor = 'rgba(0,0,0,0.58)';
+  ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 8;
   const plGrad = ctx.createLinearGradient(plaqueX, plaqueY, plaqueX, plaqueY + plaqueH);
   plGrad.addColorStop(0, theme.plaqueBgTop);
   plGrad.addColorStop(1, theme.plaqueBgBottom);
-  roundRectPath(ctx, plaqueX, plaqueY, plaqueW, plaqueH, 38);
+  roundRectPath(ctx, plaqueX, plaqueY, plaqueW, plaqueH, 42);
   ctx.fillStyle = plGrad;
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = theme.plaqueBorder;
+
+  const goldRimGrad = ctx.createLinearGradient(plaqueX, plaqueY, plaqueX + plaqueW, plaqueY + plaqueH);
+  goldRimGrad.addColorStop(0, '#FEF9C3');
+  goldRimGrad.addColorStop(0.5, theme.plaqueBorder);
+  goldRimGrad.addColorStop(1, theme.frameGoldDark);
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = goldRimGrad;
   ctx.stroke();
   ctx.restore();
 
-  drawLaurelSprig(ctx, plaqueX + 58, plaqueY + plaqueH - 28, 1, 1.15);
-  drawLaurelSprig(ctx, plaqueX + plaqueW - 58, plaqueY + plaqueH - 28, -1, 1.15);
+  // Royal crown jewel perched at top center of title plaque + crisp pointed golden laurels!
+  drawCrownCrest(ctx, W / 2, plaqueY - 4);
+  drawOrnamentalLaurel(ctx, plaqueX + 42, plaqueY + plaqueH - 22, 1, 1.08);
+  drawOrnamentalLaurel(ctx, plaqueX + plaqueW - 42, plaqueY + plaqueH - 22, -1, 1.08);
 
   const mainTitle = lang === 'ta' ? achievement.title_ta || achievement.title_en : achievement.title_en;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  let titleFontSize = 58;
+  let titleFontSize = 56;
   ctx.font = `900 ${titleFontSize}px ${FONT_STACK}`;
-  let titleLines = wrapTextLines(ctx, mainTitle, plaqueW - 190, 2);
+  let titleLines = wrapTextLines(ctx, mainTitle, plaqueW - 210, 2);
   while (
-    titleFontSize > 34 &&
-    (titleLines.some((l) => ctx.measureText(l).width > plaqueW - 185) || titleLines.length > 2)
+    titleFontSize > 32 &&
+    (titleLines.some((l) => ctx.measureText(l).width > plaqueW - 205) || titleLines.length > 2)
   ) {
     titleFontSize -= 3;
     ctx.font = `900 ${titleFontSize}px ${FONT_STACK}`;
-    titleLines = wrapTextLines(ctx, mainTitle, plaqueW - 190, 2);
+    titleLines = wrapTextLines(ctx, mainTitle, plaqueW - 205, 2);
   }
   const lineGap = titleFontSize * 1.14;
-  const startTextY =
-    plaqueY + plaqueH / 2 - ((titleLines.length - 1) * lineGap) / 2;
+  const startTextY = plaqueY + plaqueH / 2 + 4 - ((titleLines.length - 1) * lineGap) / 2;
+  const isLightPlaque =
+    theme.plaqueBgTop === '#FACC15' ||
+    theme.plaqueBgTop === '#EAB308' ||
+    theme.plaqueBgTop === '#F59E0B';
 
-  const isLightPlaque = theme.plaqueBgTop === '#FACC15' || theme.plaqueBgTop === '#F59E0B';
   titleLines.forEach((line, idx) => {
     const ly = startTextY + idx * lineGap;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = isLightPlaque ? '#78350F' : '#1E1B4B';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 9;
     ctx.strokeText(line, W / 2, ly);
-    ctx.fillStyle = isLightPlaque ? '#FEFCE8' : '#FDE047';
+    ctx.fillStyle = isLightPlaque ? '#FFFFFF' : '#FEF08A';
     ctx.fillText(line, W / 2, ly);
   });
   ctx.restore();
 
-  // 8. Privacy-Friendly Student Name Scroll Ribbon (Y = 1126..1216)
-  const nameRibbonW = 730;
-  const nameRibbonH = 78;
-  const nameRibbonX = (W - nameRibbonW) / 2;
-  const nameRibbonY = 1126;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.35)';
-  ctx.shadowBlur = 12;
-  roundRectPath(ctx, nameRibbonX, nameRibbonY, nameRibbonW, nameRibbonH, 39);
-  ctx.fillStyle = '#FEFCE8';
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 4.5;
-  ctx.strokeStyle = '#F59E0B';
-  ctx.stroke();
+  // Dynamic Y cursor below main plaque so hidden Name / hidden Rewards close gaps naturally!
+  let cursorY = plaqueY + plaqueH + 22;
 
-  const cleanStudentName = (options.displayName || '').trim() || (lang === 'ta' ? 'டினோஸ்பீக் சாம்பியன்' : 'DinoSpeak Champion');
-  const displayLabel = `👤 ${cleanStudentName}`;
-  const nameFontSz = fitFontSize(ctx, displayLabel, 38, 22, nameRibbonW - 90, '900');
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `900 ${nameFontSz}px ${FONT_STACK}`;
-  ctx.fillStyle = '#14532D';
-  ctx.fillText(displayLabel, W / 2, nameRibbonY + nameRibbonH / 2 + 1);
-  ctx.restore();
+  // 8. Optional Privacy-Safe Student Name Scroll Ribbon (OMITTED cleanly when Hide Name is active!)
+  if (trimmedName.length > 0) {
+    const nameRibW = 700;
+    const nameRibH = 74;
+    const nameRibX = (W - nameRibW) / 2;
+    const nameRibY = cursorY;
 
-  // 9. Subtitle & Achievement-Specific Detail Panels (Y = 1226..1470)
+    ctx.save();
+    // Folded gold ribbon tails
+    ctx.fillStyle = '#D97706';
+    ctx.beginPath();
+    ctx.moveTo(nameRibX - 30, nameRibY + 14);
+    ctx.lineTo(nameRibX + 12, nameRibY + 14);
+    ctx.lineTo(nameRibX + 12, nameRibY + nameRibH - 6);
+    ctx.lineTo(nameRibX - 30, nameRibY + nameRibH - 6);
+    ctx.lineTo(nameRibX - 14, nameRibY + nameRibH / 2 + 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(nameRibX + nameRibW + 30, nameRibY + 14);
+    ctx.lineTo(nameRibX + nameRibW - 12, nameRibY + 14);
+    ctx.lineTo(nameRibX + nameRibW - 12, nameRibY + nameRibH - 6);
+    ctx.lineTo(nameRibX + nameRibW + 30, nameRibY + nameRibH - 6);
+    ctx.lineTo(nameRibX + nameRibW + 14, nameRibY + nameRibH / 2 + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.shadowColor = 'rgba(0,0,0,0.38)';
+    ctx.shadowBlur = 12;
+    roundRectPath(ctx, nameRibX, nameRibY, nameRibW, nameRibH, 37);
+    ctx.fillStyle = '#FEFCE8';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = '#F59E0B';
+    ctx.stroke();
+
+    const displayLabel = `👤  ${trimmedName}`;
+    const nameFontSz = fitFontSize(ctx, displayLabel, 36, 22, nameRibW - 90, '900');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 ${nameFontSz}px ${FONT_STACK}`;
+    ctx.fillStyle = '#14532D';
+    ctx.fillText(displayLabel, W / 2, nameRibY + nameRibH / 2 + 1);
+    ctx.restore();
+
+    cursorY += nameRibH + 20;
+  } else {
+    cursorY += 16;
+  }
+
+  // 9. Luminous Achievement Detail Parchment Card
   const subtitleTxt =
-    lang === 'ta'
-      ? achievement.subtitle_ta || achievement.subtitle_en
-      : achievement.subtitle_en;
+    lang === 'ta' ? achievement.subtitle_ta || achievement.subtitle_en : achievement.subtitle_en;
   const detailTxt =
     lang === 'ta'
       ? achievement.description_ta || achievement.description_en
       : achievement.description_en;
 
-  // Main detail cream card
-  const infoCardW = 910;
-  const infoCardH = 118;
+  const infoCardW = 916;
+  const infoCardH = 120;
   const infoCardX = (W - infoCardW) / 2;
-  const infoCardY = 1230;
+  const infoCardY = cursorY;
+
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.35)';
-  ctx.shadowBlur = 14;
-  roundRectPath(ctx, infoCardX, infoCardY, infoCardW, infoCardH, 30);
+  ctx.shadowColor = 'rgba(253, 224, 71, 0.55)';
+  ctx.shadowBlur = 24;
+  roundRectPath(ctx, infoCardX, infoCardY, infoCardW, infoCardH, 32);
   ctx.fillStyle = theme.pillBg;
   ctx.fill();
   ctx.shadowBlur = 0;
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = theme.frameGoldLight;
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#FACC15';
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `900 38px ${FONT_STACK}`;
-  const detailLines = wrapTextLines(ctx, detailTxt, infoCardW - 70, 2);
+  const detailLines = wrapTextLines(ctx, detailTxt, infoCardW - 76, 2);
   let detFontSz = 38;
-  while (detFontSz > 24 && detailLines.some((l) => ctx.measureText(l).width > infoCardW - 70)) {
+  while (detFontSz > 24 && detailLines.some((l) => ctx.measureText(l).width > infoCardW - 76)) {
     detFontSz -= 2;
     ctx.font = `900 ${detFontSz}px ${FONT_STACK}`;
   }
   ctx.fillStyle = theme.pillText;
-  const dGap = detFontSz * 1.16;
+  const dGap = detFontSz * 1.18;
   const dStartY = infoCardY + infoCardH / 2 - ((detailLines.length - 1) * dGap) / 2;
   detailLines.forEach((l, i) => ctx.fillText(l, W / 2, dStartY + i * dGap));
   ctx.restore();
 
-  // Secondary subtitle pill
-  const subPillW = 740;
+  cursorY += infoCardH + 18;
+
+  // Secondary emerald/indigo pill with flanking stars
+  const subPillW = 750;
   const subPillH = 54;
   const subPillX = (W - subPillW) / 2;
-  const subPillY = 1368;
+  const subPillY = cursorY;
   ctx.save();
   roundRectPath(ctx, subPillX, subPillY, subPillW, subPillH, 27);
-  ctx.fillStyle = 'rgba(6, 78, 59, 0.88)';
+  ctx.fillStyle = 'rgba(6, 78, 59, 0.92)';
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = theme.frameGoldLight;
   ctx.stroke();
-  const subSize = fitFontSize(ctx, subtitleTxt, 28, 19, subPillW - 60, '800');
+
+  drawGoldStar3D(ctx, subPillX + 34, subPillY + subPillH / 2, 12, 5.5);
+  drawGoldStar3D(ctx, subPillX + subPillW - 34, subPillY + subPillH / 2, 12, 5.5);
+
+  const subSize = fitFontSize(ctx, subtitleTxt, 27, 19, subPillW - 110, '800');
   ctx.font = `800 ${subSize}px ${FONT_STACK}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -687,109 +921,133 @@ export async function renderAchievementShareCardPng(
   ctx.fillText(subtitleTxt, W / 2, subPillY + subPillH / 2 + 1);
   ctx.restore();
 
-  // 10. Conditional XP & Dino Coins Reward Panels (STRICTLY hidden when 0!)
-  const hasXp = Number(achievement.xp_earned || 0) > 0;
-  const hasCoins = Number(achievement.coins_earned || 0) > 0;
-  let footerStartY = 1465;
+  cursorY += subPillH + 24;
 
+  // 10. Conditional 3D Jewel XP & Dino Coins Reward Panels (Strictly omitted when 0!)
   if (hasXp || hasCoins) {
-    const rewY = 1456;
+    const rewY = cursorY;
     const rewH = 128;
-    const drawRewardTile = (
+    const drawRewardPanel = (
       tx: number,
       tw: number,
-      iconText: string,
+      kind: 'xp' | 'coins',
       valueText: string,
       labelText: string
     ) => {
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.4)';
-      ctx.shadowBlur = 14;
+      ctx.shadowColor = 'rgba(0,0,0,0.42)';
+      ctx.shadowBlur = 16;
       const rg = ctx.createLinearGradient(tx, rewY, tx, rewY + rewH);
       rg.addColorStop(0, theme.rewardBoxBgTop);
       rg.addColorStop(1, theme.rewardBoxBgBottom);
-      roundRectPath(ctx, tx, rewY, tw, rewH, 32);
+      roundRectPath(ctx, tx, rewY, tw, rewH, 34);
       ctx.fillStyle = rg;
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.5;
       ctx.strokeStyle = theme.frameGoldLight;
       ctx.stroke();
 
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = `900 54px ${FONT_STACK}`;
-      ctx.fillText(iconText, tx + 28, rewY + rewH / 2);
+      if (kind === 'xp') {
+        drawGoldStar3D(ctx, tx + 64, rewY + rewH / 2, 34, 15);
+      } else {
+        drawDinoCoin3D(ctx, tx + 64, rewY + rewH / 2, 33);
+      }
 
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.font = `900 44px ${FONT_STACK}`;
       ctx.fillStyle = theme.rewardValueText;
-      ctx.fillText(valueText, tx + tw / 2 + 34, rewY + rewH / 2 - 18);
+      ctx.fillText(valueText, tx + tw / 2 + 34, rewY + rewH / 2 - 17);
 
-      ctx.font = `800 24px ${FONT_STACK}`;
+      ctx.font = `800 23px ${FONT_STACK}`;
       ctx.fillStyle = theme.rewardBoxText;
       ctx.fillText(labelText, tx + tw / 2 + 34, rewY + rewH / 2 + 26);
       ctx.restore();
     };
 
     if (hasXp && hasCoins) {
-      const tileW = 425;
+      const tileW = 428;
       const gap = 36;
       const leftX = (W - (tileW * 2 + gap)) / 2;
-      drawRewardTile(
+      drawRewardPanel(
         leftX,
         tileW,
-        '⭐',
+        'xp',
         `+${achievement.xp_earned}`,
         lang === 'ta' ? 'பெற்ற XP' : 'XP Earned'
       );
-      drawRewardTile(
+      drawRewardPanel(
         leftX + tileW + gap,
         tileW,
-        '🪙',
+        'coins',
         `+${achievement.coins_earned}`,
         lang === 'ta' ? 'டினோ நாணயங்கள்' : 'Dino Coins'
       );
     } else if (hasXp) {
       const tileW = 540;
       const leftX = (W - tileW) / 2;
-      drawRewardTile(
+      drawRewardPanel(
         leftX,
         tileW,
-        '⭐',
+        'xp',
         `+${achievement.xp_earned} XP`,
         lang === 'ta' ? 'சாதனை XP' : 'Achievement XP Earned'
       );
     } else if (hasCoins) {
       const tileW = 540;
       const leftX = (W - tileW) / 2;
-      drawRewardTile(
+      drawRewardPanel(
         leftX,
         tileW,
-        '🪙',
+        'coins',
         `+${achievement.coins_earned}`,
         lang === 'ta' ? 'பெற்ற நாணயங்கள்' : 'Dino Coins Earned'
       );
     }
-    footerStartY = 1622;
+    cursorY += rewH + 26;
+  } else {
+    cursorY += 18;
   }
 
-  // 11. Natural Closing Footer: Congratulatory Banner + Achievement Date + Decorative Leaves
-  //     STRICTLY ZERO WEBSITE URL, ZERO VERCEL BRANDING, ZERO FOOTER LINKS!
+  // Push bottom footer cleanly below last section with balanced spacing
+  const cRibY = Math.min(Math.max(cursorY + 8, H - 250), H - 220);
+
+  // 11. Flowing Metallic Gold Swallowtail Congratulations Banner + Achievement Date
+  //     STRICTLY ZERO WEBSITE URL, ZERO VERCEL BRANDING, ZERO APP NAVIGATION!
   const congText =
     lang === 'ta'
       ? achievement.congrats_ta || 'வாழ்த்துக்கள், சாம்பியன்!'
       : achievement.congrats_en || 'Congratulations!';
-  const cRibW = 790;
+  const cRibW = 780;
   const cRibH = 82;
   const cRibX = (W - cRibW) / 2;
-  const cRibY = footerStartY;
 
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.42)';
+  // Swallowtail ends
+  ctx.fillStyle = '#B45309';
+  ctx.beginPath();
+  ctx.moveTo(cRibX - 42, cRibY + 12);
+  ctx.lineTo(cRibX + 16, cRibY + 12);
+  ctx.lineTo(cRibX + 16, cRibY + cRibH + 8);
+  ctx.lineTo(cRibX - 42, cRibY + cRibH + 8);
+  ctx.lineTo(cRibX - 20, cRibY + cRibH / 2 + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(cRibX + cRibW + 42, cRibY + 12);
+  ctx.lineTo(cRibX + cRibW - 16, cRibY + 12);
+  ctx.lineTo(cRibX + cRibW - 16, cRibY + cRibH + 8);
+  ctx.lineTo(cRibX + cRibW + 42, cRibY + cRibH + 8);
+  ctx.lineTo(cRibX + cRibW + 20, cRibY + cRibH / 2 + 10);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
   ctx.shadowBlur = 14;
   const cgGrad = ctx.createLinearGradient(cRibX, cRibY, cRibX, cRibY + cRibH);
-  cgGrad.addColorStop(0, '#FDE047');
+  cgGrad.addColorStop(0, '#FEF08A');
+  cgGrad.addColorStop(0.5, '#FACC15');
   cgGrad.addColorStop(1, '#F59E0B');
   roundRectPath(ctx, cRibX, cRibY, cRibW, cRibH, 26);
   ctx.fillStyle = cgGrad;
@@ -810,36 +1068,31 @@ export async function renderAchievementShareCardPng(
   // Achievement Date Pill
   const dateStr = formatAchievementDate(achievement.achieved_at, lang);
   const dateLine = `📅  ${dateStr}`;
-  const dateY = cRibY + cRibH + 62;
+  const dateY = cRibY + cRibH + 58;
   ctx.save();
   const dPillW = 470;
-  const dPillH = 54;
-  roundRectPath(ctx, (W - dPillW) / 2, dateY - dPillH / 2, dPillW, dPillH, 27);
-  ctx.fillStyle = 'rgba(2, 44, 34, 0.72)';
+  const dPillH = 52;
+  roundRectPath(ctx, (W - dPillW) / 2, dateY - dPillH / 2, dPillW, dPillH, 26);
+  ctx.fillStyle = 'rgba(2, 44, 34, 0.78)';
   ctx.fill();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(253, 224, 71, 0.75)';
+  ctx.strokeStyle = 'rgba(253, 224, 71, 0.8)';
   ctx.stroke();
 
-  drawLaurelSprig(ctx, (W - dPillW) / 2 - 22, dateY + 20, 1, 0.72);
-  drawLaurelSprig(ctx, (W + dPillW) / 2 + 22, dateY + 20, -1, 0.72);
+  drawGoldStar3D(ctx, (W - dPillW) / 2 - 26, dateY, 12, 5.5);
+  drawGoldStar3D(ctx, (W + dPillW) / 2 + 26, dateY, 12, 5.5);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const dFontSz = fitFontSize(ctx, dateLine, 28, 20, dPillW - 44, '800');
+  const dFontSz = fitFontSize(ctx, dateLine, 27, 19, dPillW - 44, '800');
   ctx.font = `800 ${dFontSz}px ${FONT_STACK}`;
   ctx.fillStyle = '#FEFCE8';
   ctx.fillText(dateLine, W / 2, dateY + 1);
   ctx.restore();
 
-  // Bottom decorative jungle leaves framing the corners nicely
-  drawLaurelSprig(ctx, 115, H - 34, 1, 1.8);
-  drawLaurelSprig(ctx, W - 115, H - 34, -1, 1.8);
-  drawStar(ctx, W / 2, H - 58, 5, 22, 10, '#FACC15', '#B45309', 2);
-
-  // Outer gilded card perimeter trim
+  // Subtle metallic outer award frame
   ctx.save();
-  ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
   ctx.lineWidth = 10;
   roundRectPath(ctx, 14, 14, W - 28, H - 28, 36);
   ctx.stroke();

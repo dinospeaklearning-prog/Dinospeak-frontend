@@ -91,12 +91,11 @@ export function DinoAchievementProvider({
       if (!mountedRef.current) return;
       setAchievements(data.achievements || []);
       setPrivacyFirstName(data.privacy_first_name || 'Champion');
-      setCelebrationQueue((prev) => {
-        const byId = new Map<number, StudentAchievementItem>();
-        for (const item of prev) byId.set(item.id, item);
-        for (const qItem of data.uncelebrated_queue || []) byId.set(qItem.id, qItem);
-        return Array.from(byId.values());
-      });
+      // Never stack multiple historical popups consecutively; show at most 1 fresh uncelebrated popup
+      const freshTop = (data.uncelebrated_queue || [])[0] || null;
+      if (freshTop) {
+        setCelebrationQueue((prev) => (prev.length > 0 ? prev : [freshTop]));
+      }
     } catch {
       // Non-fatal network guard
     } finally {
@@ -151,46 +150,40 @@ export function DinoAchievementProvider({
     [apiUrl, sessionToken]
   );
 
+  const markAllCelebratedOnServer = useCallback(async () => {
+    if (!sessionToken) return;
+    try {
+      await fetch(`${apiUrl}/student/achievements/celebrate-all`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${sessionToken}` },
+      });
+    } catch {
+      // ignore
+    }
+  }, [apiUrl, sessionToken]);
+
   const activeCelebration =
     pauseCount === 0 && !shareTarget && isStudentPortalRoute()
       ? celebrationQueue[0] || null
       : null;
 
-  const dismissCurrentCelebration = useCallback(
-    (clearAll: boolean) => {
-      const cur = celebrationQueue[0];
-      if (!cur) return;
-      if (clearAll) {
-        const toAck = [...celebrationQueue];
-        setCelebrationQueue([]);
-        toAck.forEach((a) => void markCelebratedOnServer(a.id));
-        setAchievements((prev) =>
-          prev.map((p) =>
-            toAck.some((t) => t.id === p.id) && !p.celebrated_at
-              ? { ...p, celebrated_at: new Date().toISOString() }
-              : p
-          )
-        );
-      } else {
-        void markCelebratedOnServer(cur.id);
-        setCelebrationQueue((prev) => prev.slice(1));
-        setAchievements((prev) =>
-          prev.map((p) =>
-            p.id === cur.id && !p.celebrated_at
-              ? { ...p, celebrated_at: new Date().toISOString() }
-              : p
-          )
-        );
-      }
-    },
-    [celebrationQueue, markCelebratedOnServer]
-  );
+  const dismissCurrentCelebration = useCallback(() => {
+    if (celebrationQueue.length === 0) return;
+    setCelebrationQueue([]);
+    void markAllCelebratedOnServer();
+    setAchievements((prev) =>
+      prev.map((p) => (p.celebrated_at ? p : { ...p, celebrated_at: new Date().toISOString() }))
+    );
+  }, [celebrationQueue.length, markAllCelebratedOnServer]);
 
   const openSharePreview = useCallback(
     (ach: StudentAchievementItem) => {
       if (!ach.celebrated_at) {
         void markCelebratedOnServer(ach.id);
-        setCelebrationQueue((prev) => prev.filter((item) => item.id !== ach.id));
+        setCelebrationQueue([]);
+        setAchievements((prev) =>
+          prev.map((p) => (p.id === ach.id ? { ...p, celebrated_at: new Date().toISOString() } : p))
+        );
       }
       setShareTarget(ach);
     },
@@ -266,10 +259,8 @@ export function DinoAchievementProvider({
       <DinoAchievementCelebrationModal
         visible={Boolean(activeCelebration)}
         achievement={activeCelebration}
-        queueRemainingCount={Math.max(0, celebrationQueue.length - 1)}
         onShare={(ach) => openSharePreview(ach)}
-        onContinue={() => dismissCurrentCelebration(false)}
-        onClose={() => dismissCurrentCelebration(true)}
+        onClose={dismissCurrentCelebration}
       />
 
       <DinoAchievementShareModal

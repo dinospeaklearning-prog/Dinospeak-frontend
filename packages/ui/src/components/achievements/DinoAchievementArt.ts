@@ -1,4 +1,5 @@
 /// <reference path="../../assets.d.ts" />
+import achBadgeShield from '../../assets/achievements/ach-badge-shield.webp';
 import achBronzeMedal from '../../assets/achievements/ach-bronze-medal.webp';
 import achCourseGraduate from '../../assets/achievements/ach-course-graduate.webp';
 import achModuleListening from '../../assets/achievements/ach-module-listening.webp';
@@ -9,9 +10,13 @@ import achSilverMedal from '../../assets/achievements/ach-silver-medal.webp';
 import achStreakShield from '../../assets/achievements/ach-streak-shield.webp';
 import achTrophyGold from '../../assets/achievements/ach-trophy-gold.webp';
 import achUltimateChampion from '../../assets/achievements/ach-ultimate-champion.webp';
+import achWordWizard from '../../assets/achievements/ach-word-wizard.webp';
+import achWorldExplorer from '../../assets/achievements/ach-world-explorer.webp';
 
 export interface AchievementThemeStyle {
   artworkAsset: any;
+  /** Vertical focal anchor [0..1] inside full-bleed hero zone so dino + props never crop awkwardly */
+  artFocusY: number;
   bgTop: string;
   bgMid: string;
   bgBottom: string;
@@ -40,6 +45,7 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
   if (tk === 'quiz_rank_2') {
     return {
       artworkAsset: achSilverMedal,
+      artFocusY: 0.25,
       bgTop: '#0F172A',
       bgMid: '#1E3A8A',
       bgBottom: '#0F172A',
@@ -66,6 +72,7 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
   if (tk === 'quiz_rank_3') {
     return {
       artworkAsset: achBronzeMedal,
+      artFocusY: 0.28,
       bgTop: '#14532D',
       bgMid: '#78350F',
       bgBottom: '#1C1917',
@@ -88,10 +95,16 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
-  // B1 / A: Perfect Score Champion & Quiz Rank 1
-  if (tk === 'quiz_perfect' || tk === 'quiz_rank_1' || category === 'live_quiz_full_marks') {
+  // A / B1 / Golden Egg 100%: Golden Star Trophy Champion
+  if (
+    tk === 'quiz_perfect' ||
+    tk === 'quiz_rank_1' ||
+    tk === 'badge_perfect_trophy' ||
+    category === 'live_quiz_full_marks'
+  ) {
     return {
       artworkAsset: achTrophyGold,
+      artFocusY: 0.36,
       bgTop: '#064E3B',
       bgMid: '#15803D',
       bgBottom: '#022C22',
@@ -114,18 +127,71 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
+  // C1: Word Wizard, Vocab Explorer, Grammar Guardian, Sentence Architect
+  if (tk === 'badge_word_wizard') {
+    return {
+      artworkAsset: achWordWizard,
+      artFocusY: 0.32,
+      bgTop: '#0F172A',
+      bgMid: '#4C1D95',
+      bgBottom: '#042F2E',
+      frameGoldLight: '#FDE047',
+      frameGoldDark: '#7C3AED',
+      plaqueBgTop: '#5B21B6',
+      plaqueBgBottom: '#3B0764',
+      plaqueBorder: '#FACC15',
+      pillBg: '#FAF5FF',
+      pillText: '#4C1D95',
+      accentColor: '#C084FC',
+      topRibbonBgTop: '#6D28D9',
+      topRibbonBgBottom: '#4C1D95',
+      rewardBoxBgTop: '#FFFBEB',
+      rewardBoxBgBottom: '#F3E8FF',
+      rewardBoxText: '#581C87',
+      rewardValueText: '#6D28D9',
+      congratsScriptColor: '#FDE047',
+    };
+  }
+
+  // C2: General Special Badges (Jeweled Purple & Gold Shield Dino - distinct from Crown!)
+  if (tk === 'badge_shield' || (category === 'special_badge' && !tk.startsWith('badge_') && !tk.startsWith('world_') && tk !== 'ultimate_champion')) {
+    return {
+      artworkAsset: achBadgeShield,
+      artFocusY: 0.30,
+      bgTop: '#064E3B',
+      bgMid: '#312E81',
+      bgBottom: '#022C22',
+      frameGoldLight: '#FDE047',
+      frameGoldDark: '#6D28D9',
+      plaqueBgTop: '#4C1D95',
+      plaqueBgBottom: '#2E1065',
+      plaqueBorder: '#FACC15',
+      pillBg: '#FEFCE8',
+      pillText: '#4C1D95',
+      accentColor: '#FACC15',
+      topRibbonBgTop: '#047857',
+      topRibbonBgBottom: '#064E3B',
+      rewardBoxBgTop: '#FFFBEB',
+      rewardBoxBgBottom: '#EDE9FE',
+      rewardBoxText: '#4C1D95',
+      rewardValueText: '#6D28D9',
+      congratsScriptColor: '#FDE047',
+    };
+  }
+
   // D: Streak Milestones (7, 30, 100)
   if (tk.startsWith('streak_') || category === 'streak_milestone') {
     const is100 = tk === 'streak_100';
     return {
       artworkAsset: achStreakShield,
+      artFocusY: 0.35,
       bgTop: is100 ? '#1E1B4B' : '#0B3B2E',
       bgMid: is100 ? '#581C87' : '#3B0764',
       bgBottom: '#052E16',
       frameGoldLight: '#FDE047',
       frameGoldDark: '#C2410C',
-      plaqueBgTop: is100 ? '#F59E0B' : '#FACC15',
-      plaqueBgBottom: '#D97706',
+      plaqueBgTop: is100 ? '#D97706' : '#EAB308',
+      plaqueBgBottom: '#B45309',
       plaqueBorder: '#FEF08A',
       pillBg: '#FFFBEB',
       pillText: '#4C1D95',
@@ -140,10 +206,11 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
-  // F & E: Ultimate Champion & Individual Worlds
+  // F: Ultimate Adventure World Champion (10 Worlds & 100 Rounds)
   if (tk === 'ultimate_champion' || category === 'ultimate_adventure') {
     return {
       artworkAsset: achUltimateChampion,
+      artFocusY: 0.42,
       bgTop: '#064E3B',
       bgMid: '#3B0764',
       bgBottom: '#042F2E',
@@ -165,9 +232,11 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
+  // E: Individual Adventure World Completion (Explorer Dino w/ telescope & chest)
   if (tk.startsWith('world_') || category === 'world_complete') {
     return {
-      artworkAsset: achUltimateChampion,
+      artworkAsset: achWorldExplorer,
+      artFocusY: 0.34,
       bgTop: '#065F46',
       bgMid: '#0F766E',
       bgBottom: '#064E3B',
@@ -189,11 +258,17 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
-  // G: Learning Modules (distinct props per module!)
-  if (tk.startsWith('module_') || category === 'module_master') {
+  // G: Learning Modules & Listening/Speaking Badges (distinct props per skill)
+  if (
+    tk.startsWith('module_') ||
+    tk === 'badge_listening' ||
+    tk === 'badge_speaking' ||
+    category === 'module_master'
+  ) {
     if (tk.includes('listening') || tk.includes('pronunciation')) {
       return {
         artworkAsset: achModuleListening,
+        artFocusY: 0.30,
         bgTop: '#0F172A',
         bgMid: '#312E81',
         bgBottom: '#1E1B4B',
@@ -217,6 +292,7 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     if (tk.includes('speaking') || tk.includes('word_games') || tk.includes('english_games')) {
       return {
         artworkAsset: achModuleSpeaking,
+        artFocusY: 0.28,
         bgTop: '#064E3B',
         bgMid: '#9A3412',
         bgBottom: '#14532D',
@@ -240,6 +316,7 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     // Reading, English Tutor, Grammar, Vocabulary
     return {
       artworkAsset: achModuleReading,
+      artFocusY: 0.34,
       bgTop: '#042F2E',
       bgMid: '#134E4A',
       bgBottom: '#0F172A',
@@ -261,10 +338,11 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
-  // H: Course Achiever (Graduation cap + props)
+  // H: Course Achiever (Graduation cap + diploma scroll + abacus/chess)
   if (tk.startsWith('course_') || category === 'course_complete') {
     return {
       artworkAsset: achCourseGraduate,
+      artFocusY: 0.24,
       bgTop: '#064E3B',
       bgMid: '#1E1B4B',
       bgBottom: '#022C22',
@@ -286,9 +364,10 @@ export function resolveAchievementTheme(templateKey: string, category: string): 
     };
   }
 
-  // C & I: Special Badge Unlock & Level Legend (Royal Crown / Purple Gold)
+  // I: Level Milestone Legend (Royal Crown & Cape Dino reserved ONLY for Level Milestones!)
   return {
     artworkAsset: achRoyalCrown,
+    artFocusY: 0.30,
     bgTop: '#2E1065',
     bgMid: '#581C87',
     bgBottom: '#1E1B4B',
