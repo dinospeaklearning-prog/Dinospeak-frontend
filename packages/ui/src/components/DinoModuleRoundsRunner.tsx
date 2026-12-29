@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
 import { useResponsive } from '../hooks/useResponsive';
+import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
 import { useLanguage } from '../theme/LanguageContext';
 import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
@@ -127,6 +128,7 @@ export function DinoModuleRoundsRunner({
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitResult, setSubmitResult] = useState<SubmitResult | null>(null);
+  useAdBusyGuard('module_round_active', Boolean(activeRound && !submitResult));
   const [mobileStep, setMobileStep] = useState<'rounds' | 'activity'>('rounds');
 
   useRegisterBackStep(

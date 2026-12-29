@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useAdaptiveSpeechRecorder } from '../hooks/useAdaptiveSpeechRecorder';
+import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
@@ -153,6 +154,7 @@ export function DinoPronunciationPracticeModule({
   const [checkingWord, setCheckingWord] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [roundResult, setRoundResult] = useState<RoundSubmitResult | null>(null);
+  useAdBusyGuard('pronunciation_practice_active', Boolean(activeRound && !roundResult));
 
   const wordItems = normalizeWords(activeRound);
   const totalWords = Math.max(1, wordItems.length);

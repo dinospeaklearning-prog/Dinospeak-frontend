@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   AdminAuthProvider,
   colors,
+  DinoAdvertisementProvider,
   LanguageProvider,
   NavigationHistoryProvider,
   StudentAuthProvider,
@@ -58,6 +59,7 @@ if (Platform.OS === 'web') {
 
 export default function WebRootLayout() {
   const apiUrl = resolveWebApiUrl();
+  const router = useRouter();
   useEffect(() => {
     ensureMobileViewportStyles();
   }, []);
@@ -69,12 +71,17 @@ export default function WebRootLayout() {
           <AdminAuthProvider apiUrl={apiUrl}>
             <TeacherAuthProvider apiUrl={apiUrl}>
               <StudentAuthProvider apiUrl={apiUrl}>
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: colors.background },
-                  }}
-                />
+                <DinoAdvertisementProvider
+                  apiUrl={apiUrl}
+                  onNavigateInternal={(routePath) => router.push(routePath as never)}
+                >
+                  <Stack
+                    screenOptions={{
+                      headerShown: false,
+                      contentStyle: { backgroundColor: colors.background },
+                    }}
+                  />
+                </DinoAdvertisementProvider>
               </StudentAuthProvider>
             </TeacherAuthProvider>
           </AdminAuthProvider>

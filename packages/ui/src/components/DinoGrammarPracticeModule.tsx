@@ -4,6 +4,7 @@ import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { radii } from '../theme/tokens';
 import { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
+import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
 import {
   DinoThreeColPracticeShell,
   ModuleCompletionResult,
@@ -51,6 +52,7 @@ export function DinoGrammarPracticeModule({
   const [showHint, setShowHint] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [completionResult, setCompletionResult] = useState<ModuleCompletionResult | null>(null);
+  useAdBusyGuard('grammar_round_active', Boolean(activeRound && !completionResult));
 
   const loadRounds = useCallback(async () => {
     if (!sessionToken) return;

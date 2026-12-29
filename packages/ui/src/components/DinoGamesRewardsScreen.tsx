@@ -7,6 +7,7 @@ import { TalkingDinoAvatar } from './TalkingDinoAvatar';
 import { useStudentAuth } from '../theme/StudentAuthContext';
 import { AccentTone, accentTones, colors, radii, spacing, typography } from '../theme/tokens';
 import { useResponsive } from '../hooks/useResponsive';
+import { useAdBusyGuard, useAdvertisementEngine } from './ads/DinoAdvertisementContext';
 import { DinoBadge } from './DinoBadge';
 import { DinoButton } from './DinoButton';
 import { DinoCard } from './DinoCard';
@@ -423,6 +424,17 @@ export function DinoGamesRewardsScreen({
     },
   );
   const [advSubmitResult, setAdvSubmitResult] = useState<AdventureSubmitResult | null>(null);
+  const adEngine = useAdvertisementEngine();
+  useAdBusyGuard(
+    'games_or_adventure_active',
+    Boolean((playModalOpen || activeRoundData) && !advSubmitResult) ||
+      Boolean(selectedChallengeId)
+  );
+  useEffect(() => {
+    if (!adEngine || !advSubmitResult) return;
+    const timer = setTimeout(() => adEngine.notifyEligibleTransition('activity_complete'), 380);
+    return () => clearTimeout(timer);
+  }, [adEngine, advSubmitResult]);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [advError, setAdvError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import dinoBuddy from '../../assets/dino-buddy.webp';
 import { useResponsive } from '../../hooks/useResponsive';
+import { useAdBusyGuard } from '../ads/DinoAdvertisementContext';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
 import { radii } from '../../theme/tokens';
@@ -247,6 +248,7 @@ export function StudentCoursePaymentFlow({
   const isCompact = width < 520;
   const { t, isTamil } = useLanguage();
   const { sessionToken, student } = useStudentAuth();
+  useAdBusyGuard('course_payment_checkout', true);
 
   const [step, setStep] = useState<StudentPaymentStep>(initialStep);
   const [quote, setQuote] = useState<QuoteDto | null>(null);

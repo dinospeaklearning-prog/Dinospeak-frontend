@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
+import { useAdBusyGuard } from '../ads/DinoAdvertisementContext';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
@@ -113,6 +114,7 @@ export function DinoRhymesModule({ apiUrl, onCoinsChanged }: DinoRhymesModulePro
   const initialCacheKey = `${activeLang}:all:`;
   const [rhymes, setRhymes] = useState<RhymeItem[]>(() => rhymesCache.get(initialCacheKey) ?? []);
   const [selectedRhymeId, setSelectedRhymeId] = useState<number | null>(null);
+  useAdBusyGuard('rhyme_playback_active', selectedRhymeId !== null);
 
   useRegisterBackStep(
     selectedRhymeId !== null,

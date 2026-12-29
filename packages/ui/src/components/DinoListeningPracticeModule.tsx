@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useResponsive } from '../hooks/useResponsive';
+import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
 import { useLanguage } from '../theme/LanguageContext';
 import { useRegisterBackStep } from '../theme/NavigationHistoryContext';
 import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
@@ -120,6 +121,7 @@ export function DinoListeningPracticeModule({
   const [audioCurrentSec, setAudioCurrentSec] = useState(0);
   const [audioDurationSec, setAudioDurationSec] = useState(12);
   const playerRef = useRef<ControlledTtsPlayer | null>(null);
+  useAdBusyGuard('listening_practice_active', Boolean((activeRound && !roundResult) || isPlaying));
 
   const stopAudioPlayer = useCallback(() => {
     playerRef.current?.stop();

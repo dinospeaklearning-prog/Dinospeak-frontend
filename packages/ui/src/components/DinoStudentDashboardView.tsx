@@ -43,6 +43,7 @@ import { DinoLearningJourneyPanel } from './DinoLearningJourneyPanel';
 import { DinoGrammarPracticeModule } from './DinoGrammarPracticeModule';
 import { prefetchAdventureMap } from './DinoGamesRewardsScreen';
 import { DinoListeningPracticeModule } from './DinoListeningPracticeModule';
+import { useAdBusyGuard, useAdvertisementEngine } from './ads/DinoAdvertisementContext';
 import { DinoModuleRoundsRunner } from './DinoModuleRoundsRunner';
 import { DinoPronunciationPracticeModule } from './DinoPronunciationPracticeModule';
 import { DinoReadingPracticeModule } from './DinoReadingPracticeModule';
@@ -408,6 +409,35 @@ export function DinoStudentDashboardView({
     setCanvasScrollLock(false);
     bodyScrollRef.current?.scrollTo({ y: 0, animated: false });
   }, [activeView]);
+
+  const adEngine = useAdvertisementEngine();
+  useAdBusyGuard(
+    'student_dashboard_protected_activity',
+    (activeView === 'academy_live' && liveRoomActive) ||
+      activeView === 'fun_drawing' ||
+      activeView === 'fun_tracing'
+  );
+  const prevNavSigRef = useRef<string>('');
+  useEffect(() => {
+    const sig = `${activeView}:${activeModule?.module_key || ''}`;
+    if (!prevNavSigRef.current) {
+      prevNavSigRef.current = sig;
+      return;
+    }
+    if (prevNavSigRef.current === sig) return;
+    prevNavSigRef.current = sig;
+    if (!adEngine) return;
+    const reason =
+      activeView === 'dashboard'
+        ? 'dashboard_return'
+        : activeView === 'module'
+          ? 'module_open'
+          : 'page_nav';
+    const timer = setTimeout(() => {
+      adEngine.notifyEligibleTransition(reason);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [activeView, activeModule?.module_key, adEngine]);
 
   const practiceTarget = Math.max(1, student.practiceTarget || 10);
   const practicePercent = Math.min(

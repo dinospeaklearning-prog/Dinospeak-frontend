@@ -16,6 +16,7 @@ import {
 import forestBannerBg from '../../assets/funzone-forest-banner.webp';
 import dinoAcademyGradMascot from '../../assets/dino-academy-grad.webp';
 import { useResponsive } from '../../hooks/useResponsive';
+import { useAdBusyGuard } from '../ads/DinoAdvertisementContext';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
@@ -87,6 +88,7 @@ export function DinoAcademyHomeworkQuizzes({
   const [quizAnswers, setQuizAnswers] = useState<Array<number | string | null>>([]);
   const [quizBusy, setQuizBusy] = useState(false);
   const [quizResultMsg, setQuizResultMsg] = useState<string | null>(null);
+  useAdBusyGuard('academy_hw_or_quiz_active', Boolean(activeHw || activeQuiz));
 
   // Results viewer modal for completed homework/quiz
   const [resultModalItem, setResultModalItem] = useState<AcademyAssignmentOut | null>(null);

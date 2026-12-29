@@ -6,6 +6,7 @@ import { radii } from '../theme/tokens';
 import { getReadingSceneSvgUri } from '../utils/readingSceneSvg';
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from '../utils/speechSupport';
 import { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
+import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
 import {
   DinoThreeColPracticeShell,
   ModuleCompletionResult,
@@ -62,6 +63,7 @@ export function DinoReadingPracticeModule({
   const [showHint, setShowHint] = useState(false);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [completionResult, setCompletionResult] = useState<ModuleCompletionResult | null>(null);
+  useAdBusyGuard('reading_round_active', Boolean(activeRound && !completionResult));
 
   // Educational Read Aloud controls (Play / Replay / Speed)
   const [audioState, setAudioState] = useState<'idle' | 'playing'>('idle');

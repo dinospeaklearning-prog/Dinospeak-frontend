@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useResponsive } from '../hooks/useResponsive';
 import { useLanguage } from '../theme/LanguageContext';
 import { EquippedAccessory } from '../theme/StudentAuthContext';
 import { cardShadow } from '../theme/tokens';
+import { useAdvertisementEngine } from './ads/DinoAdvertisementContext';
 import { TalkingDinoAvatar } from './TalkingDinoAvatar';
 
 export interface DinoRoundCompletionCardProps {
@@ -69,8 +70,19 @@ export function DinoRoundCompletionCard({
 }: DinoRoundCompletionCardProps) {
   const { width } = useResponsive();
   const { t } = useLanguage();
+  const adEngine = useAdvertisementEngine();
   const isDesktop = width >= 960;
   const isMobile = width < 640;
+
+  useEffect(() => {
+    if (!adEngine) return;
+    const timer = setTimeout(() => {
+      adEngine.notifyEligibleTransition('activity_complete');
+    }, 350);
+    return () => clearTimeout(timer);
+    // Notify once when a round completion summary appears
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const safePublished = Math.max(1, totalPublishedRounds);
   const safeCompleted = Math.min(safePublished, Math.max(0, completedRoundsCount));

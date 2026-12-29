@@ -80,3 +80,6 @@ export * from './components/teacher/DinoTeacherRecordedPanel';
 export * from './components/courses/DinoStudentCoursesModule';
 export * from './components/courses/StudentCoursePaymentFlow';
 export * from './components/payments/DinoAdminPaymentPortal';
+export * from './components/ads/DinoAdvertisementOverlay';
+export * from './components/ads/DinoAdvertisementContext';
+export * from './components/DinoAdminAdvertisementsPanel';

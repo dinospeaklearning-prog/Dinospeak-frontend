@@ -5,6 +5,7 @@ import { EquippedAccessory, useStudentAuth } from '../theme/StudentAuthContext';
 import { radii } from '../theme/tokens';
 import { isSpeechSynthesisSupported, speakText, stopSpeaking } from '../utils/speechSupport';
 import { StudentModuleRoundItem } from './DinoModuleRoundsRunner';
+import { useAdBusyGuard } from './ads/DinoAdvertisementContext';
 import {
   DinoThreeColPracticeShell,
   ModuleCompletionResult,
@@ -52,6 +53,7 @@ export function DinoVocabularyPracticeModule({
   const [audioSpeed, setAudioSpeed] = useState<number>(0.9);
   const [submittingRound, setSubmittingRound] = useState(false);
   const [completionResult, setCompletionResult] = useState<ModuleCompletionResult | null>(null);
+  useAdBusyGuard('vocabulary_round_active', Boolean(activeRound && !completionResult));
 
   useEffect(() => {
     return () => {

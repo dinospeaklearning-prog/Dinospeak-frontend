@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useResponsive } from '../../hooks/useResponsive';
+import { useAdBusyGuard } from '../ads/DinoAdvertisementContext';
 import { useLanguage } from '../../theme/LanguageContext';
 import { useRegisterBackStep } from '../../theme/NavigationHistoryContext';
 import { useStudentAuth } from '../../theme/StudentAuthContext';
@@ -157,6 +158,7 @@ export function DinoStorytellingModule({ apiUrl, onCoinsChanged }: DinoStorytell
   const [curVideoSec, setCurVideoSec] = useState(0);
   const [durVideoSec, setDurVideoSec] = useState(0);
   const [watchWarning, setWatchWarning] = useState<string | null>(null);
+  useAdBusyGuard('storytelling_playback_active', selectedStory !== null);
 
   const watchedSecondsRef = useRef(0);
   const isPlayingRef = useRef(false);

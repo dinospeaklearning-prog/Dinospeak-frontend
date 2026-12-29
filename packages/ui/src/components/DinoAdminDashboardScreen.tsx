@@ -19,6 +19,7 @@ import { useAdminAuth } from '../theme/AdminAuthContext';
 import { useLanguage } from '../theme/LanguageContext';
 import { cardShadow, colors, radii, spacing, typography } from '../theme/tokens';
 import { DinoAdminAdventurePanel } from './DinoAdminAdventurePanel';
+import { DinoAdminAdvertisementsPanel } from './DinoAdminAdvertisementsPanel';
 import { DinoAdminClassesPanel } from './DinoAdminClassesPanel';
 import { DinoAdminEngagementPanel } from './DinoAdminEngagementPanel';
 import { DinoAdminLearningPanel } from './DinoAdminLearningPanel';
@@ -178,6 +179,7 @@ export type AdminSection =
   | 'games'
   | 'fun_zone'
   | 'academy'
+  | 'advertisements'
   | 'reports'
   | 'settings';
 
@@ -473,6 +475,7 @@ export function DinoAdminDashboardScreen({
     { id: 'games', icon: '🎮', label: t('Games & Rewards', 'விளையாட்டு & வெகுமதி') },
     { id: 'fun_zone', icon: '🎡', label: t('Dino Fun Zone', 'டைனோ மகிழ் உலகம்') },
     { id: 'academy', icon: '🎓', label: t('Dino Academy', 'டைனோ அகாடமி') },
+    { id: 'advertisements', icon: '📢', label: t('Advertisements', 'விளம்பரங்கள்') },
     { id: 'reports', icon: '📈', label: t('Reports & Analytics', 'அறிக்கைகள் & பகுப்பாய்வு') },
     { id: 'settings', icon: '⚙️', label: t('Settings', 'அமைப்புகள்') },
   ];
@@ -1562,6 +1565,15 @@ export function DinoAdminDashboardScreen({
                   onSessionExpired={handleAuthFail}
                 />
               </View>
+            ) : null}
+
+            {/* SECTION 6B: ADMIN ADVERTISEMENTS MANAGEMENT */}
+            {activeSection === 'advertisements' ? (
+              <DinoAdminAdvertisementsPanel
+                apiUrl={apiUrl}
+                authToken={authToken}
+                onUnauthorized={handleAuthFail}
+              />
             ) : null}
 
             {/* SECTION 7: REPORTS & ANALYTICS (+ Optional Grades 1-9 Studio) */}
