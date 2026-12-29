@@ -41,6 +41,7 @@ import { DinoCircularProgressRing } from './DinoCircularProgressRing';
 import { DinoLanguageSwitch } from './DinoLanguageSwitch';
 import { DinoLearningJourneyPanel } from './DinoLearningJourneyPanel';
 import { DinoGrammarPracticeModule } from './DinoGrammarPracticeModule';
+import { prefetchAdventureMap } from './DinoGamesRewardsScreen';
 import { DinoListeningPracticeModule } from './DinoListeningPracticeModule';
 import { DinoModuleRoundsRunner } from './DinoModuleRoundsRunner';
 import { DinoPronunciationPracticeModule } from './DinoPronunciationPracticeModule';
@@ -392,6 +393,14 @@ export function DinoStudentDashboardView({
   }, [loadModulesOverview]);
 
   useEffect(() => {
+    if (!apiUrl || !sessionToken || !student.id) return;
+    const timer = setTimeout(() => {
+      void prefetchAdventureMap(apiUrl, sessionToken, student.id);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [apiUrl, sessionToken, student.id]);
+
+  useEffect(() => {
     configureSpeechApi(apiUrl, () => sessionToken);
   }, [apiUrl, sessionToken]);
 
@@ -693,8 +702,9 @@ export function DinoStudentDashboardView({
   })();
 
   function renderDashboardModuleCardsGrid() {
-    const colBasis = isThreeColModuleGrid ? '31.5%' : '48%';
-    const colMaxWidth = isThreeColModuleGrid ? '32.6%' : '49%';
+    const isSingleCol = width < 340;
+    const colBasis = isSingleCol ? '100%' : isThreeColModuleGrid ? '31.5%' : '48%';
+    const colMaxWidth = isSingleCol ? '100%' : isThreeColModuleGrid ? '32.6%' : '49%';
     const compactCard = width < 440;
     return (
       <View style={[styles.cardsGrid, compactCard && styles.cardsGridCompact]}>

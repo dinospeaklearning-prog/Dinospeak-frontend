@@ -34,8 +34,8 @@ function LeaderboardBlock({
       <Text style={styles.lbTitle}>🏆 {t('Class Quiz Leaderboard', 'வகுப்பு வினாடி-வினா தரவரிசை')}</Text>
       <Text style={styles.lbSub}>
         {t(
-          'Points apply to this live quiz only (separate from Dino XP & Coins).',
-          'இது நேரலை வினாடி-வினா புள்ளிகள் மட்டுமே (Dino XP & Coins தனி).'
+          'Correct quiz answers award live Dino XP & update classroom rankings automatically!',
+          'சரியான விடைகள் நேரலை Dino XP வழங்கி வகுப்புத் தரவரிசையை உடனுக்குடன் புதுப்பிக்கும்!'
         )}
       </Text>
       {entries.slice(0, 15).map((item) => {

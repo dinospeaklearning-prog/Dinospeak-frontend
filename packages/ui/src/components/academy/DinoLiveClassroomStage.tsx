@@ -39,6 +39,8 @@ export interface LiveParticipantEntry {
   mic_permitted: boolean;
   is_muted_by_teacher: boolean;
   joined_at: string;
+  total_xp?: number;
+  rank?: number;
 }
 
 export interface LiveChatEntry {
@@ -239,6 +241,8 @@ export function DinoLiveClassroomStage({
       joined_at?: string | null;
       left_at?: string | null;
       connected_seconds: number;
+      total_xp?: number;
+      rank?: number;
     }>;
   } | null>(null);
   const [selfPeerIdState, setSelfPeerIdState] = useState('');
@@ -307,6 +311,9 @@ export function DinoLiveClassroomStage({
   const lastChatRef = useRef(0);
   const selfPeerRef = useRef('');
   const syncInFlightRef = useRef(false);
+  const pendingImmediateSyncRef = useRef(false);
+  const triggerImmediateSyncRef = useRef<(() => void) | null>(null);
+  const triggerRosterSyncRef = useRef<(() => void) | null>(null);
   const joinedOnceRef = useRef(false);
   const autoReturnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -1224,7 +1231,7 @@ export function DinoLiveClassroomStage({
     })();
   }, [apiUrl, applySyncPayload, cameraOn, classId, initialStatus, micOn, role, token]);
 
-  // Teacher roster sync (assigned students + join/leave status)
+  // Teacher roster sync (assigned students + join/leave status + XP rank)
   useEffect(() => {
     if (role !== 'teacher' || !token) return;
     const fetchRoster = async () => {
@@ -1233,16 +1240,25 @@ export function DinoLiveClassroomStage({
       }).catch(() => null);
       if (r && r.ok) setBatchRoster(await r.json());
     };
+    triggerRosterSyncRef.current = () => {
+      void fetchRoster();
+    };
     void fetchRoster();
     const rt = setInterval(() => void fetchRoster(), 4000);
-    return () => clearInterval(rt);
+    return () => {
+      triggerRosterSyncRef.current = null;
+      clearInterval(rt);
+    };
   }, [apiUrl, classId, role, token]);
 
-  // 1.3s polling sync loop while live
+  // 1.3s polling sync loop while live (+ instant post-quiz trigger)
   useEffect(() => {
     if (phase !== 'live' || !token) return;
     const poll = async () => {
-      if (syncInFlightRef.current) return;
+      if (syncInFlightRef.current) {
+        pendingImmediateSyncRef.current = true;
+        return;
+      }
       syncInFlightRef.current = true;
       try {
         const bodyPayload =
@@ -1278,12 +1294,22 @@ export function DinoLiveClassroomStage({
         // transient drop
       } finally {
         syncInFlightRef.current = false;
+        if (pendingImmediateSyncRef.current) {
+          pendingImmediateSyncRef.current = false;
+          void poll();
+        }
       }
+    };
+    triggerImmediateSyncRef.current = () => {
+      void poll();
     };
     const timer = setInterval(() => {
       void poll();
     }, 1300);
-    return () => clearInterval(timer);
+    return () => {
+      triggerImmediateSyncRef.current = null;
+      clearInterval(timer);
+    };
   }, [apiUrl, applySyncPayload, basePath, cameraOn, classId, micOn, onSessionExpired, phase, role, screenOn, token]);
 
   // Teacher Device Controls: Camera with accurate error diagnosis + selector + constraint fallback
@@ -2538,98 +2564,305 @@ export function DinoLiveClassroomStage({
           ) : rightTab === 'participants' ? (
             <ScrollView style={styles.chatListScroll} contentContainerStyle={{ gap: 8, padding: 10 }} nestedScrollEnabled>
               <View style={styles.partHeaderInfo}>
-                <Text style={styles.partHeaderTxt}>
-                  👩‍🏫 {sessionInfo?.teacher_name || teacherName} ({t('Host', 'ஆசிரியர்')})
-                </Text>
+                <View style={styles.partHeaderTopRow}>
+                  <Text style={styles.partHeaderTxt}>
+                    👩‍🏫 {sessionInfo?.teacher_name || teacherName} ({t('Teacher Host', 'ஆசிரியர்')})
+                  </Text>
+                  <View style={styles.partLeaderboardPill}>
+                    <Text style={styles.partLeaderboardTxt}>
+                      🏆 {t('XP Ranking', 'XP தரவரிசை')}
+                    </Text>
+                  </View>
+                </View>
                 <Text style={styles.partMeta}>
-                  {t('Connected', 'இணைந்தது')}: {participants.length}
+                  {t('Connected Students', 'இணைந்த மாணவர்கள்')}: {participants.length}
                   {totalAssignedCount > 0 ? ` • ${t('Assigned', 'ஒதுக்கப்பட்டது')}: ${totalAssignedCount}` : ''}
                 </Text>
               </View>
 
-              {role === 'teacher' && batchRoster ? (
-                <>
-                  {batchRoster.roster.map((r) => {
-                    const livePeer = participants.find((p) => p.peer_id === r.peer_id || p.user_id === r.student_id);
-                    const isConn = r.status === 'connected' || Boolean(livePeer);
-                    const peerKey = livePeer?.peer_id || r.peer_id;
-                    return (
-                      <View key={r.student_id} style={[styles.partRow, livePeer?.hand_raised && styles.partRowRaised]}>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.partName} numberOfLines={1}>
-                            {livePeer?.hand_raised ? '✋ ' : isConn ? '🟢 ' : r.status === 'left' ? '🟠 ' : '⚪ '}
-                            {r.student_name}
-                          </Text>
-                          <Text style={styles.partMeta}>
-                            {isConn
-                              ? `${t('Connected', 'இணைந்தது')}${
-                                  livePeer?.mic_permitted
-                                    ? studentAudioStatsByPeer[peerKey]?.receiving
-                                      ? ' • 🟢 Audio Live'
-                                      : ' • 🎙️ Mic Allowed'
-                                    : ''
-                                }`
-                              : r.status === 'left'
-                                ? `${t('Left', 'வெளியேறியது')} (${Math.floor(r.connected_seconds / 60)}m ${r.connected_seconds % 60}s)`
-                                : t('Not Yet Joined', 'இன்னும் இணையவில்லை')}
+              {(() => {
+                const rankBadgeFor = (rank: number) =>
+                  rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `${rank}.`;
+                const initialsFor = (name: string) => {
+                  const parts = (name || 'D').trim().split(/\s+/).filter(Boolean);
+                  if (parts.length >= 2) return `${parts[0][0] || ''}${parts[1][0] || ''}`.toUpperCase();
+                  return (parts[0] || 'D').slice(0, 2).toUpperCase();
+                };
+
+                if (role === 'teacher' && batchRoster) {
+                  const connectedRows = [...batchRoster.roster]
+                    .filter((r) => {
+                      const livePeer = participants.find(
+                        (p) => p.peer_id === r.peer_id || p.user_id === r.student_id
+                      );
+                      return r.status === 'connected' || Boolean(livePeer);
+                    })
+                    .sort((a, b) => {
+                      const liveA = participants.find((p) => p.peer_id === a.peer_id || p.user_id === a.student_id);
+                      const liveB = participants.find((p) => p.peer_id === b.peer_id || p.user_id === b.student_id);
+                      const xpA = liveA?.total_xp ?? a.total_xp ?? 0;
+                      const xpB = liveB?.total_xp ?? b.total_xp ?? 0;
+                      if (xpB !== xpA) return xpB - xpA;
+                      return (a.student_name || '').localeCompare(b.student_name || '');
+                    });
+                  const offlineRows = [...batchRoster.roster]
+                    .filter((r) => {
+                      const livePeer = participants.find(
+                        (p) => p.peer_id === r.peer_id || p.user_id === r.student_id
+                      );
+                      return r.status !== 'connected' && !livePeer;
+                    })
+                    .sort((a, b) => (b.total_xp ?? 0) - (a.total_xp ?? 0) || (a.student_name || '').localeCompare(b.student_name || ''));
+
+                  const extraLivePeers = participants.filter(
+                    (p) => !batchRoster.roster.some((r) => r.peer_id === p.peer_id || r.student_id === p.user_id)
+                  );
+
+                  return (
+                    <>
+                      {connectedRows.length === 0 && extraLivePeers.length === 0 ? (
+                        <View style={styles.emptyChatBox}>
+                          <Text style={styles.emptyChatTitle}>
+                            {t('No students connected yet', 'மாணவர்கள் இன்னும் இணையவில்லை')}
                           </Text>
                         </View>
-                        {isConn && phase === 'live' ? (
-                          <View style={styles.partActions}>
-                            {livePeer?.hand_raised ? (
-                              <Pressable
-                                onPress={() => void handleTeacherParticipantAction(peerKey, 'acknowledge_hand')}
-                                style={styles.miniAckBtn}
+                      ) : (
+                        <>
+                          {connectedRows.map((r, idx) => {
+                            const livePeer = participants.find(
+                              (p) => p.peer_id === r.peer_id || p.user_id === r.student_id
+                            );
+                            const peerKey = livePeer?.peer_id || r.peer_id;
+                            const xpVal = livePeer?.total_xp ?? r.total_xp ?? 0;
+                            const rankVal = idx + 1;
+                            const isTop3 = rankVal <= 3;
+                            return (
+                              <View
+                                key={`conn-${r.student_id}`}
+                                style={[
+                                  styles.partRow,
+                                  isTop3 && styles.partRowTopRank,
+                                  livePeer?.hand_raised && styles.partRowRaised,
+                                ]}
                               >
-                                <Text style={styles.miniAckTxt}>✓</Text>
-                              </Pressable>
-                            ) : null}
-                            <Pressable
-                              onPress={() => {
-                                unlockAllTeacherRemoteAudio();
-                                void handleTeacherParticipantAction(
-                                  peerKey,
-                                  livePeer?.mic_permitted ? 'revoke_mic' : 'allow_mic'
-                                );
-                              }}
-                              style={[styles.miniMicBtn, livePeer?.mic_permitted && { backgroundColor: '#DCFCE7', borderColor: '#16A34A', borderWidth: 1 }]}
-                            >
-                              <Text style={styles.miniMicTxt}>{livePeer?.mic_permitted ? '🔇' : '🎙️'}</Text>
-                            </Pressable>
-                            {livePeer ? (
-                              <Pressable onPress={() => setConfirmRemovePeer(livePeer)} style={styles.miniKickBtn}>
-                                <Text style={styles.miniKickTxt}>✕</Text>
-                              </Pressable>
-                            ) : null}
-                          </View>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                </>
-              ) : participants.length === 0 ? (
-                <View style={styles.emptyChatBox}>
-                  <Text style={styles.emptyChatTitle}>
-                    {t('No other students connected yet', 'வேறு மாணவர்கள் இன்னும் இணையவில்லை')}
-                  </Text>
-                </View>
-              ) : (
-                participants.map((p) => (
-                  <View key={p.peer_id} style={[styles.partRow, p.hand_raised && styles.partRowRaised]}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.partName}>
-                        {p.hand_raised ? '✋ ' : '🟢 '}
-                        {p.display_name}
-                      </Text>
-                      <Text style={styles.partMeta}>
-                        {t('Connected', 'இணைந்தது')} •{' '}
-                        {new Date(p.joined_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        {p.mic_permitted ? ' • 🎙️ Mic Permitted' : ''}
+                                <View style={[styles.partRankBox, isTop3 && styles.partRankBoxTop]}>
+                                  <Text style={styles.partRankTxt}>{rankBadgeFor(rankVal)}</Text>
+                                </View>
+                                <View style={styles.partAvatarCircle}>
+                                  <Text style={styles.partAvatarTxt}>{initialsFor(r.student_name)}</Text>
+                                </View>
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                  <Text style={styles.partName} numberOfLines={1}>
+                                    {livePeer?.hand_raised ? '✋ ' : ''}
+                                    {r.student_name}
+                                  </Text>
+                                  <Text style={styles.partMeta} numberOfLines={1}>
+                                    🟢 {t('Online', 'இணைந்துள்ளது')}
+                                    {livePeer?.mic_permitted
+                                      ? studentAudioStatsByPeer[peerKey]?.receiving
+                                        ? ' • 🎙️ Audio Live'
+                                        : ' • 🎙️ Mic Allowed'
+                                      : ''}
+                                  </Text>
+                                </View>
+                                <View style={[styles.partXpPill, isTop3 && styles.partXpPillTop]}>
+                                  <Text style={[styles.partXpTxt, isTop3 && styles.partXpTxtTop]}>
+                                    ⭐ {xpVal.toLocaleString()} XP
+                                  </Text>
+                                </View>
+                                {phase === 'live' ? (
+                                  <View style={styles.partActions}>
+                                    {livePeer?.hand_raised ? (
+                                      <Pressable
+                                        onPress={() => void handleTeacherParticipantAction(peerKey, 'acknowledge_hand')}
+                                        style={styles.miniAckBtn}
+                                      >
+                                        <Text style={styles.miniAckTxt}>✓</Text>
+                                      </Pressable>
+                                    ) : null}
+                                    <Pressable
+                                      onPress={() => {
+                                        unlockAllTeacherRemoteAudio();
+                                        void handleTeacherParticipantAction(
+                                          peerKey,
+                                          livePeer?.mic_permitted ? 'revoke_mic' : 'allow_mic'
+                                        );
+                                      }}
+                                      style={[
+                                        styles.miniMicBtn,
+                                        livePeer?.mic_permitted && {
+                                          backgroundColor: '#DCFCE7',
+                                          borderColor: '#16A34A',
+                                          borderWidth: 1,
+                                        },
+                                      ]}
+                                    >
+                                      <Text style={styles.miniMicTxt}>{livePeer?.mic_permitted ? '🔇' : '🎙️'}</Text>
+                                    </Pressable>
+                                    {livePeer ? (
+                                      <Pressable onPress={() => setConfirmRemovePeer(livePeer)} style={styles.miniKickBtn}>
+                                        <Text style={styles.miniKickTxt}>✕</Text>
+                                      </Pressable>
+                                    ) : null}
+                                  </View>
+                                ) : null}
+                              </View>
+                            );
+                          })}
+                          {extraLivePeers.map((p, eIdx) => {
+                            const xpVal = p.total_xp ?? 0;
+                            const rankVal = p.rank ?? connectedRows.length + eIdx + 1;
+                            const isTop3 = rankVal <= 3;
+                            return (
+                              <View
+                                key={`extra-${p.peer_id}`}
+                                style={[
+                                  styles.partRow,
+                                  isTop3 && styles.partRowTopRank,
+                                  p.hand_raised && styles.partRowRaised,
+                                ]}
+                              >
+                                <View style={[styles.partRankBox, isTop3 && styles.partRankBoxTop]}>
+                                  <Text style={styles.partRankTxt}>{rankBadgeFor(rankVal)}</Text>
+                                </View>
+                                <View style={styles.partAvatarCircle}>
+                                  <Text style={styles.partAvatarTxt}>{initialsFor(p.display_name)}</Text>
+                                </View>
+                                <View style={{ flex: 1, minWidth: 0 }}>
+                                  <Text style={styles.partName} numberOfLines={1}>
+                                    {p.hand_raised ? '✋ ' : ''}
+                                    {p.display_name}
+                                  </Text>
+                                  <Text style={styles.partMeta} numberOfLines={1}>
+                                    🟢 {t('Online', 'இணைந்துள்ளது')}
+                                  </Text>
+                                </View>
+                                <View style={[styles.partXpPill, isTop3 && styles.partXpPillTop]}>
+                                  <Text style={[styles.partXpTxt, isTop3 && styles.partXpTxtTop]}>
+                                    ⭐ {xpVal.toLocaleString()} XP
+                                  </Text>
+                                </View>
+                                {phase === 'live' ? (
+                                  <View style={styles.partActions}>
+                                    <Pressable
+                                      onPress={() => {
+                                        unlockAllTeacherRemoteAudio();
+                                        void handleTeacherParticipantAction(
+                                          p.peer_id,
+                                          p.mic_permitted ? 'revoke_mic' : 'allow_mic'
+                                        );
+                                      }}
+                                      style={[
+                                        styles.miniMicBtn,
+                                        p.mic_permitted && {
+                                          backgroundColor: '#DCFCE7',
+                                          borderColor: '#16A34A',
+                                          borderWidth: 1,
+                                        },
+                                      ]}
+                                    >
+                                      <Text style={styles.miniMicTxt}>{p.mic_permitted ? '🔇' : '🎙️'}</Text>
+                                    </Pressable>
+                                    <Pressable onPress={() => setConfirmRemovePeer(p)} style={styles.miniKickBtn}>
+                                      <Text style={styles.miniKickTxt}>✕</Text>
+                                    </Pressable>
+                                  </View>
+                                ) : null}
+                              </View>
+                            );
+                          })}
+                        </>
+                      )}
+
+                      {offlineRows.length > 0 ? (
+                        <View style={{ marginTop: 6, gap: 6 }}>
+                          <Text style={styles.partSectionDividerTxt}>
+                            {t('Batch Roster (Offline)', 'தொகுதி மாணவர்கள் (இணையாதவர்கள்)')} ({offlineRows.length})
+                          </Text>
+                          {offlineRows.map((r) => (
+                            <View key={`off-${r.student_id}`} style={[styles.partRow, { opacity: 0.78 }]}>
+                              <View style={styles.partAvatarCircleMuted}>
+                                <Text style={styles.partAvatarTxtMuted}>{initialsFor(r.student_name)}</Text>
+                              </View>
+                              <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={styles.partName} numberOfLines={1}>
+                                  {r.status === 'left' ? '🟠 ' : '⚪ '}
+                                  {r.student_name}
+                                </Text>
+                                <Text style={styles.partMeta} numberOfLines={1}>
+                                  {r.status === 'left'
+                                    ? `${t('Left', 'வெளியேறியது')} (${Math.floor(r.connected_seconds / 60)}m ${r.connected_seconds % 60}s)`
+                                    : t('Not Yet Joined', 'இன்னும் இணையவில்லை')}
+                                </Text>
+                              </View>
+                              <View style={styles.partXpPill}>
+                                <Text style={styles.partXpTxt}>⭐ {(r.total_xp ?? 0).toLocaleString()} XP</Text>
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      ) : null}
+                    </>
+                  );
+                }
+
+                const sortedStudents = [...participants].sort((a, b) => {
+                  const xpDiff = (b.total_xp ?? 0) - (a.total_xp ?? 0);
+                  if (xpDiff !== 0) return xpDiff;
+                  return (a.display_name || '').localeCompare(b.display_name || '');
+                });
+
+                if (sortedStudents.length === 0) {
+                  return (
+                    <View style={styles.emptyChatBox}>
+                      <Text style={styles.emptyChatTitle}>
+                        {t('No other students connected yet', 'வேறு மாணவர்கள் இன்னும் இணையவில்லை')}
                       </Text>
                     </View>
-                  </View>
-                ))
-              )}
+                  );
+                }
+
+                return sortedStudents.map((p, idx) => {
+                  const rankVal = p.rank ?? idx + 1;
+                  const xpVal = p.total_xp ?? 0;
+                  const isTop3 = rankVal <= 3;
+                  const isSelf = p.peer_id === selfPeerIdState;
+                  return (
+                    <View
+                      key={p.peer_id}
+                      style={[
+                        styles.partRow,
+                        isTop3 && styles.partRowTopRank,
+                        isSelf && styles.partRowSelf,
+                        p.hand_raised && styles.partRowRaised,
+                      ]}
+                    >
+                      <View style={[styles.partRankBox, isTop3 && styles.partRankBoxTop]}>
+                        <Text style={styles.partRankTxt}>{rankBadgeFor(rankVal)}</Text>
+                      </View>
+                      <View style={styles.partAvatarCircle}>
+                        <Text style={styles.partAvatarTxt}>{initialsFor(p.display_name)}</Text>
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.partName} numberOfLines={1}>
+                          {p.hand_raised ? '✋ ' : ''}
+                          {p.display_name}
+                          {isSelf ? ` (${t('You', 'நீங்கள்')})` : ''}
+                        </Text>
+                        <Text style={styles.partMeta} numberOfLines={1}>
+                          🟢 {t('Online', 'இணைந்துள்ளது')}
+                          {p.mic_permitted ? ' • 🎙️ Mic Permitted' : ''}
+                        </Text>
+                      </View>
+                      <View style={[styles.partXpPill, isTop3 && styles.partXpPillTop]}>
+                        <Text style={[styles.partXpTxt, isTop3 && styles.partXpTxtTop]}>
+                          ⭐ {xpVal.toLocaleString()} XP
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                });
+              })()}
             </ScrollView>
           ) : rightTab === 'quiz' ? (
             <DinoLiveQuizPanel
@@ -2641,7 +2874,11 @@ export function DinoLiveClassroomStage({
               participantCount={participants.length}
               liveQuiz={liveQuiz}
               selfPeerId={selfPeerIdState}
-              onQuizUpdated={(q) => setLiveQuiz(q)}
+              onQuizUpdated={(q) => {
+                setLiveQuiz(q);
+                triggerImmediateSyncRef.current?.();
+                triggerRosterSyncRef.current?.();
+              }}
               onSessionExpired={onSessionExpired}
             />
           ) : rightTab === 'notes' ? (
@@ -3226,8 +3463,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sendBtnTxt: { color: '#FFFFFF', fontWeight: '900', fontSize: 14 },
-  partHeaderInfo: { backgroundColor: '#ECFDF5', borderRadius: 10, padding: 8, gap: 2 },
+  partHeaderInfo: { backgroundColor: '#ECFDF5', borderRadius: 10, padding: 8, gap: 3 },
+  partHeaderTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
   partHeaderTxt: { fontSize: 12.5, fontWeight: '900', color: '#064E3B' },
+  partLeaderboardPill: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+  },
+  partLeaderboardTxt: { fontSize: 10.5, fontWeight: '900', color: '#92400E' },
+  partSectionDividerTxt: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#475569',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    paddingHorizontal: 2,
+  },
   partRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3238,9 +3499,51 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+  partRowTopRank: { backgroundColor: '#FFFBEB', borderColor: '#FCD34D' },
+  partRowSelf: { borderColor: '#16A34A', borderWidth: 1.5 },
   partRowRaised: { backgroundColor: '#FFFBEB', borderColor: '#F59E0B' },
+  partRankBox: {
+    minWidth: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  partRankBoxTop: { backgroundColor: '#FEF3C7' },
+  partRankTxt: { fontSize: 12, fontWeight: '900', color: '#0F172A' },
+  partAvatarCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#15803D',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  partAvatarTxt: { fontSize: 11, fontWeight: '900', color: '#FFFFFF' },
+  partAvatarCircleMuted: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  partAvatarTxtMuted: { fontSize: 10.5, fontWeight: '800', color: '#334155' },
   partName: { fontSize: 12.5, fontWeight: '900', color: '#0F172A' },
   partMeta: { fontSize: 11, fontWeight: '600', color: '#64748B' },
+  partXpPill: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  partXpPillTop: { backgroundColor: '#FEF3C7', borderColor: '#F59E0B' },
+  partXpTxt: { fontSize: 11, fontWeight: '900', color: '#1D4ED8' },
+  partXpTxtTop: { color: '#92400E' },
   partActions: { flexDirection: 'row', gap: 5, alignItems: 'center' },
   miniAckBtn: { backgroundColor: '#FEF3C7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   miniAckTxt: { fontSize: 11.5, fontWeight: '900', color: '#92400E' },

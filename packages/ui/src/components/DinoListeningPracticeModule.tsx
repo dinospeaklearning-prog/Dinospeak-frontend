@@ -505,7 +505,9 @@ export function DinoListeningPracticeModule({
 
       {/* Single Comprehension Question */}
       <View style={styles.questionCard}>
-        <Text style={styles.questionTxt}>❓ {currentQ.question}</Text>
+        <Text style={styles.questionTxt}>
+          {String(currentQ.question || '').replace(/^[❓❔]\s*/u, '')}
+        </Text>
       </View>
 
       {/* Answer Options (Picture-Enhanced when option_emojis present) */}

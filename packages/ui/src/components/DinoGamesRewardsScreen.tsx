@@ -189,8 +189,187 @@ function safeTone(tone: string): AccentTone {
   return VALID_TONES.includes(tone as AccentTone) ? (tone as AccentTone) : 'amber';
 }
 
-// Fast in-memory session cache so Adventure World paints instantly on revisit without blocking network waterfall
+// Fast per-student scoped memory + sessionStorage cache & request deduplication
 const ADVENTURE_MAP_CACHE = new Map<string, AdventureMapData>();
+const INFLIGHT_ADVENTURE_REQ = new Map<string, Promise<AdventureMapData | null>>();
+
+const STATIC_WORLD_SEEDS: Array<{ world_number: number; world_name: string; world_theme: string }> = [
+  { world_number: 1, world_name: 'Dino Forest', world_theme: 'forest' },
+  { world_number: 2, world_name: 'Magic Waterfall', world_theme: 'waterfall' },
+  { world_number: 3, world_name: 'Crystal Cave', world_theme: 'crystal' },
+  { world_number: 4, world_name: 'Rainbow River', world_theme: 'rainbow' },
+  { world_number: 5, world_name: 'Treasure Island', world_theme: 'island' },
+  { world_number: 6, world_name: 'Golden Desert', world_theme: 'desert' },
+  { world_number: 7, world_name: 'Snow Mountain', world_theme: 'snow' },
+  { world_number: 8, world_name: 'Volcano Valley', world_theme: 'volcano' },
+  { world_number: 9, world_name: 'Sky Kingdom', world_theme: 'sky' },
+  { world_number: 10, world_name: 'Grand Dino Castle', world_theme: 'castle' },
+];
+
+function buildAdventureCacheKey(apiUrl: string, studentId?: number | null, token?: string | null): string {
+  return `${apiUrl}::${studentId ? `sid_${studentId}` : token?.slice(-16) || 'anon'}`;
+}
+
+function readScopedStorageMap(cacheKey: string, expectedStudentId?: number | null): AdventureMapData | null {
+  const mem = ADVENTURE_MAP_CACHE.get(cacheKey);
+  if (mem && (!expectedStudentId || mem.student_id === expectedStudentId)) {
+    return mem;
+  }
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage?.getItem(`dinospeak_adv_v3:${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AdventureMapData;
+    if (expectedStudentId && parsed.student_id !== expectedStudentId) {
+      window.sessionStorage.removeItem(`dinospeak_adv_v3:${cacheKey}`);
+      return null;
+    }
+    ADVENTURE_MAP_CACHE.set(cacheKey, parsed);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeScopedStorageMap(cacheKey: string, data: AdventureMapData): void {
+  ADVENTURE_MAP_CACHE.set(cacheKey, data);
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage?.setItem(`dinospeak_adv_v3:${cacheKey}`, JSON.stringify(data));
+  } catch {
+    // ignore storage quota limits
+  }
+}
+
+export function clearScopedAdventureCache(apiUrl?: string, studentId?: number | null): void {
+  if (!apiUrl || !studentId) {
+    ADVENTURE_MAP_CACHE.clear();
+  } else {
+    const k = buildAdventureCacheKey(apiUrl, studentId);
+    ADVENTURE_MAP_CACHE.delete(k);
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    try {
+      const keysToDrop: string[] = [];
+      for (let i = 0; i < window.sessionStorage.length; i++) {
+        const sk = window.sessionStorage.key(i);
+        if (sk && sk.startsWith('dinospeak_adv_v3:')) {
+          if (!studentId || sk.includes(`sid_${studentId}`)) keysToDrop.push(sk);
+        }
+      }
+      keysToDrop.forEach((k) => window.sessionStorage.removeItem(k));
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function prefetchAdventureMap(
+  apiUrl: string,
+  token: string,
+  studentId?: number | null
+): Promise<AdventureMapData | null> {
+  if (!token) return null;
+  const cacheKey = buildAdventureCacheKey(apiUrl, studentId, token);
+  const existing = readScopedStorageMap(cacheKey, studentId);
+  if (existing && (existing.rounds?.length ?? 0) >= 90) {
+    return existing;
+  }
+  const inflight = INFLIGHT_ADVENTURE_REQ.get(`${cacheKey}:full`);
+  if (inflight) return inflight;
+
+  const req = (async () => {
+    try {
+      const res = await fetch(`${apiUrl}/student/adventure/map?scope=full`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const json = (await res.json().catch(() => null)) as AdventureMapData | null;
+      if (!json || (studentId && json.student_id !== studentId)) return null;
+      writeScopedStorageMap(cacheKey, json);
+      return json;
+    } catch {
+      return null;
+    } finally {
+      INFLIGHT_ADVENTURE_REQ.delete(`${cacheKey}:full`);
+    }
+  })();
+
+  INFLIGHT_ADVENTURE_REQ.set(`${cacheKey}:full`, req);
+  return req;
+}
+
+function buildImmediateAdventureScaffold(student: {
+  id?: number;
+  fullName?: string;
+  classLevel?: number;
+  totalXp?: number;
+  coinsBalance?: number;
+  streakDays?: number;
+} | null): AdventureMapData {
+  const cls = Number(student?.classLevel ?? 5);
+  const band = cls <= 4 ? '1-4' : cls <= 8 ? '5-8' : '9-12';
+  const totalXp = Number(student?.totalXp ?? 0);
+  const worlds = STATIC_WORLD_SEEDS.map((w) => ({
+    world_number: w.world_number,
+    world_name: w.world_name,
+    world_theme: w.world_theme,
+    start_round: (w.world_number - 1) * 10 + 1,
+    end_round: w.world_number * 10,
+    published_rounds_count: 10,
+    completed_rounds_count: 0,
+    total_stars_earned: 0,
+    max_stars: 30,
+  }));
+  const world1Rounds: AdventureMapNode[] = Array.from({ length: 10 }, (_, idx) => {
+    const rn = idx + 1;
+    return {
+      round_number: rn,
+      world_number: 1,
+      world_name: 'Dino Forest',
+      world_theme: 'forest',
+      title: `Round ${rn}`,
+      activity_type: rn % 5 === 0 ? 'treasure_quiz' : 'vocab',
+      status: rn === 1 ? 'current' : 'locked',
+      is_published: true,
+      min_pass_score: 60,
+      xp_reward: rn % 5 === 0 ? 40 : 25,
+      points_reward: rn % 5 === 0 ? 25 : 15,
+      best_score_percent: 0,
+      latest_score_percent: 0,
+      attempts_count: 0,
+      best_stars: 0,
+      is_milestone: rn % 5 === 0,
+      is_major_world_milestone: rn % 10 === 0,
+      milestone_claimed: false,
+    };
+  });
+  return {
+    student_id: Number(student?.id ?? 0),
+    student_name: student?.fullName || 'Explorer',
+    class_level: cls,
+    class_label: `Class ${cls}`,
+    grade_band: band,
+    total_rounds: 100,
+    published_rounds_count: 100,
+    completed_rounds_count: 0,
+    current_round: 1,
+    highest_completed_round: 0,
+    resumable_round: null,
+    total_xp: totalXp,
+    coins_balance: Number(student?.coinsBalance ?? 0),
+    level: Math.floor(totalXp / 100) + 1,
+    level_title: 'Explorer',
+    total_stars: 0,
+    streak_days: Number(student?.streakDays ?? 0),
+    unlocked_badges_count: 0,
+    total_badges_count: 15,
+    worlds,
+    rounds: world1Rounds,
+    badges: [],
+    milestones: [],
+  };
+}
 
 export function DinoGamesRewardsScreen({
   apiUrl,
@@ -215,10 +394,22 @@ export function DinoGamesRewardsScreen({
   >(initialTab ?? 'games');
   const [selectedChallengeId, setSelectedChallengeId] = useState<string | null>(null);
 
+  // Instant scoped cache check or immediate scaffold so Adventure World never stalls behind a spinner
+  const cacheKey = useMemo(
+    () => buildAdventureCacheKey(apiUrl, student?.id, sessionToken),
+    [apiUrl, student?.id, sessionToken]
+  );
+
   // Dino Adventure World state (100 Rounds, 10 Worlds, 15 Badges & Milestones)
-  const [adventureMap, setAdventureMap] = useState<AdventureMapData | null>(null);
-  const [advBadges, setAdvBadges] = useState<AdventureBadgeItem[]>([]);
-  const [advMilestones, setAdvMilestones] = useState<AdventureMilestoneItem[]>([]);
+  const [adventureMap, setAdventureMap] = useState<AdventureMapData | null>(() =>
+    sessionToken ? readScopedStorageMap(cacheKey, student?.id) : null
+  );
+  const [advBadges, setAdvBadges] = useState<AdventureBadgeItem[]>(
+    () => adventureMap?.badges ?? []
+  );
+  const [advMilestones, setAdvMilestones] = useState<AdventureMilestoneItem[]>(
+    () => adventureMap?.milestones ?? []
+  );
   const [playModalOpen, setPlayModalOpen] = useState(false);
   const [loadingRound, setLoadingRound] = useState(false);
   const [activeRoundData, setActiveRoundData] = useState<AdventureRoundDetail | null>(null);
@@ -263,50 +454,90 @@ export function DinoGamesRewardsScreen({
 
   const loadAdventureMapFast = useCallback(
     async (token: string, forceNetwork = false) => {
-      const cacheKey = `${apiUrl}::${token.slice(-16)}`;
-      const cached = ADVENTURE_MAP_CACHE.get(cacheKey);
+      const ck = buildAdventureCacheKey(apiUrl, student?.id, token);
+      const cached = readScopedStorageMap(ck, student?.id);
       if (cached && !forceNetwork) {
         setAdventureMap(cached);
         if (cached.badges?.length) setAdvBadges(cached.badges);
         if (cached.milestones?.length) setAdvMilestones(cached.milestones);
-      } else if (!cached) {
-        setLoadingMap(true);
       }
+
+      setLoadingMap(true);
       setMapError(null);
       try {
-        const res = await fetch(`${apiUrl}/student/adventure/map`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const mapJson = (await res.json().catch(() => null)) as
-          | (AdventureMapData & { error?: { message?: string }; detail?: string })
-          | null;
-        if (res.status === 401 || res.status === 403) {
-          ADVENTURE_MAP_CACHE.delete(cacheKey);
-          setAdventureMap(null);
-          handleUnauthorized('Session expired. Please sign in with your mobile number.');
-          return;
+        // Phase A: If no cached data yet, quickly grab initial active world first for immediate interactivity
+        if (!cached && !forceNetwork) {
+          const initRes = await fetch(`${apiUrl}/student/adventure/map?scope=initial`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (initRes.status === 401) {
+            handleUnauthorized('Session expired. Please sign in again.');
+            return;
+          }
+          if (initRes.ok) {
+            const initJson = (await initRes.json().catch(() => null)) as AdventureMapData | null;
+            if (initJson && (!student?.id || initJson.student_id === student.id)) {
+              setAdventureMap(initJson);
+            }
+          }
         }
-        if (!res.ok || !mapJson) {
-          setMapError(
-            mapJson?.error?.message ||
-              mapJson?.detail ||
-              t('Could not load Dino Adventure World.', 'டைனோ சாகச உலகத்தை ஏற்ற முடியவில்லை.')
-          );
-          return;
+
+        // Phase B: Reconcile complete 10-world / 100-round map cleanly in background (deduplicated per student)
+        const inflightKey = `${ck}:full`;
+        let fullPromise = !forceNetwork ? INFLIGHT_ADVENTURE_REQ.get(inflightKey) : undefined;
+        if (!fullPromise) {
+          fullPromise = (async () => {
+            const res = await fetch(`${apiUrl}/student/adventure/map?scope=full`, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            const mapJson = (await res.json().catch(() => null)) as
+              | (AdventureMapData & { error?: { message?: string }; detail?: string })
+              | null;
+            if (res.status === 401) {
+              handleUnauthorized('Session expired. Please sign in again.');
+              return null;
+            }
+            if (!res.ok || !mapJson) {
+              if (!cached) {
+                setMapError(
+                  mapJson?.error?.message ||
+                    mapJson?.detail ||
+                    t('Could not load Dino Adventure World.', 'டைனோ சாகச உலகத்தை ஏற்ற முடியவில்லை.')
+                );
+              }
+              return null;
+            }
+            if (student?.id && mapJson.student_id !== student.id) {
+              return null;
+            }
+            writeScopedStorageMap(ck, mapJson);
+            return mapJson;
+          })().finally(() => {
+            INFLIGHT_ADVENTURE_REQ.delete(inflightKey);
+          });
+          INFLIGHT_ADVENTURE_REQ.set(inflightKey, fullPromise);
         }
-        ADVENTURE_MAP_CACHE.set(cacheKey, mapJson);
-        setAdventureMap(mapJson);
-        if (mapJson.badges) setAdvBadges(mapJson.badges);
-        if (mapJson.milestones) setAdvMilestones(mapJson.milestones);
+
+        const fullData = await fullPromise;
+        if (fullData) {
+          setAdventureMap(fullData);
+          if (fullData.badges) setAdvBadges(fullData.badges);
+          if (fullData.milestones) setAdvMilestones(fullData.milestones);
+        }
       } catch {
         if (!cached) {
-          setMapError(t(`Network error connecting to DinoSpeak backend at ${apiUrl}.`, 'சர்வருடன் இணைப்பதில் இணையப் பிழை.'));
+          setMapError(
+            t(
+              `Network error connecting to DinoSpeak backend at ${apiUrl}.`,
+              'சர்வருடன் இணைப்பதில் இணையப் பிழை.'
+            )
+          );
         }
       } finally {
         setLoadingMap(false);
       }
     },
-    [apiUrl, handleUnauthorized, t]
+    [apiUrl, handleUnauthorized, student?.id, t]
   );
 
   const loadHub = useCallback(
@@ -318,10 +549,16 @@ export function DinoGamesRewardsScreen({
           headers: { Authorization: `Bearer ${token}` },
         });
         const body = await res.json().catch(() => null);
-        if (res.status === 401 || res.status === 403) {
-          setHub(null);
-          setAdventureMap(null);
-          handleUnauthorized('Session expired. Please sign in with your mobile number.');
+        if (res.status === 401) {
+          handleUnauthorized('Session expired. Please sign in again.');
+          return;
+        }
+        if (res.status === 403) {
+          setAuthError(
+            body?.error?.message ||
+              body?.detail ||
+              'Access denied for this Games & Rewards section.'
+          );
           return;
         }
         if (!res.ok) {
@@ -806,6 +1043,7 @@ export function DinoGamesRewardsScreen({
                         setHub(null);
                         setAdventureMap(null);
                         void signOut(apiUrl);
+      clearScopedAdventureCache(apiUrl, student?.id);
                       }}
                       style={styles.drawerLogoutBtn}
                     >
@@ -849,6 +1087,7 @@ export function DinoGamesRewardsScreen({
                     setHub(null);
                     setSubmitResult(null);
                     void signOut(apiUrl);
+      clearScopedAdventureCache(apiUrl, student?.id);
                   }}
                 />
               ) : null}
@@ -879,47 +1118,21 @@ export function DinoGamesRewardsScreen({
           }}
         >
           {activeTab === 'games' ? (
-            adventureMap ? (
-              <DinoAdventureMapView
-                mapData={adventureMap}
-                animationsEnabled={animationsEnabled}
-                parentScrollY={Math.max(0, adventureScrollY - adventureMapTopRef.current)}
-                scrollToMapY={handleScrollToMapY}
-                onSelectRound={(node: AdventureMapNode) => {
-                  void openAdventureRound(node.round_number);
-                }}
-                onOpenBadges={() => setActiveTab('badges')}
-              />
-            ) : mapError ? (
-              <View style={styles.skeletonBannerCard}>
-                <Text style={styles.skeletonTitleTxt}>
-                  {t('Unable to open Dino Adventure World', 'சாகச உலகத்தைத் திறக்க முடியவில்லை')}
-                </Text>
-                <Text style={styles.errorText}>{mapError}</Text>
-                <DinoButton
-                  label={t('Retry', 'மீண்டும் முயற்சி')}
-                  onPress={() => sessionToken && void loadAdventureMapFast(sessionToken, true)}
-                />
-              </View>
-            ) : (
-              /* Lightweight Adventure World Skeleton keeping header interactive & avoiding white stall */
-              <View style={styles.skeletonContainer}>
-                <View style={styles.skeletonHeroBox}>
-                  <ActivityIndicator size="large" color="#FEF08A" />
-                  <Text style={styles.skeletonHeroTxt}>
-                    {loadingMap
-                      ? t('Entering Dino Adventure World...', 'டைனோ சாகச உலகத்திற்குச் செல்கிறது...')
-                      : t('Preparing your Adventure Map...', 'சாகச வரைபடம் தயாராகிறது...')}
-                  </Text>
-                </View>
-                <View style={styles.skeletonCarouselRow}>
-                  <View style={styles.skeletonWorldCard} />
-                  <View style={styles.skeletonWorldCard} />
-                  <View style={styles.skeletonWorldCard} />
-                </View>
-                <View style={styles.skeletonMapCard} />
-              </View>
-            )
+            <DinoAdventureMapView
+              mapData={adventureMap ?? buildImmediateAdventureScaffold(student)}
+              animationsEnabled={animationsEnabled}
+              syncing={loadingMap}
+              errorMessage={mapError}
+              onRetryLoad={() => {
+                if (sessionToken) void loadAdventureMapFast(sessionToken, true);
+              }}
+              parentScrollY={Math.max(0, adventureScrollY - adventureMapTopRef.current)}
+              scrollToMapY={handleScrollToMapY}
+              onSelectRound={(node: AdventureMapNode) => {
+                void openAdventureRound(node.round_number);
+              }}
+              onOpenBadges={() => setActiveTab('badges')}
+            />
           ) : advBadges.length > 0 ? (
             <DinoAdventureBadgesView
               badges={advBadges}

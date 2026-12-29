@@ -87,6 +87,9 @@ export interface DinoAdventureMapViewProps {
   onOpenBadges: () => void;
   scrollToMapY?: (localY: number) => void;
   parentScrollY?: number;
+  syncing?: boolean;
+  errorMessage?: string | null;
+  onRetryLoad?: () => void;
 }
 
 const LANE_XPCTS_DESKTOP = [24, 52, 74, 52, 24, 50, 74, 52, 26, 50];
@@ -135,6 +138,9 @@ export function DinoAdventureMapView({
   onOpenBadges,
   scrollToMapY,
   parentScrollY = 0,
+  syncing = false,
+  errorMessage = null,
+  onRetryLoad,
 }: DinoAdventureMapViewProps) {
   const { isMobile, width } = useResponsive();
   const { t } = useLanguage();
@@ -796,6 +802,25 @@ export function DinoAdventureMapView({
               <Text style={[styles.heroGradeLabel, textOutlineStrong]} numberOfLines={1}>
                 🎓 {t(`Class ${mapData.class_level} (Grades ${mapData.grade_band})`, `வகுப்பு ${mapData.class_level} (${mapData.grade_band})`)}
               </Text>
+
+              {syncing ? (
+                <View style={[styles.glassStatPill, { borderColor: '#86EFAC' }]}>
+                  <Text style={styles.glassStatText}>
+                    ⏳ {t('Syncing progress...', 'முன்னேற்றம் ஒத்திசைக்கப்படுகிறது...')}
+                  </Text>
+                </View>
+              ) : null}
+
+              {errorMessage ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <Text style={{ color: '#FEE2E2', fontSize: 11.5, fontWeight: '800' }}>{errorMessage}</Text>
+                  {onRetryLoad ? (
+                    <Pressable onPress={onRetryLoad} style={{ backgroundColor: '#16A34A', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '900' }}>↻ {t('Retry', 'மீண்டும் முயற்சி')}</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
 
               <View style={styles.heroStatsStrip}>
                 <View style={styles.glassStatPill}>

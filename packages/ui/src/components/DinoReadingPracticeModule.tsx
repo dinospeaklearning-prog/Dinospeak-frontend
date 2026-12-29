@@ -503,7 +503,9 @@ export function DinoReadingPracticeModule({
 
             {/* Passage-Grounded Question Box */}
             <View style={styles.qPromptPill}>
-              <Text style={styles.qPromptTxt}>❓ {curItem.question}</Text>
+              <Text style={styles.qPromptTxt}>
+                {String(curItem.question || '').replace(/^[❓❔]\s*/u, '')}
+              </Text>
             </View>
 
             {opts.length > 0 && qType !== 'summary' ? (

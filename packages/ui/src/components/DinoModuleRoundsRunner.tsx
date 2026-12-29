@@ -1025,7 +1025,9 @@ export function DinoModuleRoundsRunner({
                 {Array.isArray(currentItem.options) ? (
                   <>
                     <View style={styles.questionPromptBox}>
-                      <Text style={styles.questionPromptText}>❓ {currentItem.question}</Text>
+                      <Text style={styles.questionPromptText}>
+                        {String(currentItem.question || '').replace(/^[❓❔]\s*/u, '')}
+                      </Text>
                     </View>
                     <View style={styles.optionsGrid}>
                       {(currentItem.options as string[]).map((opt, optIdx) => {
@@ -1357,7 +1359,7 @@ export function DinoModuleRoundsRunner({
                     <>
                       <View style={styles.questionPromptBox}>
                         <Text style={styles.questionPromptText}>
-                          {currentItem.question}
+                          {String(currentItem.question || '').replace(/^[❓❔]\s*/u, '')}
                         </Text>
                       </View>
 
