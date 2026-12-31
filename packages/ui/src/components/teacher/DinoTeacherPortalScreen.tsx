@@ -1777,6 +1777,11 @@ export function DinoTeacherPortalScreen({
                     }))}
                     initialClassId={quizPrefillClassId}
                     onSessionExpired={handleTeacherUnauthorized}
+                    onQuizSaved={() => {
+                      if (teacherToken) {
+                        void fetchClassesCatalog(teacherToken);
+                      }
+                    }}
                   />
                 </View>
               ) : (activeSection === 'attendance' || activeSection === 'reports') && teacherToken ? (

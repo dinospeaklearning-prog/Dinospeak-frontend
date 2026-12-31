@@ -176,7 +176,7 @@ interface PeerMediaEntry {
   iceRestartAttempted: boolean;
 }
 
-function getRtcConfiguration(): RTCConfiguration {
+function getDefaultRtcConfiguration(): RTCConfiguration {
   const servers: RTCIceServer[] = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -196,10 +196,31 @@ function getRtcConfiguration(): RTCConfiguration {
   } catch {
     // ignore malformed optional ICE override
   }
-  return { iceServers: servers, iceCandidatePoolSize: 2 };
+  return { iceServers: servers, iceCandidatePoolSize: 4 };
 }
 
-const RTC_CONFIG: RTCConfiguration = getRtcConfiguration();
+const RTC_CONFIG: RTCConfiguration = getDefaultRtcConfiguration();
+
+async function applySenderMediaQuality(sender: RTCRtpSender | null, mode: 'cam' | 'screen'): Promise<void> {
+  if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) {
+      params.encodings = [{}];
+    }
+    params.encodings[0].maxBitrate = mode === 'screen' ? 2_200_000 : 1_200_000;
+    params.encodings[0].maxFramerate = 30;
+    try {
+      (params as unknown as { degradationPreference?: string }).degradationPreference =
+        mode === 'screen' ? 'maintain-resolution' : 'balanced';
+    } catch {
+      // some browsers omit degradationPreference
+    }
+    await sender.setParameters(params).catch(() => {});
+  } catch {
+    // non-fatal on older browsers
+  }
+}
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -259,6 +280,16 @@ export function DinoLiveClassroomStage({
   const [elapsedSec, setElapsedSec] = useState(0);
   const [rightTab, setRightTab] = useState<'chat' | 'participants' | 'quiz' | 'notes' | 'info'>('chat');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFallbackFullscreen, setIsFallbackFullscreen] = useState(false);
+  const [pipCorner, setPipCorner] = useState<'br' | 'bl' | 'tr'>('br');
+  const [pipMinimized, setPipMinimized] = useState(false);
+  const [pipSwapped, setPipSwapped] = useState(false);
+  const [screenZoom, setScreenZoom] = useState<1 | 1.5 | 2>(1);
+  const [iceReady, setIceReady] = useState(false);
+  const [hasTurnRelay, setHasTurnRelay] = useState(false);
+  const [iceLatencyMs, setIceLatencyMs] = useState<number | null>(null);
+  const [videoConnectTimedOut, setVideoConnectTimedOut] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [waveformBars, setWaveformBars] = useState<number[]>([0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22, 0.22]);
   const [liveQuiz, setLiveQuiz] = useState<LiveQuizStateOut | null>(null);
   const [batchRoster, setBatchRoster] = useState<{
@@ -305,7 +336,9 @@ export function DinoLiveClassroomStage({
   const [camStatus, setCamStatus] = useState<'idle' | 'ready' | 'denied' | 'busy' | 'unavailable' | 'unsupported'>('idle');
   const [micStatus, setMicStatus] = useState<'idle' | 'ready' | 'denied' | 'busy' | 'unavailable' | 'unsupported'>('idle');
   const [videoDevices, setVideoDevices] = useState<Array<{ deviceId: string; label: string }>>([]);
+  const [audioDevices, setAudioDevices] = useState<Array<{ deviceId: string; label: string }>>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
+  const [selectedMicId, setSelectedMicId] = useState<string>('');
   const [cameraOn, setCameraOn] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const [screenOn, setScreenOn] = useState(false);
@@ -330,6 +363,10 @@ export function DinoLiveClassroomStage({
   >({});
 
   const peersRef = useRef<Map<string, PeerMediaEntry>>(new Map());
+  const rtcConfigRef = useRef<RTCConfiguration>(RTC_CONFIG);
+  const selectedMicIdRef = useRef<string>('');
+  selectedMicIdRef.current = selectedMicId;
+  const videoRecoveryCountRef = useRef<number>(0);
   const orphanIceByPeerRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const remoteMediaMetaRef = useRef<RemoteMediaMeta>({});
   const localCamStreamRef = useRef<MediaStream | null>(null);
@@ -406,8 +443,14 @@ export function DinoLiveClassroomStage({
           deviceId: d.deviceId,
           label: d.label || `Camera ${idx + 1}`,
         }));
-      const mics = devs.filter((d) => d.kind === 'audioinput');
+      const mics = devs
+        .filter((d) => d.kind === 'audioinput')
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label || `Microphone ${idx + 1}`,
+        }));
       setVideoDevices(cams);
+      setAudioDevices(mics);
       if (cams.length > 0) {
         setSelectedCameraId((prev) => (prev && cams.some((c) => c.deviceId === prev) ? prev : cams[0].deviceId));
         setCamStatus((prev) => (prev === 'denied' || prev === 'busy' ? prev : 'ready'));
@@ -415,6 +458,7 @@ export function DinoLiveClassroomStage({
         setCamStatus((prev) => (prev === 'denied' ? 'denied' : 'unavailable'));
       }
       if (mics.length > 0) {
+        setSelectedMicId((prev) => (prev && mics.some((m) => m.deviceId === prev) ? prev : mics[0].deviceId));
         setMicStatus((prev) => (prev === 'denied' || prev === 'busy' ? prev : 'ready'));
       } else {
         setMicStatus((prev) => (prev === 'denied' ? 'denied' : 'unavailable'));
@@ -547,6 +591,11 @@ export function DinoLiveClassroomStage({
     setHasRemoteScreenTrack(false);
     setHasDecodedVideoFrames(false);
     setHasRemoteAudioTrack(false);
+    setVideoConnectTimedOut(false);
+    videoRecoveryCountRef.current = 0;
+    setScreenZoom(1);
+    setPipSwapped(false);
+    setPipMinimized(false);
     setRtcNetworkNote(null);
   }, []);
 
@@ -557,15 +606,102 @@ export function DinoLiveClassroomStage({
     };
   }, [stopAllMediaAndPeers]);
 
-  // Track Fullscreen API state so button toggles accurately between Fullscreen / Exit Fullscreen
+  // Fetch backend-configured STUN/TURN ICE configuration cleanly without exposing permanent secrets
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !token) return;
+    let active = true;
+    const t0 = Date.now();
+    (async () => {
+      try {
+        const res = await fetch(`${apiUrl}/live/ice-servers`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok && active) {
+          const data = (await res.json()) as {
+            iceServers?: RTCIceServer[];
+            iceCandidatePoolSize?: number;
+            has_turn?: boolean;
+          };
+          if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+            rtcConfigRef.current = {
+              iceServers: data.iceServers,
+              iceCandidatePoolSize: data.iceCandidatePoolSize ?? 4,
+            };
+            setHasTurnRelay(Boolean(data.has_turn));
+          }
+          setIceLatencyMs(Math.max(1, Date.now() - t0));
+        }
+      } catch {
+        // Fallback smoothly to default STUN list
+      } finally {
+        if (active) setIceReady(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [apiUrl, token]);
+
+  // Track Fullscreen API state + fallback state accurately
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return undefined;
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const nativeFs = Boolean(document.fullscreenElement);
+      setIsFullscreen(nativeFs || isFallbackFullscreen);
+      if (!nativeFs) {
+        try {
+          (window.screen?.orientation as unknown as { unlock?: () => void })?.unlock?.();
+        } catch {
+          // ignore
+        }
+      }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
+  }, [isFallbackFullscreen]);
+
+  // Real-time teacher mic input level meter for Pre-Class Device Check & Live feedback
+  useEffect(() => {
+    if (Platform.OS !== 'web' || role !== 'teacher' || !micOn || !localMicStreamRef.current) {
+      setMicLevel(0);
+      return undefined;
+    }
+    const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return undefined;
+    let ctx: AudioContext | null = null;
+    let src: MediaStreamAudioSourceNode | null = null;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    try {
+      const activeCtx: AudioContext = new AudioCtx();
+      ctx = activeCtx;
+      const analyser = activeCtx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.65;
+      src = activeCtx.createMediaStreamSource(localMicStreamRef.current);
+      src.connect(analyser);
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      timer = setInterval(() => {
+        if (activeCtx.state === 'suspended') void activeCtx.resume().catch(() => {});
+        analyser.getByteFrequencyData(bins);
+        let peak = 0;
+        for (let i = 0; i < Math.min(bins.length, 20); i += 1) {
+          if (bins[i] > peak) peak = bins[i];
+        }
+        setMicLevel(Math.round((peak / 255) * 100));
+      }, 120);
+    } catch {
+      // ignore AudioContext restriction
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+      try {
+        src?.disconnect();
+      } catch {
+        // ignore
+      }
+      if (ctx) void ctx.close().catch(() => {});
+    };
+  }, [micOn, role]);
 
   // Real-time incoming teacher audio waveform analyser (driven solely by WebRTC audio energy)
   useEffect(() => {
@@ -752,7 +888,7 @@ export function DinoLiveClassroomStage({
           // ignore
         }
       }
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const pc = new RTCPeerConnection(rtcConfigRef.current);
 
       const camTrack = localCamStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') || null;
       const screenTrack = screenStreamRef.current?.getVideoTracks().find((tr) => tr.readyState === 'live') || null;
@@ -772,6 +908,9 @@ export function DinoLiveClassroomStage({
       const audioTr = micTrack
         ? pc.addTransceiver(micTrack, { direction: 'sendrecv', streams: [audioStream] })
         : pc.addTransceiver('audio', { direction: 'sendrecv', streams: [audioStream] });
+
+      void applySenderMediaQuality(camTr.sender, 'cam');
+      void applySenderMediaQuality(screenTr.sender, 'screen');
 
       const entry: PeerMediaEntry = {
         pc,
@@ -883,8 +1022,14 @@ export function DinoLiveClassroomStage({
         if (entry.camVideoSender && entry.camVideoSender.track !== camTrack) {
           await entry.camVideoSender.replaceTrack(camTrack).catch(() => {});
         }
+        if (camTrack && entry.camVideoSender) {
+          await applySenderMediaQuality(entry.camVideoSender, 'cam');
+        }
         if (entry.screenVideoSender && entry.screenVideoSender.track !== screenTrack) {
           await entry.screenVideoSender.replaceTrack(screenTrack).catch(() => {});
+        }
+        if (screenTrack && entry.screenVideoSender) {
+          await applySenderMediaQuality(entry.screenVideoSender, 'screen');
         }
         if (entry.audioSender && entry.audioSender.track !== micTrack) {
           await entry.audioSender.replaceTrack(micTrack).catch(() => {});
@@ -953,8 +1098,14 @@ export function DinoLiveClassroomStage({
         if (entry.camVideoSender && entry.camVideoSender.track !== camTrack) {
           await entry.camVideoSender.replaceTrack(camTrack).catch(() => {});
         }
+        if (camTrack && entry.camVideoSender) {
+          await applySenderMediaQuality(entry.camVideoSender, 'cam');
+        }
         if (entry.screenVideoSender && entry.screenVideoSender.track !== screenTrack) {
           await entry.screenVideoSender.replaceTrack(screenTrack).catch(() => {});
+        }
+        if (screenTrack && entry.screenVideoSender) {
+          await applySenderMediaQuality(entry.screenVideoSender, 'screen');
         }
         if (entry.audioSender && entry.audioSender.track !== micTrack) {
           await entry.audioSender.replaceTrack(micTrack).catch(() => {});
@@ -971,13 +1122,20 @@ export function DinoLiveClassroomStage({
 
   const attachStudentVideoToElements = useCallback(() => {
     if (role !== 'student' || Platform.OS !== 'web') return;
-    const screenActive = Boolean(sessionInfo?.screen_sharing_active || hasRemoteScreenTrack);
-    const camActive = Boolean(sessionInfo?.camera_active || hasRemoteCamTrack);
-    const primaryStream = screenActive
-      ? remoteScreenStreamRef.current || remoteCamStreamRef.current
+    const screenActive = Boolean(sessionInfo?.screen_sharing_active);
+    const camActive = Boolean(sessionInfo?.camera_active);
+    const bothActive = screenActive && camActive;
+    const wantScreenPrimary = bothActive ? !pipSwapped : screenActive;
+    const primaryStream = wantScreenPrimary
+      ? remoteScreenStreamRef.current
       : camActive
         ? remoteCamStreamRef.current
         : null;
+    const secondaryStream = bothActive
+      ? pipSwapped
+        ? remoteScreenStreamRef.current
+        : remoteCamStreamRef.current
+      : null;
 
     if (videoElRef.current) {
       if (primaryStream && primaryStream.getVideoTracks().some((tr) => tr.readyState === 'live')) {
@@ -992,10 +1150,9 @@ export function DinoLiveClassroomStage({
     }
 
     if (pipVideoElRef.current) {
-      const camStream = remoteCamStreamRef.current;
-      if (screenActive && camActive && camStream && camStream.getVideoTracks().some((tr) => tr.readyState === 'live')) {
-        if (pipVideoElRef.current.srcObject !== camStream) {
-          pipVideoElRef.current.srcObject = camStream;
+      if (bothActive && !pipMinimized && secondaryStream && secondaryStream.getVideoTracks().some((tr) => tr.readyState === 'live')) {
+        if (pipVideoElRef.current.srcObject !== secondaryStream) {
+          pipVideoElRef.current.srcObject = secondaryStream;
         }
         pipVideoElRef.current.muted = true;
         void pipVideoElRef.current.play().catch(() => {});
@@ -1003,29 +1160,28 @@ export function DinoLiveClassroomStage({
         pipVideoElRef.current.srcObject = null;
       }
     }
-  }, [hasRemoteCamTrack, hasRemoteScreenTrack, role, sessionInfo?.camera_active, sessionInfo?.screen_sharing_active]);
+  }, [pipMinimized, pipSwapped, role, sessionInfo?.camera_active, sessionInfo?.screen_sharing_active]);
 
   useEffect(() => {
     attachStudentVideoToElements();
-  }, [attachStudentVideoToElements]);
+  }, [attachStudentVideoToElements, isFallbackFullscreen, isFullscreen]);
 
-  // Continuous lightweight check so decoded video frames are NEVER stuck hidden behind a spinner
+  // Continuous decoded-frame check + bounded recovery timeout (prevents indefinite Connecting spinner!)
   useEffect(() => {
     if (role !== 'student' || phase !== 'live' || Platform.OS !== 'web') return;
-    const screenOrCam = Boolean(
-      sessionInfo?.camera_active ||
-        sessionInfo?.screen_sharing_active ||
-        hasRemoteCamTrack ||
-        hasRemoteScreenTrack
-    );
+    const screenOrCam = Boolean(sessionInfo?.camera_active || sessionInfo?.screen_sharing_active);
     if (!screenOrCam) {
       setHasDecodedVideoFrames(false);
+      setVideoConnectTimedOut(false);
+      videoRecoveryCountRef.current = 0;
       return;
     }
     const checkFrames = () => {
       const el = videoElRef.current;
       if (el && el.videoWidth > 0 && el.videoHeight > 0 && el.readyState >= 2) {
         setHasDecodedVideoFrames(true);
+        setVideoConnectTimedOut(false);
+        videoRecoveryCountRef.current = 0;
       } else if (!el || el.videoWidth === 0) {
         attachStudentVideoToElements();
       }
@@ -1035,12 +1191,65 @@ export function DinoLiveClassroomStage({
     return () => clearInterval(id);
   }, [
     attachStudentVideoToElements,
-    hasRemoteCamTrack,
-    hasRemoteScreenTrack,
     phase,
     role,
     sessionInfo?.camera_active,
     sessionInfo?.screen_sharing_active,
+  ]);
+
+  useEffect(() => {
+    if (role !== 'student' || phase !== 'live' || Platform.OS !== 'web') return;
+    const screenOrCam = Boolean(sessionInfo?.camera_active || sessionInfo?.screen_sharing_active);
+    if (!screenOrCam || hasDecodedVideoFrames) {
+      setVideoConnectTimedOut(false);
+      videoRecoveryCountRef.current = 0;
+      return undefined;
+    }
+    const tryBoundedRecovery = (attemptIdx: number, finalTimeout = false) => {
+      const el = videoElRef.current;
+      if (el && el.videoWidth > 0 && el.readyState >= 2) {
+        setHasDecodedVideoFrames(true);
+        setVideoConnectTimedOut(false);
+        return;
+      }
+      if (finalTimeout) {
+        setVideoConnectTimedOut(true);
+        setRtcNetworkNote(
+          t(
+            'Shared video took too long to arrive. Audio remains active — tap Retry Video to reconnect.',
+            'வீடியோ இணைப்பு நேரம் முடிந்தது. ஆடியோ தொடர்கிறது — மீண்டும் முயற்சிக்கவும்.'
+          )
+        );
+        return;
+      }
+      videoRecoveryCountRef.current = attemptIdx;
+      const tPeer = teacherPeerIdRef.current || sessionInfo?.teacher_peer_id;
+      if (tPeer) {
+        setRtcState('reconnecting');
+        void sendSignal(tPeer, 'webrtc_need_offer', {
+          reason: attemptIdx >= 2 ? 'ice_restart' : 'video_resync',
+        });
+      }
+      attachStudentVideoToElements();
+    };
+    const t1 = setTimeout(() => tryBoundedRecovery(1, false), 3800);
+    const t2 = setTimeout(() => tryBoundedRecovery(2, false), 7600);
+    const t3 = setTimeout(() => tryBoundedRecovery(3, true), 11200);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+    };
+  }, [
+    attachStudentVideoToElements,
+    hasDecodedVideoFrames,
+    phase,
+    role,
+    sendSignal,
+    sessionInfo?.camera_active,
+    sessionInfo?.screen_sharing_active,
+    sessionInfo?.teacher_peer_id,
+    t,
   ]);
 
   const handleIncomingSignal = useCallback(
@@ -1111,6 +1320,12 @@ export function DinoLiveClassroomStage({
         const incomingMeta = (sig.payload?.media_meta || {}) as RemoteMediaMeta;
         if (sig.payload?.media_meta) {
           remoteMediaMetaRef.current = incomingMeta;
+          if (incomingMeta.screenActive === false) setHasRemoteScreenTrack(false);
+          if (incomingMeta.cameraActive === false) setHasRemoteCamTrack(false);
+          if (incomingMeta.screenActive === false && incomingMeta.cameraActive === false) {
+            setHasDecodedVideoFrames(false);
+            setVideoConnectTimedOut(false);
+          }
           setSessionInfo((prev) =>
             prev
               ? {
@@ -1134,7 +1349,7 @@ export function DinoLiveClassroomStage({
 
         let entry = peersRef.current.get(sig.from_peer_id);
         if (!entry) {
-          const pc = new RTCPeerConnection(RTC_CONFIG);
+          const pc = new RTCPeerConnection(rtcConfigRef.current);
           entry = {
             pc,
             camVideoSender: null,
@@ -1175,12 +1390,16 @@ export function DinoLiveClassroomStage({
                 (videoTransceivers.length >= 2 && ev.transceiver === videoTransceivers[1]);
 
               const targetStream = new MediaStream([tr]);
+              const serverSaysActive = isScreenTrack
+                ? meta.screenActive === true
+                : meta.cameraActive === true;
+              const liveNow = !tr.muted || serverSaysActive;
               if (isScreenTrack) {
                 remoteScreenStreamRef.current = targetStream;
-                setHasRemoteScreenTrack(true);
+                if (liveNow) setHasRemoteScreenTrack(true);
               } else {
                 remoteCamStreamRef.current = targetStream;
-                setHasRemoteCamTrack(true);
+                if (liveNow) setHasRemoteCamTrack(true);
               }
               attachStudentVideoToElements();
 
@@ -1189,6 +1408,16 @@ export function DinoLiveClassroomStage({
                   setHasRemoteScreenTrack(true);
                 } else {
                   setHasRemoteCamTrack(true);
+                }
+                setVideoConnectTimedOut(false);
+                attachStudentVideoToElements();
+              };
+              tr.onmute = () => {
+                const curMeta = remoteMediaMetaRef.current;
+                if (isScreenTrack && curMeta.screenActive === false) {
+                  setHasRemoteScreenTrack(false);
+                } else if (!isScreenTrack && curMeta.cameraActive === false) {
+                  setHasRemoteCamTrack(false);
                 }
                 attachStudentVideoToElements();
               };
@@ -1439,8 +1668,18 @@ export function DinoLiveClassroomStage({
       setSessionInfo(data.session);
       setElapsedSec(data.session.elapsed_seconds);
       setParticipants(data.participants);
+      if (!data.session.screen_sharing_active) {
+        setHasRemoteScreenTrack(false);
+        setScreenZoom(1);
+        setPipSwapped(false);
+      }
+      if (!data.session.camera_active) {
+        setHasRemoteCamTrack(false);
+      }
       if (!data.session.camera_active && !data.session.screen_sharing_active) {
         setHasDecodedVideoFrames(false);
+        setVideoConnectTimedOut(false);
+        videoRecoveryCountRef.current = 0;
       }
       if (data.last_signal_id > lastSigRef.current) lastSigRef.current = data.last_signal_id;
       if (data.last_chat_id > lastChatRef.current) lastChatRef.current = data.last_chat_id;
@@ -1713,8 +1952,18 @@ export function DinoLiveClassroomStage({
     const targetId = deviceIdOverride ?? selectedCameraId;
     const primaryConstraint: MediaStreamConstraints = {
       video: targetId
-        ? { deviceId: { exact: targetId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        ? {
+            deviceId: { exact: targetId },
+            width: { ideal: 1280, min: 640 },
+            height: { ideal: 720, min: 480 },
+            frameRate: { ideal: 30, max: 30 },
+          }
+        : {
+            facingMode: 'user',
+            width: { ideal: 1280, min: 640 },
+            height: { ideal: 720, min: 480 },
+            frameRate: { ideal: 30, max: 30 },
+          },
       audio: false,
     };
 
@@ -1792,6 +2041,13 @@ export function DinoLiveClassroomStage({
     const vTrack = stream.getVideoTracks()[0];
     if (vTrack) {
       vTrack.enabled = true;
+      if ('contentHint' in vTrack) {
+        try {
+          vTrack.contentHint = 'motion';
+        } catch {
+          // ignore
+        }
+      }
       vTrack.onended = () => {
         localCamStreamRef.current = null;
         cameraOnRef.current = false;
@@ -1814,10 +2070,10 @@ export function DinoLiveClassroomStage({
     }
   }
 
-  async function handleToggleTeacherMic() {
+  async function handleToggleTeacherMic(deviceIdOverride?: string) {
     if (role !== 'teacher' || Platform.OS !== 'web') return;
     setStatusError(null);
-    if (micOnRef.current && localMicStreamRef.current) {
+    if (!deviceIdOverride && micOnRef.current && localMicStreamRef.current) {
       localMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
       localMicStreamRef.current = null;
       micOnRef.current = false;
@@ -1826,16 +2082,41 @@ export function DinoLiveClassroomStage({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: false,
-      });
+      const targetMic = deviceIdOverride ?? selectedMicIdRef.current;
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: targetMic
+            ? {
+                deviceId: { exact: targetMic },
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+              }
+            : { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false,
+        });
+      } catch (cErr) {
+        const cName = (cErr as { name?: string })?.name || '';
+        if (cName === 'OverconstrainedError' || cName === 'ConstraintNotSatisfiedError') {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+          });
+        } else {
+          throw cErr;
+        }
+      }
+      if (localMicStreamRef.current) {
+        localMicStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      }
       const aTrack = stream.getAudioTracks()[0];
       if (aTrack) aTrack.enabled = true;
       localMicStreamRef.current = stream;
       micOnRef.current = true;
       setMicStatus('ready');
       setMicOn(true);
+      void refreshMediaDevices();
       await rebuildTeacherPreviewAndTracks(true);
     } catch (err) {
       const name = (err as { name?: string })?.name || '';
@@ -1849,6 +2130,13 @@ export function DinoLiveClassroomStage({
         setMicStatus('unavailable');
         setStatusError(t('No physical microphone detected.', 'மைக்ரோஃபோன் சாதனம் கண்டறியப்படவில்லை.'));
       }
+    }
+  }
+
+  async function handleSwitchMicDevice(nextMicId: string) {
+    setSelectedMicId(nextMicId);
+    if (micOnRef.current) {
+      await handleToggleTeacherMic(nextMicId);
     }
   }
 
@@ -1874,10 +2162,28 @@ export function DinoLiveClassroomStage({
       return;
     }
     try {
-      const sStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'always' } as any,
-        audio: false,
-      });
+      let sStream: MediaStream;
+      try {
+        sStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            cursor: 'always',
+            width: { ideal: 1920, max: 2560 },
+            height: { ideal: 1080, max: 1440 },
+            frameRate: { ideal: 24, max: 30 },
+          } as any,
+          audio: false,
+        });
+      } catch (scErr) {
+        const scName = (scErr as { name?: string })?.name || '';
+        if (scName === 'OverconstrainedError' || scName === 'TypeError') {
+          sStream = await navigator.mediaDevices.getDisplayMedia({
+            video: { cursor: 'always' } as any,
+            audio: false,
+          });
+        } else {
+          throw scErr;
+        }
+      }
       const vTrack = sStream.getVideoTracks()[0];
       if (vTrack) {
         vTrack.enabled = true;
@@ -2225,14 +2531,59 @@ export function DinoLiveClassroomStage({
     });
   }
 
-  function handleFullscreen() {
-    if (Platform.OS === 'web' && stageBoxRef.current) {
-      if (document.fullscreenElement) {
-        void document.exitFullscreen().catch(() => {});
-      } else {
-        void stageBoxRef.current.requestFullscreen?.().catch(() => {});
+  async function handleFullscreen() {
+    if (Platform.OS !== 'web') {
+      setIsFallbackFullscreen((prev) => {
+        const next = !prev;
+        setIsFullscreen(next);
+        return next;
+      });
+      return;
+    }
+    if (isFallbackFullscreen) {
+      setIsFallbackFullscreen(false);
+      setIsFullscreen(false);
+      try {
+        (window.screen?.orientation as unknown as { unlock?: () => void })?.unlock?.();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+      setIsFullscreen(false);
+      return;
+    }
+    try {
+      (window.screen?.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock?.('landscape')?.catch?.(() => {});
+    } catch {
+      // ignore unsupported orientation lock
+    }
+    if (stageBoxRef.current && typeof stageBoxRef.current.requestFullscreen === 'function') {
+      try {
+        await stageBoxRef.current.requestFullscreen();
+        setIsFullscreen(true);
+        return;
+      } catch {
+        // iOS Safari / Android WebView fallback modal
       }
     }
+    setIsFallbackFullscreen(true);
+    setIsFullscreen(true);
+  }
+
+  function handleRetryStudentVideo() {
+    setVideoConnectTimedOut(false);
+    setRtcNetworkNote(null);
+    videoRecoveryCountRef.current = 0;
+    const tPeer = teacherPeerIdRef.current || sessionInfo?.teacher_peer_id;
+    if (tPeer) {
+      setRtcState('connecting');
+      void sendSignal(tPeer, 'webrtc_need_offer', { reason: 'ice_restart' });
+    }
+    attachStudentVideoToElements();
+    triggerImmediateSyncRef.current?.();
   }
 
   const raisedHandPeers = participants.filter((p) => p.hand_raised);
@@ -2250,22 +2601,26 @@ export function DinoLiveClassroomStage({
   const connectedCount = batchRoster?.connected_count ?? participants.length;
   const effectiveCap = sessionInfo?.max_live_capacity ?? maxParticipants;
 
-  const teacherSendingScreen = Boolean(sessionInfo?.screen_sharing_active || hasRemoteScreenTrack);
-  const teacherSendingCam = Boolean(sessionInfo?.camera_active || hasRemoteCamTrack);
+  const teacherSendingScreen = Boolean(sessionInfo?.screen_sharing_active);
+  const teacherSendingCam = Boolean(sessionInfo?.camera_active);
   const teacherSendingVideo = Boolean(teacherSendingScreen || teacherSendingCam);
-  const hasAnyRemoteVideo = Boolean(hasRemoteScreenTrack || hasRemoteCamTrack);
-  const showStudentLiveVideo =
-    role === 'student' && teacherSendingVideo && hasAnyRemoteVideo && hasDecodedVideoFrames;
+  const bothMediaActive = Boolean(teacherSendingScreen && teacherSendingCam);
+  const showingScreenInPrimary = bothMediaActive ? !pipSwapped : teacherSendingScreen;
+  const showStudentLiveVideo = role === 'student' && teacherSendingVideo && hasDecodedVideoFrames;
 
   const studentStatusBadgeText = (() => {
-    if (rtcState === 'failed') return t('🔴 Connection Blocked (Tap Retry)', '🔴 இணைப்பு தடை (மீண்டும்)');
+    if (rtcState === 'failed' || videoConnectTimedOut) {
+      return t('🔴 Video Failed (Tap Retry)', '🔴 வீடியோ தோல்வி (மீண்டும்)');
+    }
     if (rtcState === 'reconnecting') return t('🟠 Reconnecting...', '🟠 மீண்டும் இணைகிறது...');
     if (rtcState === 'unavailable') return t('⚪ Media Unavailable', '⚪ ஊடகம் இல்லை');
     if (teacherSendingVideo) {
       if (hasDecodedVideoFrames) {
-        return teacherSendingScreen
-          ? t('🟢 Screen Share Live', '🟢 திரைப் பகிர்வு')
-          : t('🟢 Camera Live', '🟢 நேரலை கேமரா');
+        return bothMediaActive
+          ? t('🟢 Screen + Cam Live', '🟢 திரை + கேமரா')
+          : teacherSendingScreen
+            ? t('🟢 Screen Share Live', '🟢 திரைப் பகிர்வு')
+            : t('🟢 Camera Live', '🟢 நேரலை கேமரா');
       }
       return teacherSendingScreen
         ? t('🟡 Connecting Screen...', '🟡 திரை இணைகிறது...')
@@ -2343,7 +2698,7 @@ export function DinoLiveClassroomStage({
                 </View>
               )}
             </View>
-            <Text style={styles.topicMetaTxt} numberOfLines={1}>
+            <Text style={styles.topicMetaTxt}>
               {t('Topic', 'தலைப்பு')}: {displayTopic}
             </Text>
           </View>
@@ -2367,15 +2722,15 @@ export function DinoLiveClassroomStage({
             resizeMode="contain"
           />
           <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text style={[styles.studentBarTitle, isCompact && { fontSize: 14.5 }]} numberOfLines={2}>
+            <Text style={[styles.studentBarTitle, isCompact && { fontSize: 14.5 }]}>
               {displayBatchOrClass}
             </Text>
             <View style={styles.studentMetaBadgeRow}>
-              <Text style={styles.studentTeacherTxt} numberOfLines={1}>
+              <Text style={styles.studentTeacherTxt}>
                 👩‍🏫 {sessionInfo?.teacher_name || teacherName}
               </Text>
               <View style={styles.topicCreamPill}>
-                <Text style={styles.topicCreamTxt} numberOfLines={1}>
+                <Text style={styles.topicCreamTxt}>
                   🎯 {t('Topic', 'தலைப்பு')}: {displayTopic}
                 </Text>
               </View>
@@ -2430,10 +2785,10 @@ export function DinoLiveClassroomStage({
             }}
             style={[styles.videoViewport, isCompact && styles.videoViewportCompact]}
           >
-            {/* Teacher active Screen Share: Non-recursive status card (prevents Hall-of-Mirrors loop) */}
+            {/* Teacher active Screen Share: Non-recursive card + Local Camera PiP when Camera is also ON */}
             {role === 'teacher' && screenOn ? (
               <View style={styles.screenSharingStageCard}>
-                <Text style={{ fontSize: 40 }}>🖥️</Text>
+                <Text style={{ fontSize: 38 }}>🖥️</Text>
                 <Text style={styles.standbyTitle}>
                   {t('You are sharing your screen', 'உங்கள் திரையைப் பகிர்கிறீர்கள்')}
                 </Text>
@@ -2442,78 +2797,19 @@ export function DinoLiveClassroomStage({
                 ) : null}
                 <Text style={styles.standbySub}>
                   {t(
-                    'Tip: Share your slides, PDF, or another browser tab so students do not see a repeated classroom window. Your microphone stays active.',
-                    'குறிப்பு: மற்ற மாணவர்கள் தெளிவாகப் பார்க்க உங்கள் பாடக் கோப்பு அல்லது வேறு தாவலைப் பகிரவும்.'
+                    'Share your slides, PDF, or another tab so students see crisp content. Your microphone stays active.',
+                    'மற்ற மாணவர்கள் தெளிவாகப் பார்க்க உங்கள் பாடக் கோப்பு அல்லது வேறு தாவலைப் பகிரவும்.'
                   )}
                 </Text>
                 <Pressable onPress={() => void handleToggleScreenShare()} style={styles.stopShareStageBtn}>
                   <Text style={styles.stopShareStageTxt}>🛑 {t('Stop Screen Share', 'பகிர்வை நிறுத்து')}</Text>
                 </Pressable>
-              </View>
-            ) : Platform.OS === 'web' && ((role === 'teacher' && cameraOn) || (role === 'student' && teacherSendingVideo)) ? (
-              <View style={{ width: '100%', height: '100%', position: 'relative', backgroundColor: '#0F172A' }}>
-                <video
-                  ref={(el) => {
-                    videoElRef.current = el;
-                    if (el) {
-                      if (role === 'teacher') {
-                        const camStream = localCamStreamRef.current;
-                        if (camStream && el.srcObject !== camStream) {
-                          el.srcObject = camStream;
-                          el.muted = true;
-                          void el.play().catch(() => {});
-                        }
-                      } else {
-                        attachStudentVideoToElements();
-                      }
-                    }
-                  }}
-                  autoPlay
-                  playsInline
-                  muted
-                  onLoadedMetadata={() => {
-                    if (videoElRef.current && videoElRef.current.videoWidth > 0) {
-                      setHasDecodedVideoFrames(true);
-                    }
-                  }}
-                  onLoadedData={() => {
-                    if (videoElRef.current && videoElRef.current.videoWidth > 0) {
-                      setHasDecodedVideoFrames(true);
-                    }
-                  }}
-                  onCanPlay={() => {
-                    if (videoElRef.current && videoElRef.current.videoWidth > 0) {
-                      setHasDecodedVideoFrames(true);
-                    }
-                  }}
-                  onPlaying={() => {
-                    if (videoElRef.current && videoElRef.current.videoWidth > 0) {
-                      setHasDecodedVideoFrames(true);
-                    }
-                  }}
-                  onResize={() => {
-                    if (videoElRef.current && videoElRef.current.videoWidth > 0) {
-                      setHasDecodedVideoFrames(true);
-                    }
-                  }}
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: role === 'student' && teacherSendingScreen ? 'contain' : 'cover',
-                    borderRadius: 16,
-                    backgroundColor: '#0F172A',
-                    display: 'block',
-                  }}
-                />
-
-                {/* Student Picture-in-Picture Teacher Camera when both Screen Share & Camera are active */}
-                {role === 'student' && teacherSendingScreen && teacherSendingCam && hasRemoteCamTrack ? (
+                {Platform.OS === 'web' && cameraOn && localCamStreamRef.current ? (
                   <View style={[styles.studentPipBox, isCompact && styles.studentPipBoxCompact]}>
                     <video
                       ref={(el) => {
-                        pipVideoElRef.current = el;
-                        if (el && remoteCamStreamRef.current && el.srcObject !== remoteCamStreamRef.current) {
-                          el.srcObject = remoteCamStreamRef.current;
+                        if (el && localCamStreamRef.current && el.srcObject !== localCamStreamRef.current) {
+                          el.srcObject = localCamStreamRef.current;
                           el.muted = true;
                           void el.play().catch(() => {});
                         }
@@ -2521,39 +2817,184 @@ export function DinoLiveClassroomStage({
                       autoPlay
                       playsInline
                       muted
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        display: 'block',
-                      }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
                   </View>
                 ) : null}
+              </View>
+            ) : Platform.OS === 'web' && ((role === 'teacher' && cameraOn) || (role === 'student' && teacherSendingVideo)) ? (
+              <View style={{ width: '100%', height: '100%', position: 'relative', backgroundColor: '#0A1E42' }}>
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    overflow: screenZoom > 1 ? 'auto' : 'hidden',
+                    display: 'flex',
+                    alignItems: screenZoom > 1 ? 'flex-start' : 'center',
+                    justifyContent: screenZoom > 1 ? 'flex-start' : 'center',
+                    WebkitOverflowScrolling: 'touch',
+                  }}
+                >
+                  <video
+                    ref={(el) => {
+                      videoElRef.current = el;
+                      if (el) {
+                        if (role === 'teacher') {
+                          const camStream = localCamStreamRef.current;
+                          if (camStream && el.srcObject !== camStream) {
+                            el.srcObject = camStream;
+                            el.muted = true;
+                            void el.play().catch(() => {});
+                          }
+                        } else {
+                          attachStudentVideoToElements();
+                        }
+                      }
+                    }}
+                    autoPlay
+                    playsInline
+                    muted
+                    onLoadedMetadata={() => {
+                      if (videoElRef.current && videoElRef.current.videoWidth > 0) {
+                        setHasDecodedVideoFrames(true);
+                        setVideoConnectTimedOut(false);
+                      }
+                    }}
+                    onLoadedData={() => {
+                      if (videoElRef.current && videoElRef.current.videoWidth > 0) {
+                        setHasDecodedVideoFrames(true);
+                        setVideoConnectTimedOut(false);
+                      }
+                    }}
+                    onCanPlay={() => {
+                      if (videoElRef.current && videoElRef.current.videoWidth > 0) {
+                        setHasDecodedVideoFrames(true);
+                        setVideoConnectTimedOut(false);
+                      }
+                    }}
+                    onPlaying={() => {
+                      if (videoElRef.current && videoElRef.current.videoWidth > 0) {
+                        setHasDecodedVideoFrames(true);
+                        setVideoConnectTimedOut(false);
+                      }
+                    }}
+                    onResize={() => {
+                      if (videoElRef.current && videoElRef.current.videoWidth > 0) {
+                        setHasDecodedVideoFrames(true);
+                        setVideoConnectTimedOut(false);
+                      }
+                    }}
+                    style={{
+                      width: showingScreenInPrimary ? `${screenZoom * 100}%` : '100%',
+                      height: showingScreenInPrimary ? `${screenZoom * 100}%` : '100%',
+                      objectFit: 'contain',
+                      borderRadius: 16,
+                      backgroundColor: '#0A1E42',
+                      display: 'block',
+                    }}
+                  />
+                </div>
 
-                {/* Translucent Connecting / NAT Recovery Overlay ON TOP of visibly decoding <video> (never display:none!) */}
+                {/* Screen Share Zoom Toolbar (State B / C Primary Screen) */}
+                {role === 'student' && showStudentLiveVideo && showingScreenInPrimary ? (
+                  <View style={styles.zoomBar}>
+                    {([1, 1.5, 2] as const).map((z) => (
+                      <Pressable
+                        key={z}
+                        onPress={() => setScreenZoom(z)}
+                        style={[styles.zoomChip, screenZoom === z && styles.zoomChipActive]}
+                      >
+                        <Text style={[styles.zoomChipTxt, screenZoom === z && styles.zoomChipTxtActive]}>
+                          {z}×
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+
+                {/* Student Picture-in-Picture (State C: movable corner, swappable, collapsible) */}
+                {role === 'student' && bothMediaActive ? (
+                  pipMinimized ? (
+                    <Pressable
+                      onPress={() => setPipMinimized(false)}
+                      style={[
+                        styles.pipRestorePill,
+                        pipCorner === 'bl' ? { left: 10, bottom: 10 } : pipCorner === 'tr' ? { right: 10, top: 10 } : { right: 10, bottom: 10 },
+                      ]}
+                    >
+                      <Text style={styles.pipRestoreTxt}>
+                        {pipSwapped ? '🖥️' : '📹'} {t('Show', 'காட்டு')}
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <View
+                      style={[
+                        styles.studentPipBox,
+                        isCompact && styles.studentPipBoxCompact,
+                        pipCorner === 'bl'
+                          ? { left: 10, right: undefined, bottom: 10 }
+                          : pipCorner === 'tr'
+                            ? { right: 10, top: 10, bottom: undefined }
+                            : { right: 10, bottom: 10 },
+                      ]}
+                    >
+                      <View style={styles.pipToolbar}>
+                        <Pressable
+                          onPress={() =>
+                            setPipCorner((c) => (c === 'br' ? 'bl' : c === 'bl' ? 'tr' : 'br'))
+                          }
+                          style={styles.pipToolBtn}
+                        >
+                          <Text style={styles.pipToolTxt}>⌖</Text>
+                        </Pressable>
+                        <Pressable onPress={() => setPipSwapped((s) => !s)} style={styles.pipToolBtn}>
+                          <Text style={styles.pipToolTxt}>⇄</Text>
+                        </Pressable>
+                        <Pressable onPress={() => setPipMinimized(true)} style={styles.pipToolBtn}>
+                          <Text style={styles.pipToolTxt}>—</Text>
+                        </Pressable>
+                      </View>
+                      <video
+                        ref={(el) => {
+                          pipVideoElRef.current = el;
+                          attachStudentVideoToElements();
+                        }}
+                        autoPlay
+                        playsInline
+                        muted
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          objectFit: pipSwapped ? 'contain' : 'cover',
+                          display: 'block',
+                        }}
+                      />
+                    </View>
+                  )
+                ) : null}
+
+                {/* Bounded Connecting / Explicit Failure + Audio-Safe Retry Overlay */}
                 {role === 'student' && !showStudentLiveVideo ? (
                   <View style={styles.videoConnectingOverlay}>
-                    <ActivityIndicator size="large" color="#4ADE80" />
+                    {videoConnectTimedOut || rtcState === 'failed' ? (
+                      <Text style={{ fontSize: 30 }}>⚠️</Text>
+                    ) : (
+                      <ActivityIndicator size="large" color="#4ADE80" />
+                    )}
                     <Text style={styles.standbyTitle}>
-                      {rtcState === 'failed'
-                        ? t('Video Connection Interrupted', 'வீடியோ இணைப்பு தடைப்பட்டது')
+                      {videoConnectTimedOut || rtcState === 'failed'
+                        ? t('Video Connection Failed', 'வீடியோ இணைப்பு தோல்வி')
                         : teacherSendingScreen
                           ? t('Connecting to shared screen...', 'திரைப் பகிர்வு இணைக்கப்படுகிறது...')
                           : t('Connecting to teacher camera...', 'ஆசிரியர் கேமரா இணைக்கப்படுகிறது...')}
                     </Text>
-                    {rtcNetworkNote ? (
-                      <Text style={styles.standbySub}>{rtcNetworkNote}</Text>
-                    ) : null}
-                    <Pressable
-                      onPress={() => {
-                        if (sessionInfo?.teacher_peer_id) {
-                          setRtcState('connecting');
-                          void sendSignal(sessionInfo.teacher_peer_id, 'webrtc_need_offer', { reason: 'ice_restart' });
-                        }
-                      }}
-                      style={styles.retryStreamBtn}
-                    >
+                    <Text style={styles.standbySub}>
+                      {rtcNetworkNote ||
+                        (hasRemoteAudioTrack || sessionInfo?.mic_active
+                          ? t('Teacher audio remains active while video connects.', 'வீடியோ இணையும்போது ஆடியோ தொடர்கிறது.')
+                          : t('Establishing peer media stream...', 'நேரலை ஊடகம் இணைகிறது...'))}
+                    </Text>
+                    <Pressable onPress={handleRetryStudentVideo} style={styles.retryStreamBtn}>
                       <Text style={styles.retryStreamTxt}>↻ {t('Retry Video', 'மீண்டும் இணை')}</Text>
                     </Pressable>
                   </View>
@@ -2669,17 +3110,7 @@ export function DinoLiveClassroomStage({
               />
             ) : null}
 
-            {/* Fullscreen Expand Corner Button inside Student Navy/Video Viewport */}
-            {role === 'student' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={isFullscreen ? t('Exit Fullscreen', 'முழுத்திரை மூடு') : t('Fullscreen', 'முழுத்திரை')}
-                onPress={handleFullscreen}
-                style={styles.stageCornerFsBtn}
-              >
-                <Text style={styles.stageCornerFsTxt}>{isFullscreen ? '✕' : '⛶'}</Text>
-              </Pressable>
-            ) : null}
+            {/* Single Fullscreen control lives cleanly in the control bar; Exit button appears inside fullscreen mode */}
 
             {/* Honest Connection / Media Pill (Teacher always; Student when streaming video or reconnecting/failed) */}
             {phase === 'live' && (role === 'teacher' || teacherSendingVideo || rtcState === 'reconnecting' || rtcState === 'failed') ? (
@@ -2730,24 +3161,85 @@ export function DinoLiveClassroomStage({
             ) : null}
           </View>
 
-          {/* Teacher Camera Selector Strip (when >= 1 camera detected cleanly) */}
-          {role === 'teacher' && videoDevices.length > 0 ? (
+          {/* Teacher Pre-Class Device & Network Readiness Check in Lobby */}
+          {role === 'teacher' && phase === 'lobby' ? (
+            <View style={styles.deviceCheckCard}>
+              <View style={styles.deviceCheckTop}>
+                <Text style={styles.deviceCheckTitle}>
+                  🛠️ {t('Pre-Class Device Check', 'வகுப்பிற்கு முன் சாதன சரிபார்ப்பு')}
+                </Text>
+                <Text style={styles.deviceCheckBadge}>
+                  {iceReady
+                    ? hasTurnRelay
+                      ? `🟢 ${t('STUN + TURN Relay', 'STUN + TURN தயார்')}${iceLatencyMs ? ` (${iceLatencyMs}ms)` : ''}`
+                      : `🟡 ${t('STUN Ready', 'STUN தயார்')}${iceLatencyMs ? ` (${iceLatencyMs}ms)` : ''}`
+                    : `⏳ ${t('Checking Network...', 'சரிபார்க்கிறது...')}`}
+                </Text>
+              </View>
+              <View style={styles.deviceCheckRow}>
+                <Text style={styles.deviceCheckStat}>
+                  📷 {camStatus === 'ready' ? t('Camera Ready', 'கேமரா தயார்') : camStatus === 'denied' ? t('Cam Denied', 'கேமரா அனுமதி இல்லை') : camStatus === 'busy' ? t('Cam Busy', 'கேமரா பயன்பாட்டில்') : t('Optional / Audio-Only OK', 'விருப்பம் / ஆடியோ மட்டும்')}
+                </Text>
+                <Text style={styles.deviceCheckStat}>
+                  🎙️ {micStatus === 'ready' ? (micOn ? t('Mic Active', 'மைக் இயக்கம்') : t('Mic Ready', 'மைக் தயார்')) : t('Check Mic Permission', 'மைக் அனுமதி பார்க்கவும்')}
+                </Text>
+                <Text style={styles.deviceCheckStat}>
+                  🖥️ {screenSupported ? t('Screen Share Ready', 'திரைப் பகிர்வு தயார்') : t('Desktop Chrome/Edge for Screen', 'கணினி உலாவியில் திரை')}
+                </Text>
+              </View>
+              {micOn ? (
+                <View style={styles.micMeterRow}>
+                  <Text style={styles.deviceCheckLbl}>{t('Mic Level', 'மைக் ஒலி')}:</Text>
+                  <View style={styles.micMeterTrack}>
+                    <View style={[styles.micMeterFill, { width: `${Math.min(100, Math.max(8, micLevel))}%` as any }]} />
+                  </View>
+                  <Text style={styles.deviceCheckStat}>{micLevel > 5 ? '🟢' : '⚪'}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Teacher Camera & Microphone Selector Strip */}
+          {role === 'teacher' && (videoDevices.length > 0 || audioDevices.length > 0) ? (
             <View style={styles.camDeviceRow}>
-              <Text style={styles.camDeviceLbl}>📷 {t('Camera', 'கேமரா')}:</Text>
-              {videoDevices.map((dev) => {
-                const active = selectedCameraId === dev.deviceId;
-                return (
-                  <Pressable
-                    key={dev.deviceId}
-                    onPress={() => void handleSwitchCameraDevice(dev.deviceId)}
-                    style={[styles.camChoiceChip, active && styles.camChoiceChipActive]}
-                  >
-                    <Text style={[styles.camChoiceTxt, active && styles.camChoiceTxtActive]} numberOfLines={1}>
-                      {dev.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              {videoDevices.length > 0 ? (
+                <>
+                  <Text style={styles.camDeviceLbl}>📷 {t('Camera', 'கேமரா')}:</Text>
+                  {videoDevices.map((dev) => {
+                    const active = selectedCameraId === dev.deviceId;
+                    return (
+                      <Pressable
+                        key={dev.deviceId}
+                        onPress={() => void handleSwitchCameraDevice(dev.deviceId)}
+                        style={[styles.camChoiceChip, active && styles.camChoiceChipActive]}
+                      >
+                        <Text style={[styles.camChoiceTxt, active && styles.camChoiceTxtActive]} numberOfLines={1}>
+                          {dev.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </>
+              ) : null}
+              {audioDevices.length > 0 ? (
+                <>
+                  <Text style={styles.camDeviceLbl}>🎙️ {t('Mic', 'மைக்')}:</Text>
+                  {audioDevices.map((dev) => {
+                    const active = selectedMicId === dev.deviceId;
+                    return (
+                      <Pressable
+                        key={dev.deviceId}
+                        onPress={() => void handleSwitchMicDevice(dev.deviceId)}
+                        style={[styles.camChoiceChip, active && styles.camChoiceChipActive]}
+                      >
+                        <Text style={[styles.camChoiceTxt, active && styles.camChoiceTxtActive]} numberOfLines={1}>
+                          {dev.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </>
+              ) : null}
             </View>
           ) : null}
 
@@ -3493,6 +3985,100 @@ export function DinoLiveClassroomStage({
           </View>
         </View>
       </Modal>
+
+      {/* CROSS-BROWSER FULLSCREEN FALLBACK MODAL (iOS Safari / Mobile WebView / Non-Native Fullscreen) */}
+      <Modal
+        visible={isFallbackFullscreen}
+        animationType="fade"
+        onRequestClose={() => void handleFullscreen()}
+      >
+        <View style={styles.fallbackFsRoot}>
+          <View style={styles.fallbackFsTopBar}>
+            <Text style={styles.fallbackFsTitle} numberOfLines={1}>
+              {displayBatchOrClass} • {displayTopic}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {role === 'student' && showStudentLiveVideo && showingScreenInPrimary ? (
+                <View style={styles.zoomBarInline}>
+                  {([1, 1.5, 2] as const).map((z) => (
+                    <Pressable
+                      key={`fs-z-${z}`}
+                      onPress={() => setScreenZoom(z)}
+                      style={[styles.zoomChip, screenZoom === z && styles.zoomChipActive]}
+                    >
+                      <Text style={[styles.zoomChipTxt, screenZoom === z && styles.zoomChipTxtActive]}>
+                        {z}×
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              <Pressable onPress={() => void handleFullscreen()} style={styles.fallbackFsExitBtn}>
+                <Text style={styles.fallbackFsExitTxt}>✕ {t('Exit Full', 'வெளியேறு')}</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.fallbackFsStage}>
+            {Platform.OS === 'web' && ((role === 'teacher' && cameraOn) || (role === 'student' && showStudentLiveVideo)) ? (
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  overflow: showingScreenInPrimary && screenZoom > 1 ? 'auto' : 'hidden',
+                  display: 'flex',
+                  alignItems: showingScreenInPrimary && screenZoom > 1 ? 'flex-start' : 'center',
+                  justifyContent: showingScreenInPrimary && screenZoom > 1 ? 'flex-start' : 'center',
+                  WebkitOverflowScrolling: 'touch',
+                }}
+              >
+                <video
+                  ref={(el) => {
+                    if (!el) return;
+                    const s =
+                      role === 'teacher'
+                        ? localCamStreamRef.current
+                        : showingScreenInPrimary
+                          ? remoteScreenStreamRef.current
+                          : remoteCamStreamRef.current;
+                    if (s && el.srcObject !== s) {
+                      el.srcObject = s;
+                      el.muted = true;
+                      void el.play().catch(() => {});
+                    }
+                  }}
+                  autoPlay
+                  playsInline
+                  muted
+                  style={{
+                    width: showingScreenInPrimary ? `${screenZoom * 100}%` : '100%',
+                    height: showingScreenInPrimary ? `${screenZoom * 100}%` : '100%',
+                    objectFit: 'contain',
+                    display: 'block',
+                  }}
+                />
+              </div>
+            ) : (
+              <View style={styles.standbyOverlay}>
+                <Image source={dinoBuddy} style={styles.standbyMascot} resizeMode="contain" />
+                <Text style={styles.standbyTitle}>
+                  {role === 'student' ? studentStatusBadgeText : displayTopic}
+                </Text>
+                {(hasRemoteAudioTrack || sessionInfo?.mic_active) ? (
+                  <View style={styles.audioActiveGreenPill}>
+                    <Text style={styles.audioActiveGreenTxt}>🎙️ {t('Audio Active', 'ஆடியோ இயக்கம்')}</Text>
+                  </View>
+                ) : null}
+                {role === 'student' && teacherSendingVideo && (videoConnectTimedOut || rtcState === 'failed') ? (
+                  <Pressable onPress={handleRetryStudentVideo} style={styles.retryStreamBtn}>
+                    <Text style={styles.retryStreamTxt}>↻ {t('Retry Video', 'மீண்டும் இணை')}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -4101,4 +4687,131 @@ const styles = StyleSheet.create({
   modalCancelTxt: { fontSize: 13, fontWeight: '800', color: '#334155' },
   modalDangerBtn: { backgroundColor: '#DC2626', borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 8 },
   modalDangerTxt: { fontSize: 13, fontWeight: '900', color: '#FFFFFF' },
+  zoomBar: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    zIndex: 6,
+    flexDirection: 'row',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderRadius: 999,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  zoomBarInline: {
+    flexDirection: 'row',
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    padding: 3,
+  },
+  zoomChip: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  zoomChipActive: { backgroundColor: '#16A34A' },
+  zoomChipTxt: { color: '#E2E8F0', fontSize: 11, fontWeight: '800' },
+  zoomChipTxtActive: { color: '#FFFFFF', fontWeight: '900' },
+  pipToolbar: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    zIndex: 7,
+    flexDirection: 'row',
+    gap: 3,
+  },
+  pipToolBtn: {
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  pipToolTxt: { color: '#FFFFFF', fontSize: 10, fontWeight: '900' },
+  pipRestorePill: {
+    position: 'absolute',
+    zIndex: 6,
+    backgroundColor: '#16A34A',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  pipRestoreTxt: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  deviceCheckCard: {
+    backgroundColor: '#F0FDF4',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#86EFAC',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  deviceCheckTop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+  },
+  deviceCheckTitle: { fontSize: 12.5, fontWeight: '900', color: '#064E3B' },
+  deviceCheckBadge: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#14532D',
+  },
+  deviceCheckRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'center' },
+  deviceCheckStat: { fontSize: 11.5, fontWeight: '700', color: '#1E293B' },
+  deviceCheckLbl: { fontSize: 11, fontWeight: '800', color: '#15803D' },
+  micMeterRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  micMeterTrack: {
+    flex: 1,
+    height: 8,
+    backgroundColor: '#DCFCE7',
+    borderRadius: 999,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
+  },
+  micMeterFill: { height: '100%', backgroundColor: '#16A34A', borderRadius: 999 },
+  fallbackFsRoot: {
+    flex: 1,
+    backgroundColor: '#0A1E42',
+    width: '100%',
+    height: '100%',
+  },
+  fallbackFsTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(15, 23, 42, 0.92)',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.16)',
+  },
+  fallbackFsTitle: { flex: 1, color: '#FFFFFF', fontSize: 13.5, fontWeight: '900' },
+  fallbackFsExitBtn: {
+    backgroundColor: '#DC2626',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  fallbackFsExitTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  fallbackFsStage: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#0A1E42',
+  },
 });

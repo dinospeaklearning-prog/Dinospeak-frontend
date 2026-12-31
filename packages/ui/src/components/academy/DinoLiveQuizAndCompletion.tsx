@@ -129,6 +129,7 @@ export function DinoLiveQuizPanel({
   const achEngine = useAchievementEngine();
   const [availableQuizzes, setAvailableQuizzes] = useState<TeacherAssignmentOut[]>([]);
   const [loadingList, setLoadingList] = useState(false);
+  const [loadListError, setLoadListError] = useState<string | null>(null);
   const [selectedQuizId, setSelectedQuizId] = useState<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [confirmLaunchOpen, setConfirmLaunchOpen] = useState(false);
@@ -231,6 +232,7 @@ export function DinoLiveQuizPanel({
   const loadTeacherQuizzes = useCallback(async () => {
     if (role !== 'teacher') return;
     setLoadingList(true);
+    setLoadListError(null);
     try {
       const res = await fetch(`${apiUrl}/teacher/live/${classId}/quiz/available`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -245,17 +247,34 @@ export function DinoLiveQuizPanel({
         if (list.length > 0 && (!selectedQuizId || !list.some((x) => x.id === selectedQuizId))) {
           setSelectedQuizId(list[0].id);
         }
+      } else {
+        const err = await res.json().catch(() => null);
+        setLoadListError(
+          err?.detail ||
+            err?.error?.message ||
+            t(
+              `Failed to check ready quizzes (HTTP ${res.status}). Tap Retry.`,
+              `தயார் வினாடி-வினா சரிபார்ப்பு தோல்வி (${res.status}). மீண்டும் முயலவும்.`
+            )
+        );
       }
+    } catch {
+      setLoadListError(
+        t(
+          'Could not reach server to load ready quizzes. Check connection and tap Retry.',
+          'வினாடி-வினா தகவலைப் பெற முடியவில்லை. மீண்டும் முயலவும்.'
+        )
+      );
     } finally {
       setLoadingList(false);
     }
-  }, [apiUrl, classId, onSessionExpired, role, selectedQuizId, token]);
+  }, [apiUrl, classId, onSessionExpired, role, selectedQuizId, t, token]);
 
   useEffect(() => {
     if (role === 'teacher' && (!liveQuiz || liveQuiz.status === 'completed')) {
       void loadTeacherQuizzes();
     }
-  }, [role, liveQuiz?.status, loadTeacherQuizzes]);
+  }, [role, sessionLive, liveQuiz?.status, loadTeacherQuizzes]);
 
   async function handleLaunchQuiz() {
     if (!selectedQuizId || busy) return;
@@ -419,7 +438,17 @@ export function DinoLiveQuizPanel({
               {t('Start the Live Class first, then launch any Ready quiz.', 'முதலில் நேரலை வகுப்பைத் தொடங்கி பின்னர் தயார் வினாடி-வினாவைத் தொடங்கவும்.')}
             </Text>
           ) : loadingList ? (
-            <ActivityIndicator color="#15803D" />
+            <View style={{ paddingVertical: 10, alignItems: 'center', gap: 6 }}>
+              <ActivityIndicator color="#15803D" />
+              <Text style={styles.noteTxt}>{t('Checking saved Ready quizzes...', 'தயார் வினாடி-வினாக்கள் சரிபார்க்கப்படுகிறது...')}</Text>
+            </View>
+          ) : loadListError ? (
+            <View style={styles.errBox}>
+              <Text style={styles.errTxt}>⚠️ {loadListError}</Text>
+              <Pressable onPress={() => void loadTeacherQuizzes()} style={[styles.secondaryBtn, { marginTop: 8, alignSelf: 'flex-start' }]}>
+                <Text style={styles.secondaryBtnTxt}>↻ {t('Retry Loading Quizzes', 'மீண்டும் முயற்சி')}</Text>
+              </Pressable>
+            </View>
           ) : availableQuizzes.length === 0 ? (
             <View style={styles.emptyCard}>
               <Text style={styles.emptyTxt}>

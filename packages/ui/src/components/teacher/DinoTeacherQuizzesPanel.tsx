@@ -23,6 +23,7 @@ export interface DinoTeacherQuizzesPanelProps {
   }>;
   initialClassId?: number | null;
   onSessionExpired?: () => void;
+  onQuizSaved?: () => void;
 }
 
 const makeBlankQ = (pts = 10, sec = 30): TeacherQuizQuestionForm => ({
@@ -43,6 +44,7 @@ export function DinoTeacherQuizzesPanel({
   assignedClasses,
   initialClassId,
   onSessionExpired,
+  onQuizSaved,
 }: DinoTeacherQuizzesPanelProps) {
   const { t } = useLanguage();
   const [kindTab, setKindTab] = useState<'quiz' | 'homework'>('quiz');
@@ -107,7 +109,18 @@ export function DinoTeacherQuizzesPanel({
         onSessionExpired?.();
         return;
       }
-      if (res.ok) setItems((await res.json()) as TeacherAssignmentOut[]);
+      if (res.ok) {
+        setItems((await res.json()) as TeacherAssignmentOut[]);
+      } else {
+        const err = await res.json().catch(() => null);
+        setErrMsg(
+          err?.detail ||
+            err?.error?.message ||
+            t('Unable to load saved quizzes.', 'சேமித்த வினாடி-வினா பட்டியலை ஏற்ற முடியவில்லை.')
+        );
+      }
+    } catch {
+      setErrMsg(t('Network error while loading quizzes.', 'வலையமைப்பு பிழை காரணமாக ஏற்ற முடியவில்லை.'));
     } finally {
       setLoading(false);
     }
@@ -167,6 +180,7 @@ export function DinoTeacherQuizzesPanel({
   }
 
   async function handleSave(publish: boolean) {
+    if (saving) return;
     setErrMsg(null);
     setBanner(null);
     if (title.trim().length < 2) {
@@ -236,13 +250,25 @@ export function DinoTeacherQuizzesPanel({
         setErrMsg(err?.detail || err?.error?.message || 'Save failed.');
         return;
       }
+      const savedRow = (await res.json().catch(() => null)) as TeacherAssignmentOut | null;
       resetForm();
+      if (savedRow && publish && savedRow.is_published === false) {
+        setErrMsg(t('Quiz saved as draft only. Please check questions and click Save & Ready again.', 'வினாடி-வினா வரைவாக மட்டுமே சேமிக்கப்பட்டது.'));
+      }
       setBanner(
         publish
           ? t('Saved & published! Ready for Live Classroom or Student Portal.', 'சேமிக்கப்பட்டு வெளியிடப்பட்டது!')
           : t('Saved as draft.', 'வரைவாக சேமிக்கப்பட்டது.')
       );
       await loadAssignments();
+      onQuizSaved?.();
+    } catch {
+      setErrMsg(
+        t(
+          'Network error while saving quiz. Please try again.',
+          'சேமிக்கும்போது பிழை ஏற்பட்டது. மீண்டும் முயலவும்.'
+        )
+      );
     } finally {
       setSaving(false);
     }
