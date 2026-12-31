@@ -4,7 +4,9 @@ export type AcademySectionKey =
   | 'academy_recorded'
   | 'academy_schedule'
   | 'academy_my_classes'
-  | 'academy_homework';
+  | 'academy_homework'
+  | 'academy_trophy_room'
+  | 'academy_quiz_journey';
 
 export interface AcademyMaterialItem {
   title: string;
@@ -205,9 +207,124 @@ export interface LiveLeaderboardEntryOut {
   total_response_ms?: number;
 }
 
+export interface QuizAnswerReviewItem {
+  question_index: number;
+  question_text: string;
+  options: string[];
+  selected_index?: number | null;
+  correct_index: number;
+  is_correct: boolean;
+  status: 'correct' | 'incorrect' | 'unanswered';
+  explanation: string;
+}
+
+export interface TrophyMilestoneItem {
+  code: string;
+  tier: string;
+  title_en: string;
+  title_ta: string;
+  threshold_stars: number;
+  unlocked: boolean;
+  unlocked_at?: string | null;
+  celebrated_at?: string | null;
+  total_stars_at_unlock?: number | null;
+  course_name: string;
+  batch_name: string;
+  stars_remaining: number;
+}
+
+export interface NextTrophyTarget {
+  code: string;
+  tier: string;
+  title_en: string;
+  title_ta: string;
+  threshold_stars: number;
+  current_stars: number;
+  stars_remaining: number;
+  progress_percent: number;
+  all_unlocked: boolean;
+}
+
+export interface QuizMasteryResult {
+  live_quiz_id: number;
+  class_id?: number | null;
+  quiz_title: string;
+  topic: string;
+  course_name: string;
+  batch_name: string;
+  correct_answers: number;
+  total_questions: number;
+  accuracy_percent: number;
+  stars_earned: number;
+  today_stars: number;
+  total_mastery_stars: number;
+  xp_earned: number;
+  completed_at: string;
+  encouraging_message_en: string;
+  encouraging_message_ta: string;
+  next_trophy: NextTrophyTarget;
+  newly_unlocked_trophies: TrophyMilestoneItem[];
+  answer_review: QuizAnswerReviewItem[];
+}
+
+export interface TrophyRoomData {
+  student_id: number;
+  student_name: string;
+  student_first_name: string;
+  total_mastery_stars: number;
+  today_stars: number;
+  unlocked_count: number;
+  total_trophies: number;
+  next_trophy: NextTrophyTarget;
+  trophies: TrophyMilestoneItem[];
+  pending_celebration_trophy?: TrophyMilestoneItem | null;
+}
+
+export interface DailyStarPoint {
+  date_ist: string;
+  label: string;
+  stars: number;
+  quizzes_count: number;
+}
+
+export interface QuizJourneyItem {
+  id: number;
+  live_quiz_id: number;
+  class_id?: number | null;
+  date_ist: string;
+  date_short_label: string;
+  quiz_title: string;
+  topic: string;
+  course_name: string;
+  batch_name: string;
+  correct_answers: number;
+  total_questions: number;
+  accuracy_percent: number;
+  stars_earned: number;
+  xp_earned: number;
+  completed_at: string;
+}
+
+export interface QuizJourneyData {
+  student_id: number;
+  student_name: string;
+  student_first_name: string;
+  total_mastery_stars: number;
+  today_stars: number;
+  quizzes_completed: number;
+  next_trophy: NextTrophyTarget;
+  recent_quizzes: QuizJourneyItem[];
+  daily_star_history: DailyStarPoint[];
+  milestones: TrophyMilestoneItem[];
+}
+
 export interface LiveQuizStateOut {
   live_quiz_id: number;
+  assignment_id?: number | null;
   title: string;
+  topic?: string;
+  course_name?: string;
+  batch_name?: string;
   status: 'active' | 'completed';
   total_questions: number;
   current_question_index: number;
@@ -218,6 +335,8 @@ export interface LiveQuizStateOut {
   time_limit_sec: number;
   seconds_remaining: number;
   question_deadline_at?: string | null;
+  joined_count?: number;
+  self_joined?: boolean;
   response_count: number;
   correct_index?: number | null;
   explanation: string;
@@ -228,6 +347,7 @@ export interface LiveQuizStateOut {
   self_total_score: number;
   self_correct_count: number;
   leaderboard: LiveLeaderboardEntryOut[];
+  mastery_result?: QuizMasteryResult | null;
 }
 
 export interface TeacherQuizQuestionForm {
@@ -263,6 +383,8 @@ export interface TeacherAssignmentOut {
   is_published: boolean;
   questions_count: number;
   questions_json: TeacherQuizQuestionForm[];
+  course_name?: string;
+  batch_name?: string;
   submissions_count: number;
   created_at: string;
 }

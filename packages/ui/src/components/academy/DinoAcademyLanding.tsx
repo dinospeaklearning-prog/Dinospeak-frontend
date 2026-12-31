@@ -554,6 +554,33 @@ export function DinoAcademyLanding({
             )}
           </View>
         </View>
+        {/* MASTERY TROPHY ROOM & QUIZ JOURNEY QUICK ACCESS */}
+        <View style={styles.masteryStripCard}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.masteryStripTitle}>
+              🌟 {t('Quiz Mastery & Trophies', 'வினாடி தேர்ச்சி & கோப்பைகள்')}
+            </Text>
+            <Text style={styles.masteryStripSub}>
+              {t('Collect Mastery Stars in live quizzes & unlock 5 grand trophies!', 'நேரலை வினாடிகளில் நட்சத்திரங்களைப் பெற்று 5 கோப்பைகளைத் திறந்திடுங்கள்!')}
+            </Text>
+          </View>
+          <View style={styles.masteryBtnRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onNavigate('academy_trophy_room')}
+              style={({ pressed }) => [styles.trophyQuickBtn, pressed && { opacity: 0.86 }]}
+            >
+              <Text style={styles.trophyQuickTxt}>🏆 {t('My Trophy Room', 'கோப்பை அறை')}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onNavigate('academy_quiz_journey')}
+              style={({ pressed }) => [styles.journeyQuickBtn, pressed && { opacity: 0.86 }]}
+            >
+              <Text style={styles.journeyQuickTxt}>📊 {t('Quiz Journey', 'வினாடி பயணம்')}</Text>
+            </Pressable>
+          </View>
+        </View>
       </View>
 
       <AcademyXpUnlockModal
@@ -1111,6 +1138,59 @@ const styles = StyleSheet.create({
   upcomingPillTxt: {
     color: '#1D4ED8',
     fontSize: 12,
+    fontWeight: '900',
+  },
+  masteryStripCard: {
+    backgroundColor: '#2E1065',
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: '#C084FC',
+    padding: 13,
+    gap: 10,
+  },
+  masteryStripTitle: {
+    color: '#FACC15',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  masteryStripSub: {
+    color: '#EDE9FE',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  masteryBtnRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  trophyQuickBtn: {
+    flex: 1,
+    minWidth: 140,
+    backgroundColor: '#FACC15',
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  trophyQuickTxt: {
+    color: '#3B0764',
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
+  journeyQuickBtn: {
+    flex: 1,
+    minWidth: 140,
+    backgroundColor: '#6D28D9',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: '#C084FC',
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  journeyQuickTxt: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
     fontWeight: '900',
   },
 });

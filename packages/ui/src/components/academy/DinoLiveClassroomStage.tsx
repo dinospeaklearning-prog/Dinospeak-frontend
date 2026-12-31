@@ -1428,8 +1428,8 @@ export function DinoLiveClassroomStage({
       if (data.live_quiz !== undefined) {
         const nextLq = data.live_quiz ?? null;
         setLiveQuiz(nextLq);
-        if (role === 'student' && nextLq && nextLq.status === 'active' && nextLq.question_status === 'active') {
-          const promptKey = `${nextLq.live_quiz_id}:${nextLq.current_question_index}`;
+        if (role === 'student' && nextLq && nextLq.status === 'active') {
+          const promptKey = `${nextLq.live_quiz_id}:${nextLq.question_status}:${nextLq.current_question_index}`;
           if (lastQuizPromptRef.current !== promptKey) {
             lastQuizPromptRef.current = promptKey;
             setRightTab('quiz');
@@ -3344,6 +3344,11 @@ export function DinoLiveClassroomStage({
               participantCount={participants.length}
               liveQuiz={liveQuiz}
               selfPeerId={selfPeerIdState}
+              courseName={sessionInfo?.course_name || ''}
+              batchName={sessionInfo?.batch_name || ''}
+              selfDisplayName={
+                participants.find((p) => p.peer_id === selfPeerIdState)?.display_name || ''
+              }
               onQuizUpdated={(q) => {
                 setLiveQuiz(q);
                 triggerImmediateSyncRef.current?.();

@@ -1,4 +1,6 @@
 import { Image, Platform } from 'react-native';
+import type { QuizMasteryResult, TrophyMilestoneItem } from '../components/academy/AcademyTypes';
+import { QUIZ_MASCOT_ART, getTrophyArtAsset, getTrophyVisualMeta } from '../components/academy/QuizMasteryArtwork';
 import { StudentAchievementItem } from '../components/achievements/achievementTypes';
 import { resolveAchievementTheme } from '../components/achievements/DinoAchievementArt';
 
@@ -474,6 +476,13 @@ export async function renderAchievementShareCardPng(
     displayName: string;
   }
 ): Promise<RenderedAchievementCard> {
+  if (achievement.category === 'daily_quiz_mastery') {
+    return renderDailyQuizMasteryCardPng(achievement, options);
+  }
+  if (achievement.category === 'trophy_milestone') {
+    return renderTrophyMilestoneCardPng(achievement, options);
+  }
+
   const W = 1080;
   const H = 1920;
   const lang = options.lang;
@@ -1111,5 +1120,838 @@ export async function renderAchievementShareCardPng(
     }
   }
 
+  return { dataUrl, blob, file, width: W, height: H, filename };
+}
+
+
+export function buildDailyQuizShareAchievement(
+  result: QuizMasteryResult,
+  _lang: 'en' | 'ta' = 'en'
+): StudentAchievementItem {
+  const course = (result.course_name || '').trim();
+  const batch = (result.batch_name || '').trim();
+  const topic = (result.topic || result.quiz_title || 'Live Quiz').trim();
+  return {
+    id: 900000 + Number(result.live_quiz_id || 1),
+    achievement_key: `daily_quiz_mastery:${result.live_quiz_id}`,
+    category: 'daily_quiz_mastery',
+    template_key: 'daily_quiz_mastery',
+    title_en: 'Daily Quiz Completed!',
+    title_ta: 'தினசரி வினாடி-வினா முடிந்தது!',
+    subtitle_en: `${course}${batch ? ` | ${batch}` : ''}`,
+    subtitle_ta: `${course}${batch ? ` | ${batch}` : ''}`,
+    description_en: `Quiz Topic: ${topic} • Today's Stars: ${result.today_stars} • Total Mastery Stars: ${result.total_mastery_stars}`,
+    description_ta: `தலைப்பு: ${topic} • இன்றைய நட்சத்திரங்கள்: ${result.today_stars} • மொத்த நட்சத்திரங்கள்: ${result.total_mastery_stars}`,
+    congrats_en: 'Keep learning, keep shining!',
+    congrats_ta: 'தொடர்ந்து கற்று ஒளிவீசுங்கள்!',
+    source_type: 'live_quiz',
+    source_id: String(result.live_quiz_id),
+    course_name: course,
+    score_correct: result.correct_answers,
+    score_total: result.total_questions,
+    score_percent: result.accuracy_percent,
+    xp_earned: 0,
+    coins_earned: 0,
+    metadata_json: {
+      course_name: course,
+      batch_name: batch,
+      topic,
+      quiz_title: result.quiz_title,
+      today_stars: result.today_stars,
+      stars_earned: result.stars_earned,
+      total_mastery_stars: result.total_mastery_stars,
+      next_trophy: result.next_trophy,
+    },
+    achieved_at: result.completed_at || new Date().toISOString(),
+    celebrated_at: null,
+    shared_count: 0,
+    last_shared_at: null,
+  };
+}
+
+export function buildTrophyMilestoneShareAchievement(
+  trophy: TrophyMilestoneItem,
+  totalMasteryStars: number,
+  context?: { courseName?: string; batchName?: string }
+): StudentAchievementItem {
+  const course = (trophy.course_name || context?.courseName || '').trim();
+  const batch = (trophy.batch_name || context?.batchName || '').trim();
+  return {
+    id: 950000 + Number(trophy.threshold_stars || 30),
+    achievement_key: `trophy_milestone:${trophy.code}`,
+    category: 'trophy_milestone',
+    template_key: `trophy_${trophy.tier}`,
+    title_en: `Milestone Unlocked! ${trophy.title_en}`,
+    title_ta: `மைல்கல் திறக்கப்பட்டது! ${trophy.title_ta}`,
+    subtitle_en: `${trophy.title_en} (${trophy.threshold_stars} Stars)`,
+    subtitle_ta: `${trophy.title_ta} (${trophy.threshold_stars} நட்சத்திரங்கள்)`,
+    description_en: `Unlocked ${trophy.title_en} with ${totalMasteryStars} Mastery Stars!`,
+    description_ta: `${totalMasteryStars} தேர்ச்சி நட்சத்திரங்களுடன் ${trophy.title_ta} திறக்கப்பட்டது!`,
+    congrats_en: 'Congratulations!',
+    congrats_ta: 'வாழ்த்துக்கள்!',
+    source_type: 'trophy_milestone',
+    source_id: trophy.code,
+    course_name: course,
+    xp_earned: 0,
+    coins_earned: 0,
+    metadata_json: {
+      milestone_code: trophy.code,
+      tier: trophy.tier,
+      title_en: trophy.title_en,
+      title_ta: trophy.title_ta,
+      threshold_stars: trophy.threshold_stars,
+      total_mastery_stars: trophy.total_stars_at_unlock ?? totalMasteryStars,
+      course_name: course,
+      batch_name: batch,
+    },
+    achieved_at: trophy.unlocked_at || new Date().toISOString(),
+    celebrated_at: trophy.celebrated_at || null,
+    shared_count: 0,
+    last_shared_at: null,
+  };
+}
+
+function drawCrystalCluster(
+  ctx: CanvasRenderingContext2D,
+  baseX: number,
+  baseY: number,
+  flipX: 1 | -1,
+  scale = 1
+) {
+  ctx.save();
+  ctx.translate(baseX, baseY);
+  ctx.scale(flipX * scale, scale);
+  const drawShard = (dx: number, dy: number, w: number, h: number, rot: number, cTop: string, cBot: string) => {
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w * 0.55, -h * 0.25);
+    ctx.lineTo(w * 0.4, 0);
+    ctx.lineTo(-w * 0.4, 0);
+    ctx.lineTo(-w * 0.55, -h * 0.25);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, -h, 0, 0);
+    g.addColorStop(0, cTop);
+    g.addColorStop(1, cBot);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawShard(26, 0, 56, 145, 0.16, '#E879F9', '#6D28D9');
+  drawShard(-16, 4, 48, 120, -0.28, '#67E8F9', '#2563EB');
+  drawShard(64, 6, 42, 95, 0.42, '#C084FC', '#4C1D95');
+  ctx.restore();
+}
+
+function renderTopCosmicBannerRibbon(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  topText: string,
+  bottomText: string,
+  yTop: number
+) {
+  ctx.save();
+  drawCrownCrest(ctx, W / 2, yTop - 10);
+  drawOrnamentalLaurel(ctx, W / 2 - 270, yTop + 135, -1, 1.05);
+  drawOrnamentalLaurel(ctx, W / 2 + 270, yTop + 135, 1, 1.05);
+
+  const w1 = 620;
+  const h1 = 82;
+  const x1 = (W - w1) / 2;
+  const y1 = yTop + 16;
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 14;
+  const g1 = ctx.createLinearGradient(x1, y1, x1, y1 + h1);
+  g1.addColorStop(0, '#FEF08A');
+  g1.addColorStop(1, '#F59E0B');
+  roundRectPath(ctx, x1, y1, w1, h1, 28);
+  ctx.fillStyle = g1;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#FFFBEB';
+  ctx.stroke();
+
+  const f1 = fitFontSize(ctx, topText, 48, 28, w1 - 48, '900');
+  ctx.font = `900 ${f1}px ${FONT_STACK}`;
+  ctx.fillStyle = '#4C1D95';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(topText, W / 2, y1 + h1 / 2 + 1);
+
+  if (bottomText) {
+    const w2 = 720;
+    const h2 = 88;
+    const x2 = (W - w2) / 2;
+    const y2 = y1 + h1 - 10;
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 16;
+    const g2 = ctx.createLinearGradient(x2, y2, x2, y2 + h2);
+    g2.addColorStop(0, '#9333EA');
+    g2.addColorStop(1, '#5B21B6');
+    roundRectPath(ctx, x2, y2, w2, h2, 34);
+    ctx.fillStyle = g2;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = '#FACC15';
+    ctx.stroke();
+
+    const f2 = fitFontSize(ctx, bottomText, 52, 30, w2 - 54, '900');
+    ctx.font = `900 ${f2}px ${FONT_STACK}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(bottomText, W / 2, y2 + h2 / 2 + 1);
+  }
+  ctx.restore();
+}
+
+function drawOptionalNameBanner(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  y: number,
+  displayName: string,
+  withCrown = false
+): number {
+  const clean = (displayName || '').trim();
+  if (!clean) return y;
+  const rw = 740;
+  const rh = 78;
+  const rx = (W - rw) / 2;
+  ctx.save();
+  ctx.fillStyle = '#D97706';
+  ctx.beginPath();
+  ctx.moveTo(rx - 32, y + 14);
+  ctx.lineTo(rx + 14, y + 14);
+  ctx.lineTo(rx + 14, y + rh - 4);
+  ctx.lineTo(rx - 32, y + rh - 4);
+  ctx.lineTo(rx - 14, y + rh / 2 + 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(rx + rw + 32, y + 14);
+  ctx.lineTo(rx + rw - 14, y + 14);
+  ctx.lineTo(rx + rw - 14, y + rh - 4);
+  ctx.lineTo(rx + rw + 32, y + rh - 4);
+  ctx.lineTo(rx + rw + 14, y + rh / 2 + 5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowColor = 'rgba(0,0,0,0.42)';
+  ctx.shadowBlur = 14;
+  const rg = ctx.createLinearGradient(rx, y, rx, y + rh);
+  rg.addColorStop(0, withCrown ? '#6D28D9' : '#FEF08A');
+  rg.addColorStop(1, withCrown ? '#3B0764' : '#F59E0B');
+  roundRectPath(ctx, rx, y, rw, rh, 39);
+  ctx.fillStyle = rg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = '#FACC15';
+  ctx.stroke();
+
+  if (withCrown) {
+    drawCrownCrest(ctx, W / 2, y - 14);
+  }
+  const sz = fitFontSize(ctx, clean, 40, 24, rw - 72, '900');
+  ctx.font = `900 ${sz}px ${FONT_STACK}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = withCrown ? '#FFFFFF' : '#3B0764';
+  ctx.fillText(clean, W / 2, y + rh / 2 + 1);
+  ctx.restore();
+  return y + rh + 24;
+}
+
+function drawCourseBatchWhitePill(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  y: number,
+  courseName: string,
+  batchName: string
+): number {
+  const cTxt = (courseName || '').trim();
+  const bTxt = (batchName || '').trim();
+  if (!cTxt && !bTxt) return y;
+  const pw = 920;
+  const ph = 78;
+  const px = (W - pw) / 2;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.32)';
+  ctx.shadowBlur = 14;
+  roundRectPath(ctx, px, y, pw, ph, 26);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#DDD6FE';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#3B0764';
+  if (cTxt && bTxt) {
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, y + 16);
+    ctx.lineTo(W / 2, y + ph - 16);
+    ctx.stroke();
+
+    const cLabel = `📘 ${cTxt}`;
+    const bLabel = `👥 ${bTxt}`;
+    const fC = fitFontSize(ctx, cLabel, 28, 19, pw / 2 - 44, '900');
+    ctx.font = `900 ${fC}px ${FONT_STACK}`;
+    ctx.fillText(cLabel, px + pw * 0.25, y + ph / 2 + 1);
+    const fB = fitFontSize(ctx, bLabel, 28, 19, pw / 2 - 44, '900');
+    ctx.font = `900 ${fB}px ${FONT_STACK}`;
+    ctx.fillText(bLabel, px + pw * 0.75, y + ph / 2 + 1);
+  } else {
+    const single = `📘 ${cTxt || bTxt}`;
+    const fS = fitFontSize(ctx, single, 30, 20, pw - 56, '900');
+    ctx.font = `900 ${fS}px ${FONT_STACK}`;
+    ctx.fillText(single, W / 2, y + ph / 2 + 1);
+  }
+  ctx.restore();
+  return y + ph + 16;
+}
+
+function drawFooterGoldRibbon(ctx: CanvasRenderingContext2D, W: number, y: number, label: string) {
+  const w = 780;
+  const h = 88;
+  const x = (W - w) / 2;
+  ctx.save();
+  ctx.fillStyle = '#B45309';
+  ctx.beginPath();
+  ctx.moveTo(x - 42, y + 14);
+  ctx.lineTo(x + 18, y + 14);
+  ctx.lineTo(x + 18, y + h + 8);
+  ctx.lineTo(x - 42, y + h + 8);
+  ctx.lineTo(x - 20, y + h / 2 + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x + w + 42, y + 14);
+  ctx.lineTo(x + w - 18, y + 14);
+  ctx.lineTo(x + w - 18, y + h + 8);
+  ctx.lineTo(x + w + 42, y + h + 8);
+  ctx.lineTo(x + w + 20, y + h / 2 + 10);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 16;
+  const gg = ctx.createLinearGradient(x, y, x, y + h);
+  gg.addColorStop(0, '#FEF08A');
+  gg.addColorStop(0.5, '#FACC15');
+  gg.addColorStop(1, '#F59E0B');
+  roundRectPath(ctx, x, y, w, h, 26);
+  ctx.fillStyle = gg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#FFFBEB';
+  ctx.stroke();
+
+  const lines = wrapTextLines(ctx, label, w - 70, 2);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#4C1D95';
+  const fz = lines.length > 1 ? 31 : fitFontSize(ctx, lines[0], 38, 24, w - 64, '900');
+  ctx.font = `900 ${fz}px ${FONT_STACK}`;
+  const gap = fz * 1.12;
+  const startY = y + h / 2 - ((lines.length - 1) * gap) / 2;
+  lines.forEach((ln, idx) => ctx.fillText(ln, W / 2, startY + idx * gap));
+  ctx.restore();
+}
+
+async function renderDailyQuizMasteryCardPng(
+  achievement: StudentAchievementItem,
+  options: { lang: 'en' | 'ta'; displayName: string }
+): Promise<RenderedAchievementCard> {
+  const W = 1080;
+  const H = 1920;
+  const lang = options.lang;
+  const filename = `DinoSpeak_Daily_Quiz_Mastery_1080x1920.png`;
+
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return { dataUrl: '', blob: null, file: null, width: W, height: H, filename };
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { dataUrl: '', blob: null, file: null, width: W, height: H, filename };
+  }
+
+  const meta = achievement.metadata_json || {};
+  const courseName = String(meta.course_name || achievement.course_name || '');
+  const batchName = String(meta.batch_name || '');
+  const topic = String(meta.topic || meta.quiz_title || 'Live Quiz');
+  const todayStars = Math.max(0, Number(meta.today_stars ?? meta.stars_earned ?? 0));
+  const totalStars = Math.max(0, Number(meta.total_mastery_stars ?? 0));
+  const nextTrophy = meta.next_trophy || {};
+  const nextTitle =
+    lang === 'ta'
+      ? String(nextTrophy.title_ta || nextTrophy.title_en || 'Silver Master')
+      : String(nextTrophy.title_en || 'Silver Master');
+  const nextThreshold = Math.max(1, Number(nextTrophy.threshold_stars || 30));
+  const nextPct = Math.max(0, Math.min(100, Number(nextTrophy.progress_percent ?? 0)));
+
+  // 1. Deep cosmic purple gradient
+  const bg = ctx.createRadialGradient(W / 2, 650, 90, W / 2, 760, 1080);
+  bg.addColorStop(0, '#6D28D9');
+  bg.addColorStop(0.45, '#3B0764');
+  bg.addColorStop(1, '#1E1044');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Hero Mascot blended cleanly in upper cosmic stage
+  const heroUri = resolveAssetUri(QUIZ_MASCOT_ART.trophyCelebrate);
+  const heroImg = await loadHtmlImage(heroUri);
+  if (heroImg && heroImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(W / 2, 640, 320, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(heroImg, W / 2 - 315, 325, 630, 630);
+    ctx.restore();
+
+    // Soft radial vignette edge melt
+    const edgeGlow = ctx.createRadialGradient(W / 2, 640, 210, W / 2, 640, 326);
+    edgeGlow.addColorStop(0, 'rgba(59, 7, 100, 0)');
+    edgeGlow.addColorStop(1, 'rgba(59, 7, 100, 0.92)');
+    ctx.fillStyle = edgeGlow;
+    ctx.fillRect(W / 2 - 330, 310, 660, 660);
+  }
+
+  // Stars & sparkles around hero
+  drawGoldStar3D(ctx, 130, 110, 26, 12);
+  drawGoldStar3D(ctx, W - 130, 110, 26, 12);
+  drawSparkle4(ctx, 108, 430, 18, '#FEF08A');
+  drawSparkle4(ctx, W - 108, 440, 18, '#FEF08A');
+  drawConfettiPieces(ctx, W);
+
+  // 3. Top Logo + Tagline + "Daily Quiz Completed!" Ribbon
+  drawDinoSpeakHeader(ctx, W);
+  renderTopCosmicBannerRibbon(
+    ctx,
+    W,
+    lang === 'ta' ? 'தினசரி வினாடி-வினா' : 'Daily Quiz',
+    lang === 'ta' ? 'முடிந்தது!' : 'Completed!',
+    198
+  );
+
+  // 4. Body sections starting below Dino
+  let curY = 930;
+  curY = drawOptionalNameBanner(ctx, W, curY, options.displayName, false);
+  curY = drawCourseBatchWhitePill(ctx, W, curY, courseName, batchName);
+
+  // Quiz Topic white pill
+  const topicW = 920;
+  const topicH = 74;
+  const topicX = (W - topicW) / 2;
+  ctx.save();
+  roundRectPath(ctx, topicX, curY, topicW, topicH, 26);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#DDD6FE';
+  ctx.stroke();
+  const topicLine =
+    lang === 'ta' ? `🎯 வினாடி தலைப்பு : ${topic}` : `🎯 Quiz Topic : ${topic}`;
+  const tfz = fitFontSize(ctx, topicLine, 30, 19, topicW - 60, '900');
+  ctx.font = `900 ${tfz}px ${FONT_STACK}`;
+  ctx.fillStyle = '#3B0764';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(topicLine, W / 2, curY + topicH / 2 + 1);
+  ctx.restore();
+  curY += topicH + 22;
+
+  // 5. Dual Cards: Today's Stars | Total Mastery Stars
+  const boxW = 446;
+  const boxH = 224;
+  const gap = 28;
+  const lx = (W - (boxW * 2 + gap)) / 2;
+  const rx = lx + boxW + gap;
+
+  const drawCosmicStatBox = (bx: number, by: number, title: string) => {
+    ctx.save();
+    ctx.shadowColor = 'rgba(232, 121, 249, 0.35)';
+    ctx.shadowBlur = 18;
+    const bgBox = ctx.createLinearGradient(bx, by, bx, by + boxH);
+    bgBox.addColorStop(0, 'rgba(76, 29, 149, 0.92)');
+    bgBox.addColorStop(1, 'rgba(46, 16, 101, 0.95)');
+    roundRectPath(ctx, bx, by, boxW, boxH, 30);
+    ctx.fillStyle = bgBox;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#F5D0FE';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const hdrSz = fitFontSize(ctx, title, 28, 20, boxW - 36, '900');
+    ctx.font = `900 ${hdrSz}px ${FONT_STACK}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(title, bx + boxW / 2, by + 44);
+    ctx.restore();
+  };
+
+  drawCosmicStatBox(lx, curY, lang === 'ta' ? 'இன்றைய நட்சத்திரங்கள்' : "Today's Stars");
+  drawCosmicStatBox(rx, curY, lang === 'ta' ? 'மொத்த நட்சத்திரங்கள்' : 'Total Mastery Stars');
+
+  // Inside Left Box: 3D Stars for Today's Stars
+  if (todayStars <= 3) {
+    const count = 3;
+    const spacing = 104;
+    const startSx = lx + boxW / 2 - spacing;
+    for (let i = 0; i < count; i += 1) {
+      const sx = startSx + i * spacing;
+      const sy = curY + 138;
+      if (i < todayStars) {
+        drawGoldStar3D(ctx, sx, sy, 42, 19);
+      } else {
+        ctx.save();
+        ctx.globalAlpha = 0.25;
+        drawGoldStar3D(ctx, sx, sy, 42, 19);
+        ctx.restore();
+      }
+    }
+  } else {
+    drawGoldStar3D(ctx, lx + boxW / 2 - 58, curY + 138, 42, 19);
+    ctx.save();
+    ctx.font = `900 66px ${FONT_STACK}`;
+    ctx.fillStyle = '#FACC15';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`×${todayStars}`, lx + boxW / 2 - 2, curY + 140);
+    ctx.restore();
+  }
+
+  // Inside Right Box: Total Mastery Stars numeric + small laurels
+  ctx.save();
+  drawOrnamentalLaurel(ctx, rx + 96, curY + 190, -1, 0.56);
+  drawOrnamentalLaurel(ctx, rx + boxW - 96, curY + 190, 1, 0.56);
+  ctx.font = `900 84px ${FONT_STACK}`;
+  ctx.fillStyle = '#FACC15';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(totalStars), rx + boxW / 2, curY + 142);
+  ctx.restore();
+  curY += boxH + 22;
+
+  // 6. Next Trophy Target bar
+  const barCardW = 920;
+  const barCardH = 148;
+  const barCardX = (W - barCardW) / 2;
+  ctx.save();
+  roundRectPath(ctx, barCardX, curY, barCardW, barCardH, 30);
+  ctx.fillStyle = 'rgba(46, 16, 101, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = '#F5D0FE';
+  ctx.stroke();
+
+  const tierArtUri = resolveAssetUri(getTrophyArtAsset(String(nextTrophy.tier || 'silver')));
+  const nextImg = await loadHtmlImage(tierArtUri);
+  if (nextImg && nextImg.naturalWidth > 0) {
+    ctx.save();
+    roundRectPath(ctx, barCardX + 20, curY + 18, 110, 110, 22);
+    ctx.clip();
+    ctx.drawImage(nextImg, barCardX + 20, curY + 18, 110, 110);
+    ctx.restore();
+  }
+
+  const targetText =
+    nextTrophy.all_unlocked
+      ? lang === 'ta'
+        ? 'அனைத்து கோப்பைகளும் திறக்கப்பட்டன!'
+        : 'All Master Trophies Unlocked!'
+      : lang === 'ta'
+        ? `அடுத்த இலக்கு: ${nextTitle} (${nextThreshold} ★)`
+        : `Next Trophy Target  ${nextTitle} (${nextThreshold} Stars)`;
+  const nfSize = fitFontSize(ctx, targetText, 27, 18, barCardW - 180, '900');
+  ctx.font = `900 ${nfSize}px ${FONT_STACK}`;
+  ctx.fillStyle = '#FEFCE8';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(targetText, barCardX + 150, curY + 46);
+
+  const trackX = barCardX + 150;
+  const trackY = curY + 76;
+  const trackW = barCardW - 182;
+  const trackH = 38;
+  roundRectPath(ctx, trackX, trackY, trackW, trackH, 19);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#E879F9';
+  ctx.stroke();
+
+  const fillW = Math.max(nextPct > 0 ? 40 : 0, Math.round((trackW * nextPct) / 100));
+  if (fillW > 0) {
+    const fg = ctx.createLinearGradient(trackX, trackY, trackX + fillW, trackY);
+    fg.addColorStop(0, '#FACC15');
+    fg.addColorStop(1, '#F97316');
+    roundRectPath(ctx, trackX + 3, trackY + 3, Math.max(24, fillW - 6), trackH - 6, 16);
+    ctx.fillStyle = fg;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 7. Bottom Ribbon + Crystals (ZERO URLs)
+  drawCrystalCluster(ctx, 74, H - 8, 1, 1.1);
+  drawCrystalCluster(ctx, W - 74, H - 8, -1, 1.1);
+  drawFooterGoldRibbon(
+    ctx,
+    W,
+    Math.min(H - 180, Math.max(curY + barCardH + 28, H - 210)),
+    lang === 'ta' ? achievement.congrats_ta : achievement.congrats_en
+  );
+
+  // Subtle gold frame
+  ctx.save();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+  ctx.lineWidth = 10;
+  roundRectPath(ctx, 14, 14, W - 28, H - 28, 36);
+  ctx.stroke();
+  ctx.restore();
+
+  const dataUrl = canvas.toDataURL('image/png', 1.0);
+  const blob: Blob | null = await new Promise((resolve) => {
+    canvas.toBlob((b) => resolve(b), 'image/png', 1.0);
+  });
+  let file: File | null = null;
+  if (blob && typeof File !== 'undefined') {
+    try {
+      file = new File([blob], filename, { type: 'image/png' });
+    } catch {
+      file = null;
+    }
+  }
+  return { dataUrl, blob, file, width: W, height: H, filename };
+}
+
+async function renderTrophyMilestoneCardPng(
+  achievement: StudentAchievementItem,
+  options: { lang: 'en' | 'ta'; displayName: string }
+): Promise<RenderedAchievementCard> {
+  const W = 1080;
+  const H = 1920;
+  const lang = options.lang;
+  const meta = achievement.metadata_json || {};
+  const tierCode = String(meta.milestone_code || meta.tier || 'BRONZE_MASTER');
+  const vmeta = getTrophyVisualMeta(tierCode);
+  const safeTier = vmeta.tier;
+  const filename = `DinoSpeak_Trophy_${safeTier}_1080x1920.png`;
+
+  if (Platform.OS !== 'web' || typeof document === 'undefined') {
+    return { dataUrl: '', blob: null, file: null, width: W, height: H, filename };
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { dataUrl: '', blob: null, file: null, width: W, height: H, filename };
+  }
+
+  const titleText = lang === 'ta' ? vmeta.titleTa : vmeta.titleEn;
+  const courseName = String(meta.course_name || achievement.course_name || '');
+  const batchName = String(meta.batch_name || '');
+  const totalStars = Math.max(vmeta.threshold, Number(meta.total_mastery_stars ?? vmeta.threshold));
+  const dateText = formatAchievementDate(achievement.achieved_at, lang);
+
+  // 1. Deep royal cosmic gradient
+  const bg = ctx.createRadialGradient(W / 2, 620, 100, W / 2, 740, 1100);
+  bg.addColorStop(0, '#5B21B6');
+  bg.addColorStop(0.5, '#3B0764');
+  bg.addColorStop(1, '#1E1044');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Spotlight Podium & Confetti
+  const spot = ctx.createRadialGradient(W / 2, 610, 40, W / 2, 610, 380);
+  spot.addColorStop(0, vmeta.glowRgba);
+  spot.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = spot;
+  ctx.fillRect(80, 230, W - 160, 760);
+
+  drawConfettiPieces(ctx, W);
+  drawSparkle4(ctx, 130, 420, 18, '#FEF08A');
+  drawSparkle4(ctx, W - 130, 420, 18, '#FEF08A');
+
+  // 3. Dino + Bespoke 3D Trophy Side-by-Side on Cosmic Podium
+  const dinoImg = await loadHtmlImage(resolveAssetUri(QUIZ_MASCOT_ART.trophyCelebrate));
+  const trophyImg = await loadHtmlImage(resolveAssetUri(getTrophyArtAsset(tierCode)));
+
+  // Podium base ellipse
+  ctx.save();
+  const podGrad = ctx.createLinearGradient(0, 825, 0, 960);
+  podGrad.addColorStop(0, '#7C3AED');
+  podGrad.addColorStop(1, '#2E1065');
+  ctx.beginPath();
+  ctx.ellipse(W / 2, 875, 430, 85, 0, 0, Math.PI * 2);
+  ctx.fillStyle = podGrad;
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = vmeta.borderHex;
+  ctx.stroke();
+  ctx.restore();
+
+  if (dinoImg && dinoImg.naturalWidth > 0) {
+    ctx.save();
+    roundRectPath(ctx, 110, 455, 370, 370, 185);
+    ctx.clip();
+    ctx.drawImage(dinoImg, 110, 455, 370, 370);
+    ctx.restore();
+  }
+  if (trophyImg && trophyImg.naturalWidth > 0) {
+    ctx.save();
+    ctx.shadowColor = vmeta.glowRgba;
+    ctx.shadowBlur = 34;
+    roundRectPath(ctx, W / 2 - 60, 345, 500, 500, 70);
+    ctx.clip();
+    ctx.drawImage(trophyImg, W / 2 - 60, 345, 500, 500);
+    ctx.restore();
+  }
+
+  // 4. Header + "Milestone Unlocked!" Curved Gold Banner
+  drawDinoSpeakHeader(ctx, W);
+  renderTopCosmicBannerRibbon(
+    ctx,
+    W,
+    lang === 'ta' ? 'மைல்கல் திறக்கப்பட்டது!' : 'Milestone Unlocked!',
+    '',
+    205
+  );
+
+  // 5. Tier Plaque Ribbon ("Bronze Master" / Silver / Gold / Diamond / Legendary)
+  let curY = 895;
+  ctx.save();
+  const tierRibW = 790;
+  const tierRibH = 92;
+  const tierRibX = (W - tierRibW) / 2;
+  ctx.shadowColor = 'rgba(0,0,0,0.48)';
+  ctx.shadowBlur = 16;
+  const tg = ctx.createLinearGradient(tierRibX, curY, tierRibX, curY + tierRibH);
+  tg.addColorStop(0, vmeta.badgeBgTop);
+  tg.addColorStop(1, vmeta.badgeBgBottom);
+  roundRectPath(ctx, tierRibX, curY, tierRibW, tierRibH, 34);
+  ctx.fillStyle = tg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = vmeta.borderHex;
+  ctx.stroke();
+
+  drawGoldStar3D(ctx, tierRibX + 54, curY + tierRibH / 2, 18, 8);
+  drawGoldStar3D(ctx, tierRibX + tierRibW - 54, curY + tierRibH / 2, 18, 8);
+
+  const tierSz = fitFontSize(ctx, titleText, 48, 28, tierRibW - 140, '900');
+  ctx.font = `900 ${tierSz}px ${FONT_STACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(titleText, W / 2, curY + tierRibH / 2 + 1);
+  ctx.restore();
+  curY += tierRibH + 34;
+
+  // 6. Optional Privacy-Safe Student Name Ribbon
+  curY = drawOptionalNameBanner(ctx, W, curY, options.displayName, true);
+
+  // 7. Course | Batch Pill + Achievement Date Pill
+  curY = drawCourseBatchWhitePill(ctx, W, curY, courseName, batchName);
+
+  const dtW = 780;
+  const dtH = 74;
+  const dtX = (W - dtW) / 2;
+  ctx.save();
+  roundRectPath(ctx, dtX, curY, dtW, dtH, 26);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#DDD6FE';
+  ctx.stroke();
+  const dateLbl = `📅  ${dateText}`;
+  const dfz = fitFontSize(ctx, dateLbl, 30, 20, dtW - 56, '900');
+  ctx.font = `900 ${dfz}px ${FONT_STACK}`;
+  ctx.fillStyle = '#3B0764';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(dateLbl, W / 2, curY + dtH / 2 + 1);
+  ctx.restore();
+  curY += dtH + 24;
+
+  // 8. Total Mastery Stars Pill
+  const stW = 860;
+  const stH = 114;
+  const stX = (W - stW) / 2;
+  ctx.save();
+  ctx.shadowColor = 'rgba(250, 204, 21, 0.35)';
+  ctx.shadowBlur = 18;
+  roundRectPath(ctx, stX, curY, stW, stH, 57);
+  ctx.fillStyle = 'rgba(46, 16, 101, 0.96)';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = '#FACC15';
+  ctx.stroke();
+
+  drawGoldStar3D(ctx, stX + 68, curY + stH / 2, 32, 14);
+  const starsLbl =
+    lang === 'ta' ? 'மொத்த தேர்ச்சி நட்சத்திரங்கள்' : 'Total Mastery Stars';
+  const slz = fitFontSize(ctx, starsLbl, 32, 20, 480, '900');
+  ctx.font = `900 ${slz}px ${FONT_STACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(starsLbl, stX + 124, curY + stH / 2 + 1);
+
+  ctx.font = `900 58px ${FONT_STACK}`;
+  ctx.fillStyle = '#FACC15';
+  ctx.textAlign = 'right';
+  ctx.fillText(String(totalStars), stX + stW - 56, curY + stH / 2 + 2);
+  ctx.restore();
+
+  // 9. Bottom Crystals & Congratulations Ribbon (ZERO URLs)
+  drawCrystalCluster(ctx, 74, H - 8, 1, 1.1);
+  drawCrystalCluster(ctx, W - 74, H - 8, -1, 1.1);
+  drawFooterGoldRibbon(
+    ctx,
+    W,
+    Math.min(H - 180, Math.max(curY + stH + 30, H - 210)),
+    lang === 'ta' ? 'வாழ்த்துக்கள்!' : 'Congratulations!'
+  );
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
+  ctx.lineWidth = 10;
+  roundRectPath(ctx, 14, 14, W - 28, H - 28, 36);
+  ctx.stroke();
+  ctx.restore();
+
+  const dataUrl = canvas.toDataURL('image/png', 1.0);
+  const blob: Blob | null = await new Promise((resolve) => {
+    canvas.toBlob((b) => resolve(b), 'image/png', 1.0);
+  });
+  let file: File | null = null;
+  if (blob && typeof File !== 'undefined') {
+    try {
+      file = new File([blob], filename, { type: 'image/png' });
+    } catch {
+      file = null;
+    }
+  }
   return { dataUrl, blob, file, width: W, height: H, filename };
 }

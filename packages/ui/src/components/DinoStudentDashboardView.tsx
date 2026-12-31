@@ -102,6 +102,8 @@ import { DinoAcademyLiveClasses } from './academy/DinoAcademyLiveClasses';
 import { DinoAcademyMyClasses } from './academy/DinoAcademyMyClasses';
 import { DinoAcademyRecordedClasses } from './academy/DinoAcademyRecordedClasses';
 import { DinoAcademySchedule } from './academy/DinoAcademySchedule';
+import { DinoQuizJourneyPanel } from './academy/DinoQuizJourneyPanel';
+import { DinoTrophyRoomPanel } from './academy/DinoTrophyRoomPanel';
 import { DinoStudentCoursesModule } from './courses/DinoStudentCoursesModule';
 
 export type DashboardSubView =
@@ -122,6 +124,8 @@ export type DashboardSubView =
   | 'academy_schedule'
   | 'academy_my_classes'
   | 'academy_homework'
+  | 'academy_trophy_room'
+  | 'academy_quiz_journey'
   | 'courses_explore'
   | 'courses_my';
 
@@ -238,7 +242,9 @@ export function DinoStudentDashboardView({
       activeView === 'academy_recorded' ||
       activeView === 'academy_schedule' ||
       activeView === 'academy_my_classes' ||
-      activeView === 'academy_homework'
+      activeView === 'academy_homework' ||
+      activeView === 'academy_trophy_room' ||
+      activeView === 'academy_quiz_journey'
     ) {
       setActiveView('academy');
     } else {
@@ -716,7 +722,9 @@ export function DinoStudentDashboardView({
     activeView === 'academy_recorded' ||
     activeView === 'academy_schedule' ||
     activeView === 'academy_my_classes' ||
-    activeView === 'academy_homework';
+    activeView === 'academy_homework' ||
+    activeView === 'academy_trophy_room' ||
+    activeView === 'academy_quiz_journey';
   const isCoursesActive =
     activeView === 'courses_explore' || activeView === 'courses_my';
   const isRewardsActive = activeView === 'badges' || activeView === 'shop';
@@ -1893,6 +1901,8 @@ export function DinoStudentDashboardView({
                 { view: 'academy_schedule', icon: '📅', en: 'Class Schedule', ta: 'வகுப்பு அட்டவணை' },
                 { view: 'academy_my_classes', icon: '📖', en: 'My Classes', ta: 'என் வகுப்புகள்' },
                 { view: 'academy_homework', icon: '✅', en: 'Homework & Quizzes', ta: 'வீட்டுப்பாடம் & வினாடி வினா' },
+                { view: 'academy_trophy_room', icon: '🏆', en: 'My Trophy Room', ta: 'என் கோப்பை அறை' },
+                { view: 'academy_quiz_journey', icon: '📊', en: 'My Quiz Journey', ta: 'வினாடி பயணம்' },
               ] as const
             ).map((ac) => {
               const selected = activeView === ac.view;
@@ -2249,7 +2259,11 @@ export function DinoStudentDashboardView({
                                                     ? t('My Classes', 'என் வகுப்புகள்')
                                                     : activeView === 'academy_homework'
                                                       ? t('Homework & Quizzes', 'வீட்டுப்பாடம் & வினாடி வினா')
-                                                      : activeView === 'courses_explore'
+                                                      : activeView === 'academy_trophy_room'
+                                                        ? t('My Trophy Room', 'என் கோப்பை அறை')
+                                                        : activeView === 'academy_quiz_journey'
+                                                          ? t('My Quiz Journey', 'வினாடி பயணம்')
+                                                          : activeView === 'courses_explore'
                                                         ? t('Explore Courses', 'பாடப்பிரிவுகள்')
                                                         : activeView === 'courses_my'
                                                           ? t('My Courses', 'என் பாடப்பிரிவுகள்')
@@ -2321,7 +2335,9 @@ export function DinoStudentDashboardView({
           activeView !== 'academy_recorded' &&
           activeView !== 'academy_schedule' &&
           activeView !== 'academy_my_classes' &&
-          activeView !== 'academy_homework' ? (
+          activeView !== 'academy_homework' &&
+          activeView !== 'academy_trophy_room' &&
+          activeView !== 'academy_quiz_journey' ? (
             <View style={styles.mobileSubpageTitleBar}>
               <Text style={styles.mobileSubpageTitleTxt}>
                 {activeView === 'badges'
@@ -3084,6 +3100,22 @@ export function DinoStudentDashboardView({
                     setSelectedAcademyClassId(classId ?? null);
                     setActiveView(sec);
                   }}
+                />
+              ) : null}
+
+              {activeView === 'academy_trophy_room' ? (
+                <DinoTrophyRoomPanel
+                  apiUrl={apiUrl}
+                  onNavigate={(sec: AcademySectionKey) => setActiveView(sec)}
+                  onBack={() => setActiveView('academy')}
+                />
+              ) : null}
+
+              {activeView === 'academy_quiz_journey' ? (
+                <DinoQuizJourneyPanel
+                  apiUrl={apiUrl}
+                  onNavigate={(sec: AcademySectionKey) => setActiveView(sec)}
+                  onBack={() => setActiveView('academy')}
                 />
               ) : null}
 

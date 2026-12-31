@@ -10,7 +10,18 @@ export interface DinoTeacherQuizzesPanelProps {
   eligibleClasses: number[];
   defaultSubject: string;
   defaultBoard: string;
-  assignedClasses: Array<{ id: number; title: string; class_level: number; subject: string }>;
+  assignedClasses: Array<{
+    id: number;
+    title: string;
+    class_level: number;
+    subject: string;
+    board?: string;
+    chapter?: string;
+    topic?: string;
+    class_label?: string;
+    is_course_batch_class?: boolean;
+  }>;
+  initialClassId?: number | null;
   onSessionExpired?: () => void;
 }
 
@@ -30,6 +41,7 @@ export function DinoTeacherQuizzesPanel({
   defaultSubject,
   defaultBoard,
   assignedClasses,
+  initialClassId,
   onSessionExpired,
 }: DinoTeacherQuizzesPanelProps) {
   const { t } = useLanguage();
@@ -42,19 +54,38 @@ export function DinoTeacherQuizzesPanel({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
+  const initialClsObj =
+    assignedClasses.find((ac) => ac.id === initialClassId) || assignedClasses[0] || null;
+
   // Form states
   const [title, setTitle] = useState('');
-  const [classLevel, setClassLevel] = useState<number>(eligibleClasses[0] || 10);
-  const [linkedClassId, setLinkedClassId] = useState<number | null>(assignedClasses[0]?.id ?? null);
-  const [subject, setSubject] = useState(defaultSubject || 'English');
-  const [board, setBoard] = useState(defaultBoard || 'Tamil Nadu State Board');
-  const [chapter, setChapter] = useState('');
-  const [topic, setTopic] = useState('');
+  const [classLevel, setClassLevel] = useState<number>(
+    initialClsObj?.class_level || eligibleClasses[0] || 10
+  );
+  const [linkedClassId, setLinkedClassId] = useState<number | null>(initialClsObj?.id ?? null);
+  const [subject, setSubject] = useState(initialClsObj?.subject || defaultSubject || 'English');
+  const [board, setBoard] = useState(initialClsObj?.board || defaultBoard || 'Tamil Nadu State Board');
+  const [chapter, setChapter] = useState(initialClsObj?.chapter || '');
+  const [topic, setTopic] = useState(initialClsObj?.topic || '');
   const [instructions, setInstructions] = useState('');
   const [ptsPerQ, setPtsPerQ] = useState('10');
   const [timeLimitSec, setTimeLimitSec] = useState('30');
   const [maxMarks, setMaxMarks] = useState('20');
   const [questions, setQuestions] = useState<TeacherQuizQuestionForm[]>([makeBlankQ(10, 30)]);
+
+  useEffect(() => {
+    if (!initialClassId) return;
+    const match = assignedClasses.find((ac) => ac.id === initialClassId);
+    if (match) {
+      setKindTab('quiz');
+      setLinkedClassId(match.id);
+      setClassLevel(match.class_level);
+      setSubject(match.subject || 'English');
+      if (match.board) setBoard(match.board);
+      if (match.chapter) setChapter(match.chapter);
+      if (match.topic) setTopic(match.topic);
+    }
+  }, [initialClassId, assignedClasses]);
 
   // Submissions & Grading Modal
   const [subModalItem, setSubModalItem] = useState<TeacherAssignmentOut | null>(null);
@@ -331,7 +362,7 @@ export function DinoTeacherQuizzesPanel({
 
         {assignedClasses.length > 0 ? (
           <>
-            <Text style={styles.lbl}>{t('Link to Scheduled Class (optional)', 'திட்டமிடப்பட்ட வகுப்புடன் இணைக்க')}</Text>
+            <Text style={styles.lbl}>{t('Link to Course / Batch / Scheduled Class *', 'பாடம் / குழு / வகுப்புடன் இணைக்க *')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
               <Pressable
                 onPress={() => setLinkedClassId(null)}
@@ -339,20 +370,24 @@ export function DinoTeacherQuizzesPanel({
               >
                 <Text style={[styles.chipTxt, linkedClassId === null && styles.chipTxtActive]}>General</Text>
               </Pressable>
-              {assignedClasses
-                .filter((ac) => ac.class_level === classLevel)
-                .map((ac) => (
-                  <Pressable
-                    key={ac.id}
-                    onPress={() => {
-                      setLinkedClassId(ac.id);
-                      setSubject(ac.subject);
-                    }}
-                    style={[styles.chip, linkedClassId === ac.id && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipTxt, linkedClassId === ac.id && styles.chipTxtActive]}>{ac.title}</Text>
-                  </Pressable>
-                ))}
+              {assignedClasses.map((ac) => (
+                <Pressable
+                  key={ac.id}
+                  onPress={() => {
+                    setLinkedClassId(ac.id);
+                    setClassLevel(ac.class_level);
+                    setSubject(ac.subject);
+                    if (ac.board) setBoard(ac.board);
+                    if (ac.topic && !topic) setTopic(ac.topic);
+                    if (ac.chapter && !chapter) setChapter(ac.chapter);
+                  }}
+                  style={[styles.chip, linkedClassId === ac.id && styles.chipActive]}
+                >
+                  <Text style={[styles.chipTxt, linkedClassId === ac.id && styles.chipTxtActive]}>
+                    {ac.is_course_batch_class && ac.board ? `${ac.board} — ${ac.title}` : `${ac.class_label || `Class ${ac.class_level}`} • ${ac.title}`}
+                  </Text>
+                </Pressable>
+              ))}
             </ScrollView>
           </>
         ) : null}
@@ -388,13 +423,37 @@ export function DinoTeacherQuizzesPanel({
         {kindTab === 'quiz' ? (
           <>
             <View style={styles.grid2}>
-              <View style={{ flex: 1, minWidth: 120 }}>
+              <View style={{ flex: 1, minWidth: 115 }}>
                 <Text style={styles.lbl}>{t('Default Points / Q', 'கேள்விக்கு மதிப்பெண்')}</Text>
                 <TextInput value={ptsPerQ} onChangeText={setPtsPerQ} keyboardType="numeric" style={styles.input} />
               </View>
-              <View style={{ flex: 1, minWidth: 120 }}>
-                <Text style={styles.lbl}>{t('Time Limit (sec)', 'நேர வரம்பு (வினாடி)')}</Text>
+              <View style={{ flex: 1, minWidth: 115 }}>
+                <Text style={styles.lbl}>{t('Time / Question (sec)', 'நேரம் / கேள்வி (வினாடி)')}</Text>
                 <TextInput value={timeLimitSec} onChangeText={setTimeLimitSec} keyboardType="numeric" style={styles.input} />
+              </View>
+              <View style={{ flex: 1, minWidth: 150 }}>
+                <Text style={styles.lbl}>{t('Quick No. of Questions', 'கேள்விகளின் எண்ணிக்கை')}</Text>
+                <View style={styles.chipRow}>
+                  {[3, 5, 10].map((targetCnt) => (
+                    <Pressable
+                      key={targetCnt}
+                      onPress={() =>
+                        setQuestions((prev) => {
+                          if (prev.length >= targetCnt) return prev.slice(0, targetCnt);
+                          const extras = Array.from({ length: targetCnt - prev.length }, () =>
+                            makeBlankQ(Number(ptsPerQ) || 10, Number(timeLimitSec) || 30)
+                          );
+                          return [...prev, ...extras];
+                        })
+                      }
+                      style={[styles.chip, questions.length === targetCnt && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipTxt, questions.length === targetCnt && styles.chipTxtActive]}>
+                        {targetCnt} Qs
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
             </View>
 
@@ -416,11 +475,41 @@ export function DinoTeacherQuizzesPanel({
               <View key={qIdx} style={styles.qBox}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.qBadge}>Question {qIdx + 1}</Text>
-                  {questions.length > 1 ? (
-                    <Pressable onPress={() => setQuestions((prev) => prev.filter((_, i) => i !== qIdx))}>
-                      <Text style={styles.removeTxt}>🗑️ {t('Remove', 'நீக்கு')}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Pressable
+                      disabled={qIdx === 0}
+                      onPress={() =>
+                        setQuestions((prev) => {
+                          if (qIdx === 0) return prev;
+                          const copy = [...prev];
+                          [copy[qIdx - 1], copy[qIdx]] = [copy[qIdx], copy[qIdx - 1]];
+                          return copy;
+                        })
+                      }
+                      style={[styles.reorderBtn, qIdx === 0 && { opacity: 0.35 }]}
+                    >
+                      <Text style={styles.reorderTxt}>↑</Text>
                     </Pressable>
-                  ) : null}
+                    <Pressable
+                      disabled={qIdx === questions.length - 1}
+                      onPress={() =>
+                        setQuestions((prev) => {
+                          if (qIdx >= prev.length - 1) return prev;
+                          const copy = [...prev];
+                          [copy[qIdx], copy[qIdx + 1]] = [copy[qIdx + 1], copy[qIdx]];
+                          return copy;
+                        })
+                      }
+                      style={[styles.reorderBtn, qIdx === questions.length - 1 && { opacity: 0.35 }]}
+                    >
+                      <Text style={styles.reorderTxt}>↓</Text>
+                    </Pressable>
+                    {questions.length > 1 ? (
+                      <Pressable onPress={() => setQuestions((prev) => prev.filter((_, i) => i !== qIdx))}>
+                        <Text style={styles.removeTxt}>🗑️ {t('Remove', 'நீக்கு')}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
 
                 <TextInput
@@ -501,11 +590,11 @@ export function DinoTeacherQuizzesPanel({
             </Pressable>
           ) : null}
           <Pressable disabled={saving} onPress={() => void handleSave(false)} style={styles.btnDraft}>
-            <Text style={styles.btnDraftTxt}>{t('Save Draft', 'வரைவாக சேமி')}</Text>
+            <Text style={styles.btnDraftTxt}>{t('Save as Draft', 'வரைவாக சேமி')}</Text>
           </Pressable>
           <Pressable disabled={saving} onPress={() => void handleSave(true)} style={styles.btnSave}>
             <Text style={styles.btnSaveTxt}>
-              {saving ? '...' : kindTab === 'quiz' ? `🚀 ${t('Save & Publish Quiz', 'வெளியிடு')}` : `🚀 ${t('Publish Homework', 'வெளியிடு')}`}
+              {saving ? '...' : kindTab === 'quiz' ? `✅ ${t('Save & Ready', 'சேமி & தயார்')}` : `🚀 ${t('Publish Homework', 'வெளியிடு')}`}
             </Text>
           </Pressable>
         </View>
@@ -543,7 +632,7 @@ export function DinoTeacherQuizzesPanel({
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <Text style={styles.itemTitle}>{it.title}</Text>
                   <View style={[styles.badge, it.is_published ? styles.badgePub : styles.badgeDraft]}>
-                    <Text style={styles.badgeTxt}>{it.is_published ? 'PUBLISHED' : 'DRAFT'}</Text>
+                    <Text style={styles.badgeTxt}>{it.is_published ? t('READY', 'தயார்') : t('DRAFT', 'வரைவு')}</Text>
                   </View>
                 </View>
                 <Text style={styles.itemMeta}>
@@ -685,6 +774,13 @@ const styles = StyleSheet.create({
   addQBtnTxt: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
   qBox: { backgroundColor: '#F0FDF4', borderRadius: 14, borderWidth: 1.5, borderColor: '#86EFAC', padding: 12, gap: 8 },
   qBadge: { fontSize: 13, fontWeight: '900', color: '#065F46' },
+  reorderBtn: {
+    backgroundColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  reorderTxt: { fontSize: 12, fontWeight: '900', color: '#1E293B' },
   removeTxt: { fontSize: 12, fontWeight: '800', color: '#DC2626' },
   optRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 200 },
   corrCircle: {

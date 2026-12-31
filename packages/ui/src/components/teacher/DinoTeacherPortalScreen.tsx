@@ -82,6 +82,11 @@ export interface TeacherAssignedClassItem {
   course_id?: number | null;
   batch_id?: number | null;
   is_course_batch_class?: boolean;
+  quiz_count?: number;
+  ready_quiz_count?: number;
+  draft_quiz_count?: number;
+  quiz_status_label?: string;
+  latest_quiz_id?: number | null;
 }
 
 interface TeacherDashboardPayload {
@@ -252,6 +257,7 @@ export function DinoTeacherPortalScreen({
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [classSearch, setClassSearch] = useState('');
   const [openFilterMenu, setOpenFilterMenu] = useState<'class' | 'subject' | 'status' | null>(null);
+  const [quizPrefillClassId, setQuizPrefillClassId] = useState<number | null>(null);
 
   // Profile form states
   const [editFullName, setEditFullName] = useState('');
@@ -1474,7 +1480,7 @@ export function DinoTeacherPortalScreen({
                                   isCompact && styles.assignedCardRightCompact,
                                 ]}
                               >
-                                <View style={{ alignItems: isCompact ? 'flex-start' : 'center', gap: 6 }}>
+                                    <View style={{ alignItems: isCompact ? 'flex-start' : 'center', gap: 6 }}>
                                   <Text style={styles.classStatusHeading}>
                                     {t('Class Status', 'வகுப்பு நிலை')}
                                   </Text>
@@ -1488,6 +1494,45 @@ export function DinoTeacherPortalScreen({
                                       {stMeta.icon} {stMeta.label}
                                     </Text>
                                   </View>
+
+                                  {/* Quiz Preparation Status Pill on Class Card */}
+                                  <View
+                                    style={[
+                                      styles.quizStatusChip,
+                                      (cls.ready_quiz_count ?? 0) > 0
+                                        ? styles.quizStatusReady
+                                        : (cls.draft_quiz_count ?? 0) > 0
+                                          ? styles.quizStatusDraft
+                                          : styles.quizStatusNone,
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.quizStatusChipTxt,
+                                        (cls.ready_quiz_count ?? 0) > 0
+                                          ? { color: '#15803D' }
+                                          : (cls.draft_quiz_count ?? 0) > 0
+                                            ? { color: '#B45309' }
+                                            : { color: '#475569' },
+                                      ]}
+                                    >
+                                      🎯 {t('Quiz:', 'வினாடி:')} {cls.quiz_status_label || t('Not Created', 'இல்லை')}
+                                      {(cls.quiz_count ?? 0) > 0 ? ` (${cls.quiz_count})` : ''}
+                                    </Text>
+                                  </View>
+
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    onPress={() => {
+                                      setQuizPrefillClassId(cls.id);
+                                      handleSelectNav('quizzes');
+                                    }}
+                                    style={styles.createQuizGoldBtn}
+                                  >
+                                    <Text style={styles.createQuizGoldTxt}>
+                                      + {t('Create Quiz', 'வினாடி உருவாக்கு')}
+                                    </Text>
+                                  </Pressable>
 
                                   <Pressable
                                     disabled={!cls.live_classroom_available}
@@ -1724,7 +1769,13 @@ export function DinoTeacherPortalScreen({
                       title: c.title,
                       class_level: c.class_level,
                       subject: c.subject,
+                      board: c.board,
+                      chapter: c.chapter,
+                      topic: c.topic,
+                      class_label: c.class_label,
+                      is_course_batch_class: c.is_course_batch_class,
                     }))}
+                    initialClassId={quizPrefillClassId}
                     onSessionExpired={handleTeacherUnauthorized}
                   />
                 </View>
@@ -3307,5 +3358,28 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '800',
     color: '#15803D',
+  },
+  quizStatusChip: {
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  quizStatusReady: { backgroundColor: '#DCFCE7', borderColor: '#86EFAC' },
+  quizStatusDraft: { backgroundColor: '#FEF3C7', borderColor: '#FCD34D' },
+  quizStatusNone: { backgroundColor: '#F1F5F9', borderColor: '#CBD5E1' },
+  quizStatusChipTxt: { fontSize: 11, fontWeight: '900' },
+  createQuizGoldBtn: {
+    backgroundColor: '#FACC15',
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    borderColor: '#CA8A04',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  createQuizGoldTxt: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#3B0764',
   },
 });

@@ -1,6 +1,8 @@
 export type AchievementCategory =
   | 'live_quiz_full_marks'
   | 'live_quiz_top_three'
+  | 'daily_quiz_mastery'
+  | 'trophy_milestone'
   | 'special_badge'
   | 'streak_milestone'
   | 'world_complete'
